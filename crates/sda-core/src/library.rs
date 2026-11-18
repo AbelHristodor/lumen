@@ -187,6 +187,11 @@ pub fn asis_cache_dir() -> Option<PathBuf> {
     dirs().map(|d| d.cache_dir().join("asis"))
 }
 
+/// Rotating application log files. Local data, so Windows does not roam it.
+pub fn log_dir() -> Option<PathBuf> {
+    dirs().map(|d| d.data_local_dir().join("logs"))
+}
+
 /// The configured download directory, else the OS Downloads folder, else home.
 pub fn downloads_dir(cfg: &Config) -> PathBuf {
     if let Some(d) = &cfg.download_dir {
