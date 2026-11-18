@@ -34,7 +34,9 @@ RUST_LOG=sda_app=debug,sda_core=debug,sda_render=debug cargo run -p sda-app
 ```
 
 Log targets are `sda_app`, `sda_core`, and `sda_render`. The default filter
-is `info` for all three. Rust 1.88 or newer. `sda-app` and `sda-render` use
+is `info` for all three. Logs go to stderr and to rotating files in
+`library::log_dir()`, five files of 5 MB. A panic is logged with a backtrace.
+Rust 1.88 or newer. `sda-app` and `sda-render` use
 edition 2024 and let chains.
 
 ### Releases and distribution
@@ -101,7 +103,7 @@ The app stays thin.
 
 ```
 main.rs          calls sda_app::run
-lib.rs           run: env_logger, iced::daemon, bundled fonts
+lib.rs           run: flexi_logger file logs, panic hook, iced::daemon, bundled fonts
 app.rs           App, boot, update, view(window_id), subscription, theme
 msg.rs           Msg, Tab, Handoff, BgTarget, BackgroundAsset
 msg/             bible.rs, present.rs, settings.rs, themes.rs, videos.rs

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### App
+
+- Logs are kept in rotating files in the app data folder. A crash is written there with a backtrace. On Windows the app has no console, so before this a crash left nothing behind.
+
 ## v2.2.2
 
 ### Hymns
