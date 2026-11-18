@@ -47,8 +47,8 @@ jobs:
         env:
           WGPU_BACKEND: dx12
           LUMEN_REQUIRE_GPU: "1"
-          RUST_LOG: wgpu_core=info,wgpu_hal=info
-        run: cargo test -p sda-render --test gpu_smoke -- --nocapture
+        # --workspace keeps the feature set of the Test step, so nothing rebuilds.
+        run: cargo test --workspace --test gpu_smoke -- --nocapture
 
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings

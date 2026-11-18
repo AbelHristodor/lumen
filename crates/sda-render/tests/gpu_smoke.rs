@@ -6,7 +6,8 @@
 
 #[test]
 fn renderer_initializes_on_available_adapter() {
-    let instance = wgpu::Instance::default();
+    // `Instance::default()` ignores WGPU_BACKEND.
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::from_env_or_default());
     let adapter = match pollster::block_on(instance.request_adapter(
         &wgpu::RequestAdapterOptions {
             compatible_surface: None,
