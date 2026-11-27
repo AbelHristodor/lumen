@@ -189,7 +189,7 @@ cargo run --release -p sda-app        # build and run
 ```
 
 Rust 1.88 or newer. Use `--release` for daily use. Set
-`RUST_LOG=sda_app=debug,sda_core=debug,sda_render=debug` to log indexing,
+`RUST_LOG=warn,sda_app=debug,sda_core=debug,sda_render=debug` to log indexing,
 sync, search, and rendering. Logs are also kept in a `logs` folder inside
 the app data folder. A crash is written there with a backtrace.
 

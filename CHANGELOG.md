@@ -4,7 +4,7 @@
 
 ### App
 
-- Logs are kept in rotating files in the app data folder. A crash is written there with a backtrace. On Windows the app has no console, so before this a crash left nothing behind.
+- Logs are kept in rotating files in the app data folder. A crash is written there with a backtrace. On Windows the app has no console, so before this a crash left nothing behind. Warnings and errors from the graphics stack are logged too.
 
 ## v2.2.2
 

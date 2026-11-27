@@ -30,12 +30,16 @@ UPDATE_GOLDENS=1 cargo test -p sda-render     # rewrite the golden PNGs
 cargo test -p sda-app                 # iced_test simulator tests
 cargo test -p sda-media -- --test-threads=1   # video player, unix only
 cargo clippy --workspace --all-targets -- -D warnings
-RUST_LOG=sda_app=debug,sda_core=debug,sda_render=debug cargo run -p sda-app
+RUST_LOG=warn,sda_app=debug,sda_core=debug,sda_render=debug cargo run -p sda-app
 ```
 
 Log targets are `sda_app`, `sda_core`, and `sda_render`. The default filter
-is `info` for all three. Logs go to stderr and to rotating files in
-`library::log_dir()`, five files of 5 MB. A panic is logged with a backtrace.
+is `info` for all three and `warn` for every other crate. `RUST_LOG` replaces
+the whole filter. Logs go to stderr and to rotating files in
+`library::log_dir()`. The current file is `lumen_rCURRENT.log` and launches
+append to it. It rotates at 5 MB and five rotated files are kept, about 30 MB
+at most. A panic is logged with a backtrace. Release builds strip only
+debuginfo so the backtrace keeps its symbol names.
 Rust 1.88 or newer. `sda-app` and `sda-render` use
 edition 2024 and let chains.
 
