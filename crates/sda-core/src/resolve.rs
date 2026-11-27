@@ -85,8 +85,8 @@ pub const VERSE_MAX_PT: f32 = 40.0;
 /// A 16 by 9 slide measured in points, the unit `TextSize::Pt` uses.
 pub const SLIDE_PT: (f32, f32) = (720.0, 405.0);
 
-/// Resolve `content` under `theme`. Returns `None` for bitmaps, which the
-/// renderer draws as they are.
+/// Resolve `content` under `theme`. Returns `None` for bitmaps, images and
+/// videos, which the renderer draws as they are.
 pub fn resolve(
     theme: &Theme,
     content: &SlideContent,

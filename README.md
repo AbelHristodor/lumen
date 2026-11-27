@@ -61,6 +61,8 @@ folders of slides too.
   hymnal.
 - **Video downloader.** Paste a YouTube link, pick a quality, and save the
   video to a folder.
+- **Media decks.** Drop photos, videos and pptx files on the window, drag
+  them into order and present them with the same keys as a hymn.
 - **App themes.** Lumen, Graphite, Ember, or the light Dawn for the operator
   window. Projection themes stay separate.
 - **Multilingual UI.** English, Italian, and Romanian.
@@ -75,7 +77,7 @@ folders of slides too.
 
 ![Themes tab](docs/screenshots/themes.png)
 
-![Videos tab](docs/screenshots/videos.png)
+![Media tab](docs/screenshots/videos.png)
 
 ![Settings tab](docs/screenshots/settings.png)
 
@@ -163,6 +165,10 @@ Shortcuts do nothing while a text field has focus.
 | B | blank toggle |
 | 1..9 | live jump to slide N |
 | Esc | stop the projector |
+| Cmd/Ctrl+Up / Down | move the selected deck item, Media only |
+| Delete / Backspace | remove the selected deck item, Media only |
+| Cmd/Ctrl+I | add files to the deck, Media only |
+| [ / ] | step the Bible preview, seek the video 10 s on Media |
 
 ---
 

@@ -1,6 +1,6 @@
 # Media deck
 
-Status: design approved 2026-11-27. Nothing here is built yet.
+Status: built 2026-11-27. Plan in `docs/superpowers/plans/2026-11-27-media-deck.md`.
 
 ## Goal
 

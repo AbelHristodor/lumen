@@ -1,5 +1,6 @@
-//! Pure helpers for presenting video files. No process, no I/O beyond a
-//! directory read. The player itself lives in the `sda-media` crate.
+//! Pure helpers for the media files of the deck: images, videos and pptx.
+//! No process, no I/O beyond a directory read. The player itself lives in
+//! the `sda-media` crate.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

@@ -6,7 +6,7 @@ This file guides Claude Code when working in this repository.
 
 Lumen 2.2.2 is a desktop app for projecting hymns and Bible verses. It is
 written in Rust with Iced 0.14 and a wgpu renderer. There is one operator
-window with five tabs: Present, Bible, Videos, Themes, Settings. A Live strip
+window with five tabs: Present, Bible, Media, Themes, Settings. A Live strip
 stays visible across tabs and shows what the projector shows. The projector is
 a second Iced window shown fullscreen on a chosen display.
 
@@ -85,9 +85,10 @@ Four crates. Logic lives in the core. The renderer knows nothing about Iced.
 The app stays thin.
 
 - **`crates/sda-core`**: no UI, no GPU, unit tested. Modules: `asis`, `bible`
-  with `names` and `reference`, `downloader`, `fit`, `fold`, `history`, `i18n`,
-  `index`, `library`, `model`, `overrides`, `pptx`, `present`, `refresh`,
-  `resolve`, `search`, `store`, `sync`, `theme`, `update`.
+  with `names` and `reference`, `deck`, `downloader`, `fit`, `fold`,
+  `history`, `i18n`, `index`, `library`, `media`, `model`, `overrides`,
+  `pptx`, `present`, `refresh`, `resolve`, `search`, `store`, `sync`,
+  `theme`, `update`.
 - **`crates/sda-render`**: wgpu scene renderer, tested headless with golden
   PNGs. Modules: `background`, `composite`, `fonts`, `headless`, `layer`,
   `scene`, `text`, `video`. `Renderer` owns every pipeline. `prepare` uploads
@@ -99,8 +100,9 @@ The app stays thin.
   same `-ss`. Frames are paced against the audio clock, a `SampleClock`
   fed by the rodio source, or a `WallClock` when there is no sound. Seek
   restarts both children. `tick` runs once per rendered frame from
-  `Msg::Tick`. Tests run a fake ffmpeg shell script and never open a
-  device, so they are unix only.
+  `Msg::Tick`. `thumb` grabs one frame of a file for a deck row. Tests run
+  a fake ffmpeg shell script and never open a device, so they are unix
+  only.
 - **`crates/sda-app`**: the Iced daemon, binary `lumen`. `build.rs`
   embeds `assets/icon.ico` on Windows. `#![windows_subsystem = "windows"]`
   hides the console on Windows. Modules:
@@ -121,7 +123,9 @@ ui_theme.rs      palette, container and button styles
 shortcuts.rs     event filter
 displays.rs      display-info wrapper
 workers.rs       Task builders for boot, sync, reindex, update, gpu probe,
-                 backgrounds, converter detect, fonts list, open_video
+                 backgrounds, converter detect, fonts list, open_video,
+                 live_video, deck loaders load_image, video_meta,
+                 deck_pptx, deck_pptx_render
 ```
 
 `Core` in `state/core.rs` holds config, strings, searcher, themes, history,
@@ -160,7 +164,8 @@ Top level messages in `msg.rs` include `Indexed`, `Synced`, `Reindexed`,
   their own tab messages.
 
 `App::subscription` listens to `shortcuts::filter`, window geometry events,
-and `window::close_events`. It adds `window::frames` as `Msg::Tick` only while
+file drop and file hover events of the operator window, and
+`window::close_events`. It adds `window::frames` as `Msg::Tick` only while
 `live.animating()` is true, so idle frames cost nothing.
 
 ### UI conventions
@@ -190,9 +195,16 @@ and `window::close_events`. It adds `window::frames` as `Msg::Tick` only while
 - `i18n::Strings` has every UI string. Tabs take their label from it.
 - The Themes editor shows a Hymn or Bible sample. Verse and reference edits
   switch it to Bible.
-- A video slide is `SlideContent::Video`. `LiveState` keeps the `Player`,
-  `next` and `prev` seek 10 s, `blank` pauses, the scene background is black
-  whatever the theme says.
+- The Media tab holds a deck, `sda_core::deck::Deck`, of images, videos and
+  pptx files. It flattens into one `Presentation` with `Source::Deck`. An
+  image is `SlideContent::Image`, drawn contained on black. A video is
+  `SlideContent::Video`. A pptx is one `Styled` slide per page, or one
+  `Bitmap` per page once the as is converter rendered it. `LiveState` keeps
+  one `Player`. `video_pending` names the video slide that needs one and
+  `workers::live_video` opens it, the same pattern as `background_pending`.
+  Left and Right change the slide. A player opens when a video slide
+  becomes current. Every deck edit goes through `videos::edit_deck`, which
+  keeps a live deck on the same slide. The deck lives in memory only.
 
 ### Keyboard
 
@@ -209,16 +221,23 @@ captured check, Escape so it clears while the Bible bar has focus.
 | Cmd/Ctrl+1..5 | switch tab |
 | Cmd/Ctrl+K, Cmd/Ctrl+F | focus the search of the current tab |
 | Cmd/Ctrl+O | toggle projector |
-| Enter | present the preview, Present, Bible, and Videos |
+| Enter | present the preview, Present, Bible, and Media |
 | Esc | clear search or selection, close a dialog or the sheet |
 | Cmd/Ctrl+. | stop live |
-| Left / Right | live prev / next, or 10 s back / forward on a video |
+| Left / Right | live prev / next |
 | Space | pause a live video, else next slide |
 | B | blank toggle |
 | 1..9 | live jump to slide N |
-| Up / Down | move the hymn selection, Present only |
-| [ / ] | step the Bible preview |
+| Up / Down | move the selection, Present and Media |
+| Cmd/Ctrl+Up / Down | move the selected deck item, Media only |
+| Delete / Backspace | remove the selected deck item, Media only |
+| Cmd/Ctrl+I | add files to the deck, Media only |
+| [ / ] | step the Bible preview, seek the video 10 s on Media |
 | Cmd/Ctrl+/ | shortcut sheet |
+
+A drag on a deck row reorders it. `shortcuts::filter` sends
+`VideosMsg::Release` for a left release on the Media tab and
+`BibleMsg::Release` elsewhere.
 
 Icons come from `widgets::icon`, a Lucide font subset in `fonts/`. Add a
 glyph by subsetting it in and listing its codepoint in `Icon`.
@@ -320,4 +339,5 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
 - App tests live in `crates/sda-app/tests/` and use the `iced_test`
   `Simulator` on `App::for_test()`. They click and type into views, collect
   the messages, and feed them back through `App::update`. Shortcuts are tested
-  by feeding events to `shortcuts::filter`.
+  by feeding events to `shortcuts::filter`. `media_deck_test.rs` covers the
+  deck and `media_live_test.rs` the lazy live player.
