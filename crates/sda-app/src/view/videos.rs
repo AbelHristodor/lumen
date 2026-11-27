@@ -21,6 +21,8 @@ use sda_core::media::{Kind, format_time};
 use sda_media::State;
 
 const DECK_W: f32 = 300.0;
+/// Every deck row has this height, so a drag over rows never jumps.
+const ROW_H: f32 = 52.0;
 const SIDE_W: f32 = 340.0;
 
 pub fn show(app: &App) -> Element<'_, Msg> {
@@ -122,9 +124,19 @@ fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item) -> Element<'a, Msg> {
         .clip(true);
     if let Some(e) = item.error.as_ref().or(item.note.as_ref()) {
         let danger = ui_theme::theme().palette().danger;
-        meta = meta.push(text(e.as_str()).size(11).color(danger));
+        meta = meta.push(
+            text(e.as_str())
+                .size(11)
+                .color(danger)
+                .wrapping(text::Wrapping::None),
+        );
     } else if let Some(d) = v.durations.get(&item.id) {
-        meta = meta.push(text(format_time(*d)).size(11).color(muted));
+        meta = meta.push(
+            text(format_time(*d))
+                .size(11)
+                .color(muted)
+                .wrapping(text::Wrapping::None),
+        );
     }
     let is_live = videos::live_item(app) == Some(i);
     let mut line = row![
@@ -154,6 +166,8 @@ fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item) -> Element<'a, Msg> {
     let body = container(line)
         .padding(6)
         .width(Fill)
+        .height(ROW_H)
+        .align_y(iced::Center)
         .style(ui_theme::verse_row(v.selected == Some(i) || dragged));
     let cursor = if v.drag.is_some() {
         iced::mouse::Interaction::Grabbing

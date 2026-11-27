@@ -297,6 +297,17 @@ fn left_release_anywhere_ends_the_drag() {
     assert!(!app.bible.dragging);
 }
 
+#[test]
+fn a_tab_change_ends_a_verse_drag() {
+    let mut app = app();
+    app.bible.book = 42;
+    app.bible.chapter = 3;
+    let _ = app.update(Msg::Bible(BibleMsg::Press(3)));
+    assert!(app.bible.dragging);
+    let _ = app.update(Msg::Tab(Tab::Videos));
+    assert!(!app.bible.dragging);
+}
+
 fn text_layer(scene: &sda_render::Scene) -> Arc<sda_core::resolve::ResolvedSlide> {
     match &scene.current {
         Some(sda_render::Layer::Text(slide)) => slide.clone(),

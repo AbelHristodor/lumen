@@ -281,6 +281,13 @@ impl App {
         Some(len)
     }
 
+    /// End the row drag of the Media tab and the verse drag of the Bible
+    /// tab. A tab change mid drag would lose the release that ends them.
+    fn end_drags(&mut self) {
+        self.videos.drag = None;
+        self.bible.dragging = false;
+    }
+
     /// Start the debounce timer for the window geometry.
     fn save_window_later(&mut self) -> Task<Msg> {
         self.window_geom_seq += 1;
@@ -303,6 +310,7 @@ impl App {
         let s = self.core.strings.clone();
         match msg {
             Msg::Tab(t) => {
+                self.end_drags();
                 self.tab = t;
                 return match t {
                     Tab::Bible => bible::opened(self),
@@ -547,6 +555,7 @@ impl App {
             }
             Msg::FileDropped(id, path) => {
                 if id == self.operator {
+                    self.end_drags();
                     self.tab = Tab::Videos;
                     self.videos.hover = false;
                     return videos::update(self, crate::msg::VideosMsg::FilesChosen(vec![path]));

@@ -349,3 +349,30 @@ fn a_left_release_ends_the_row_drag_on_the_media_tab_only() {
         Some(Msg::Bible(BibleMsg::Release))
     ));
 }
+
+#[test]
+fn a_tab_change_ends_a_row_drag() {
+    let mut app = abc();
+    let _ = app.update(v(VideosMsg::Press(0)));
+    let _ = app.update(Msg::Tab(Tab::Present));
+    assert!(app.videos.drag.is_none());
+    let _ = app.update(Msg::Tab(Tab::Videos));
+    let _ = app.update(v(VideosMsg::Enter(2)));
+    assert_eq!(names(&app), ["a.jpg", "b.jpg", "c.jpg"]);
+}
+
+#[test]
+fn clear_and_remove_leave_no_dangling_drag() {
+    let mut app = abc();
+    let _ = app.update(v(VideosMsg::Press(0)));
+    let _ = app.update(v(VideosMsg::Remove(0)));
+    assert_eq!(names(&app), ["b.jpg", "c.jpg"]);
+    // The dragged item is gone, so entering a row moves nothing.
+    let _ = app.update(v(VideosMsg::Enter(1)));
+    assert_eq!(names(&app), ["b.jpg", "c.jpg"]);
+    let _ = app.update(v(VideosMsg::Press(0)));
+    let _ = app.update(v(VideosMsg::Clear));
+    let _ = app.update(v(VideosMsg::Clear));
+    assert!(app.videos.drag.is_none());
+    assert!(app.videos.deck.is_empty());
+}
