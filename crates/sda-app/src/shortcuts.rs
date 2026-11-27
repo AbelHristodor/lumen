@@ -29,6 +29,12 @@ pub enum Action {
     Jump,
     Up,
     Down,
+    /// Move the selected deck item up or down.
+    ItemUp,
+    ItemDown,
+    /// Remove the selected deck item.
+    Remove,
+    AddFiles,
     PreviewPrev,
     PreviewNext,
     Sheet,
@@ -47,9 +53,12 @@ enum KeyDef {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
     Everywhere,
-    Present,
-    Bible,
-    /// The tabs that present content: Present, Bible, Videos.
+    /// The tabs with a list the arrows move in: Present and Media.
+    Lists,
+    /// The tabs whose preview steps with the bracket keys: Bible and Media.
+    Preview,
+    Media,
+    /// The tabs that present content: Present, Bible, Media.
     Content,
 }
 
@@ -57,8 +66,9 @@ impl Scope {
     fn covers(self, tab: Tab) -> bool {
         match self {
             Scope::Everywhere => true,
-            Scope::Present => tab == Tab::Present,
-            Scope::Bible => tab == Tab::Bible,
+            Scope::Lists => matches!(tab, Tab::Present | Tab::Videos),
+            Scope::Preview => matches!(tab, Tab::Bible | Tab::Videos),
+            Scope::Media => tab == Tab::Videos,
             Scope::Content => matches!(tab, Tab::Present | Tab::Bible | Tab::Videos),
         }
     }
@@ -139,16 +149,51 @@ pub const TABLE: &[Shortcut] = &[
         Action::Up,
         KeyDef::Named(Named::ArrowUp),
         false,
-        Scope::Present,
+        Scope::Lists,
     ),
     sc(
         Action::Down,
         KeyDef::Named(Named::ArrowDown),
         false,
-        Scope::Present,
+        Scope::Lists,
     ),
-    sc(Action::PreviewPrev, KeyDef::Char("["), false, Scope::Bible),
-    sc(Action::PreviewNext, KeyDef::Char("]"), false, Scope::Bible),
+    sc(
+        Action::ItemUp,
+        KeyDef::Named(Named::ArrowUp),
+        true,
+        Scope::Media,
+    ),
+    sc(
+        Action::ItemDown,
+        KeyDef::Named(Named::ArrowDown),
+        true,
+        Scope::Media,
+    ),
+    sc(
+        Action::Remove,
+        KeyDef::Named(Named::Delete),
+        false,
+        Scope::Media,
+    ),
+    sc(
+        Action::Remove,
+        KeyDef::Named(Named::Backspace),
+        false,
+        Scope::Media,
+    ),
+    sc(Action::AddFiles, KeyDef::Char("i"), true, Scope::Media),
+    sc(
+        Action::PreviewPrev,
+        KeyDef::Char("["),
+        false,
+        Scope::Preview,
+    ),
+    sc(
+        Action::PreviewNext,
+        KeyDef::Char("]"),
+        false,
+        Scope::Preview,
+    ),
     sc(Action::Sheet, KeyDef::Char("/"), true, Scope::Everywhere),
 ];
 
@@ -216,8 +261,16 @@ pub fn message(action: Action, tab: Tab) -> Msg {
         Action::Space => Msg::LiveSpace,
         Action::Prev => Msg::LivePrev,
         Action::Blank => Msg::LiveBlank,
+        Action::Up if tab == Tab::Videos => Msg::Videos(VideosMsg::MoveSelection(-1)),
+        Action::Down if tab == Tab::Videos => Msg::Videos(VideosMsg::MoveSelection(1)),
         Action::Up => Msg::MoveSelection(-1),
         Action::Down => Msg::MoveSelection(1),
+        Action::ItemUp => Msg::Videos(VideosMsg::MoveSelected(-1)),
+        Action::ItemDown => Msg::Videos(VideosMsg::MoveSelected(1)),
+        Action::Remove => Msg::Videos(VideosMsg::RemoveSelected),
+        Action::AddFiles => Msg::Videos(VideosMsg::Add),
+        Action::PreviewPrev if tab == Tab::Videos => Msg::Videos(VideosMsg::Step(-10)),
+        Action::PreviewNext if tab == Tab::Videos => Msg::Videos(VideosMsg::Step(10)),
         Action::PreviewPrev => Msg::Bible(BibleMsg::PreviewStep(-1)),
         Action::PreviewNext => Msg::Bible(BibleMsg::PreviewStep(1)),
         Action::Sheet => Msg::ToggleShortcuts,
@@ -256,6 +309,8 @@ fn key_label(s: &Shortcut) -> String {
         KeyDef::Named(Named::ArrowRight) => "→".into(),
         KeyDef::Named(Named::ArrowUp) => "↑".into(),
         KeyDef::Named(Named::ArrowDown) => "↓".into(),
+        KeyDef::Named(Named::Delete) => "Del".into(),
+        KeyDef::Named(Named::Backspace) => "⌫".into(),
         KeyDef::Named(n) => format!("{n:?}"),
         KeyDef::Digit => "1 … 9".into(),
         KeyDef::TabDigit => "1 … 5".into(),
@@ -301,6 +356,9 @@ pub fn label(action: Action, s: &Strings) -> &str {
         Action::Blank => &s.sc_blank,
         Action::Jump => &s.sc_jump,
         Action::Up | Action::Down => &s.sc_move,
+        Action::ItemUp | Action::ItemDown => &s.sc_item_move,
+        Action::Remove => &s.sc_remove,
+        Action::AddFiles => &s.sc_add_files,
         Action::PreviewPrev | Action::PreviewNext => &s.sc_preview_step,
         Action::Sheet => &s.sc_sheet,
     }

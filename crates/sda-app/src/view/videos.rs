@@ -59,7 +59,7 @@ fn deck(app: &App) -> Element<'_, Msg> {
     let s = &app.core.strings;
     let v = &app.videos;
     let muted = ui_theme::palette().muted;
-    let add = button(labeled(None, &s.media_add, 13.0, None))
+    let add = button(labeled(None, &s.media_add, 13.0, Some(Action::AddFiles)))
         .padding([6, 12])
         .style(ui_theme::accent_button)
         .on_press(Msg::Videos(VideosMsg::Add));

@@ -376,3 +376,100 @@ fn clear_and_remove_leave_no_dangling_drag() {
     assert!(app.videos.drag.is_none());
     assert!(app.videos.deck.is_empty());
 }
+
+use iced::keyboard::{self, Key, key::Named};
+
+fn key(key: Key, modifiers: keyboard::Modifiers, tab: Tab) -> Option<Msg> {
+    let event = iced::Event::Keyboard(keyboard::Event::KeyPressed {
+        key: key.clone(),
+        modified_key: key,
+        physical_key: keyboard::key::Physical::Unidentified(
+            keyboard::key::NativeCode::Unidentified,
+        ),
+        location: keyboard::Location::Standard,
+        modifiers,
+        text: None,
+        repeat: false,
+    });
+    sda_app::shortcuts::filter(
+        event,
+        iced::event::Status::Ignored,
+        iced::window::Id::unique(),
+        tab,
+    )
+}
+
+#[test]
+fn media_tab_keys_map_to_deck_messages() {
+    let none = keyboard::Modifiers::default();
+    let cmd = keyboard::Modifiers::COMMAND;
+    let media = Tab::Videos;
+    assert!(matches!(
+        key(Key::Named(Named::ArrowDown), none, media),
+        Some(Msg::Videos(VideosMsg::MoveSelection(1)))
+    ));
+    assert!(matches!(
+        key(Key::Named(Named::ArrowUp), none, media),
+        Some(Msg::Videos(VideosMsg::MoveSelection(-1)))
+    ));
+    assert!(matches!(
+        key(Key::Named(Named::ArrowDown), cmd, media),
+        Some(Msg::Videos(VideosMsg::MoveSelected(1)))
+    ));
+    assert!(matches!(
+        key(Key::Named(Named::ArrowUp), cmd, media),
+        Some(Msg::Videos(VideosMsg::MoveSelected(-1)))
+    ));
+    assert!(matches!(
+        key(Key::Named(Named::Delete), none, media),
+        Some(Msg::Videos(VideosMsg::RemoveSelected))
+    ));
+    assert!(matches!(
+        key(Key::Named(Named::Backspace), none, media),
+        Some(Msg::Videos(VideosMsg::RemoveSelected))
+    ));
+    assert!(matches!(
+        key(Key::Character("i".into()), cmd, media),
+        Some(Msg::Videos(VideosMsg::Add))
+    ));
+    assert!(matches!(
+        key(Key::Character("[".into()), none, media),
+        Some(Msg::Videos(VideosMsg::Step(-10)))
+    ));
+    assert!(matches!(
+        key(Key::Character("]".into()), none, media),
+        Some(Msg::Videos(VideosMsg::Step(10)))
+    ));
+    assert!(matches!(
+        key(Key::Named(Named::ArrowRight), none, media),
+        Some(Msg::LiveNext)
+    ));
+}
+
+#[test]
+fn the_other_tabs_keep_their_keys() {
+    let none = keyboard::Modifiers::default();
+    assert!(matches!(
+        key(Key::Named(Named::ArrowUp), none, Tab::Present),
+        Some(Msg::MoveSelection(-1))
+    ));
+    assert!(key(Key::Named(Named::Delete), none, Tab::Present).is_none());
+    assert!(key(Key::Named(Named::ArrowUp), none, Tab::Bible).is_none());
+    assert!(matches!(
+        key(Key::Character("[".into()), none, Tab::Bible),
+        Some(Msg::Bible(_))
+    ));
+}
+
+#[test]
+fn keyboard_reorder_and_remove_work_on_the_deck() {
+    let mut app = abc();
+    let cmd = keyboard::Modifiers::COMMAND;
+    let none = keyboard::Modifiers::default();
+    let down = key(Key::Named(Named::ArrowDown), cmd, Tab::Videos).unwrap();
+    let _ = app.update(down);
+    assert_eq!(names(&app), ["b.jpg", "a.jpg", "c.jpg"]);
+    let delete = key(Key::Named(Named::Delete), none, Tab::Videos).unwrap();
+    let _ = app.update(delete);
+    assert_eq!(names(&app), ["b.jpg", "c.jpg"]);
+}
