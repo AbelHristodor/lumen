@@ -200,16 +200,30 @@ pub fn fonts_list() -> Task<Msg> {
     )
 }
 
-/// Open `file` in a player sized for `max`. Downloads ffmpeg first when it
-/// is missing, the same way the downloader does.
+fn open_player(file: &Path, max: (u32, u32)) -> Result<Arc<sda_media::Player>, String> {
+    let ffmpeg = downloader::ensure_ffmpeg().map_err(|e| e.to_string())?;
+    sda_media::Player::open(&ffmpeg, file, max)
+        .map(Arc::new)
+        .map_err(|e| e.to_string())
+}
+
+/// Open `file` in a preview player sized for `max`. Downloads ffmpeg first
+/// when it is missing, the same way the downloader does.
 pub fn open_video(file: PathBuf, max: (u32, u32)) -> Task<Msg> {
-    Task::perform(
-        blocking(move || {
-            let ffmpeg = downloader::ensure_ffmpeg().map_err(|e| e.to_string())?;
-            sda_media::Player::open(&ffmpeg, &file, max)
-                .map(Arc::new)
-                .map_err(|e| e.to_string())
-        }),
-        |r| Msg::Videos(crate::msg::VideosMsg::Opened(r.and_then(|inner| inner))),
-    )
+    Task::perform(blocking(move || open_player(&file, max)), |r| {
+        Msg::Videos(crate::msg::VideosMsg::Opened(r.and_then(|inner| inner)))
+    })
+}
+
+/// Open the player the live video slide waits for. `Task::none()` when no
+/// slide waits.
+pub fn live_video(live: &mut LiveState, max: (u32, u32)) -> Task<Msg> {
+    let Some(path) = live.video_pending() else {
+        return Task::none();
+    };
+    live.video_started(path.clone());
+    let file = path.clone();
+    Task::perform(blocking(move || open_player(&file, max)), move |r| {
+        Msg::LiveVideoOpened(path.clone(), r.and_then(|inner| inner))
+    })
 }

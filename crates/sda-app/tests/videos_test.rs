@@ -325,10 +325,7 @@ mod with_fake_ffmpeg {
         assert!(Arc::ptr_eq(app.live.player.as_ref().unwrap(), &player));
         assert_eq!(player.state(), State::Playing);
         assert_eq!(app.live.present.title, "clip.mp4");
-        assert!(matches!(
-            app.live.present.source,
-            sda_core::present::Source::Video(ref p) if p.ends_with("clip.mp4")
-        ));
+        assert_eq!(app.live.present.source, sda_core::present::Source::Deck);
         // Enter on the Videos tab is the same action.
         use iced::keyboard::{self, Key, key::Named};
         let enter = iced::Event::Keyboard(keyboard::Event::KeyPressed {

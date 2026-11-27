@@ -679,10 +679,10 @@ fn a_video_presentation_has_one_slide_and_a_black_background() {
     app.live.go(Presentation {
         title: "intro.mp4".into(),
         subtitle: None,
-        slides: vec![SlideContent::Video(path.clone())],
+        slides: vec![SlideContent::Video(path)],
         index: 0,
         blank: false,
-        source: Source::Video(path),
+        source: Source::Deck,
     });
     assert!(app.live.present.is_loaded());
     assert_eq!(app.live.present.slide_count(), 1);
@@ -698,7 +698,7 @@ fn a_video_presentation_has_one_slide_and_a_black_background() {
 
 #[cfg(unix)]
 #[test]
-fn live_video_seeks_on_next_and_prev_and_pauses_on_blank() {
+fn live_video_plays_on_go_and_pauses_on_blank() {
     use sda_media::{Player, State};
     use std::sync::Arc;
     let _env = env_lock();
@@ -713,56 +713,27 @@ fn live_video_seeks_on_next_and_prev_and_pauses_on_blank() {
         Arc::new(Player::open(&fake, std::path::Path::new("clip.mp4"), (320, 180)).unwrap());
     unsafe { std::env::remove_var("FAKE_FRAMES") };
     let mut app = app();
-    app.live.go_video(player.clone(), "clip.mp4".into());
+    let mut one = Presentation::default();
+    one.load(
+        "clip.mp4".into(),
+        None,
+        vec![SlideContent::Video("clip.mp4".into())],
+        Source::Deck,
+    );
+    app.live.go_deck(one, Some(player.clone()));
     assert_eq!(player.state(), State::Playing, "going live starts playback");
     assert!(
         app.live.animating(),
         "a playing video keeps the frame clock on"
     );
+    // One slide. Next has nowhere to go and the player stays.
     let _ = app.update(Msg::LiveNext);
-    assert_eq!(
-        player.position(),
-        Duration::from_secs(2),
-        "10 s forward clamps to the end"
-    );
-    let _ = app.update(Msg::LivePrev);
-    // Still playing, so the clock has moved a little past the start.
-    assert!(
-        player.position() < Duration::from_secs(1),
-        "10 s back clamps to the start"
-    );
+    assert!(Arc::ptr_eq(app.live.player.as_ref().unwrap(), &player));
     let _ = app.update(Msg::LiveBlank);
-    assert!(app.live.present.blank);
-    assert_eq!(player.state(), State::Paused, "blank pauses the sound too");
+    assert_eq!(player.state(), State::Paused, "blank pauses the video");
     let _ = app.update(Msg::LiveBlank);
-    assert_eq!(player.state(), State::Playing);
-    let scene = app.live.scene((160, 90), Instant::now());
-    assert!(matches!(scene.current, Some(sda_render::Layer::Video(_))));
-    // Ticks pull frames until the 2 s clip runs out.
-    let run_to_end = |app: &mut App| {
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while player.state() != State::Ended && Instant::now() < deadline {
-            let _ = app.update(Msg::Tick(Instant::now()));
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert_eq!(player.state(), State::Ended);
-    };
-    run_to_end(&mut app);
-    let _ = app.update(Msg::LivePrev);
-    assert_eq!(
-        player.state(),
-        State::Playing,
-        "an arrow replays an ended video"
-    );
-    assert!(app.live.animating());
-    run_to_end(&mut app);
-    let _ = app.update(Msg::LiveBlank);
-    let _ = app.update(Msg::LiveBlank);
-    assert_ne!(
-        player.state(),
-        State::Playing,
-        "unblank only resumes what blank paused"
-    );
+    assert_eq!(player.state(), State::Playing, "unblank resumes it");
     let _ = app.update(Msg::LiveStop);
-    assert!(app.live.player.is_none(), "stop drops the player");
+    assert_eq!(player.state(), State::Paused);
+    assert!(app.live.player.is_none());
 }

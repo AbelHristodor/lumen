@@ -3,13 +3,13 @@
 
 use crate::msg::BackgroundAsset;
 use image::RgbaImage;
-use sda_core::present::{Presentation, Source};
+use sda_core::present::Presentation;
 use sda_core::resolve::{ResolvedSlide, SlideContent, resolve};
 use sda_core::theme::{Background, Rgba, Theme, TransitionKind};
 use sda_media::{Player, State as PlayState};
 use sda_render::{BackgroundState, FrameSource, Layer, Scene};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -21,12 +21,16 @@ pub struct LiveState {
     /// The slide on its way out.
     pub outgoing: Option<SlideContent>,
     pub video: Option<Arc<FrameSource>>,
-    /// The video that is live. Set by `go_video`, dropped by `stop` and by
-    /// any `go` of other content, which kills its ffmpeg children.
-    /// The Videos tab may share the Arc, so stop and go pause it before dropping.
+    /// The player of the current video slide. Set by `go_deck` and
+    /// `install_player`. Dropped when the slide changes, by `stop` and by
+    /// any `go`. The Media tab may share the Arc, so it is paused first.
     pub player: Option<Arc<Player>>,
     /// Blank paused the live video. Only then does unblank resume it.
     paused_by_blank: bool,
+    /// The video slide a worker is opening a player for.
+    opening: Option<PathBuf>,
+    /// The video slide whose last open failed. Cleared on a slide change.
+    open_failed: Option<PathBuf>,
     /// Decoded images for bitmap slides and image backgrounds.
     pub bitmaps: HashMap<PathBuf, Arc<RgbaImage>>,
     /// The background a worker is loading right now. Blocks a second worker
@@ -54,6 +58,8 @@ impl LiveState {
             video: None,
             player: None,
             paused_by_blank: false,
+            opening: None,
+            open_failed: None,
             bitmaps: HashMap::new(),
             started_for: None,
             failed_for: None,
@@ -88,9 +94,9 @@ impl LiveState {
         let slides = &self.present.slides;
         self.bitmaps.retain(|path, _| {
             background == Some(path)
-                || slides
-                    .iter()
-                    .any(|s| matches!(s, SlideContent::Bitmap(p) if p == path))
+                || slides.iter().any(
+                    |s| matches!(s, SlideContent::Bitmap(p) | SlideContent::Image(p) if p == path),
+                )
         });
     }
 
@@ -190,25 +196,114 @@ impl LiveState {
             p.pause();
         }
         self.paused_by_blank = false;
+        self.opening = None;
+        self.open_failed = None;
         self.present = presentation;
         self.clear_cache();
         self.prune_bitmaps();
         self.step(prev);
     }
 
-    /// Put `player` live and start it. One video slide, no theme.
-    pub fn go_video(&mut self, player: Arc<Player>, title: String) {
-        let path = player.file().to_path_buf();
-        self.go(Presentation {
-            title,
-            subtitle: None,
-            slides: vec![SlideContent::Video(path.clone())],
-            index: 0,
-            blank: false,
-            source: Source::Video(path),
-        });
-        player.play();
-        self.player = Some(player);
+    /// Put a media deck live. `player` is taken when it plays the video of
+    /// the start slide, so a previewed video goes live where it stands.
+    pub fn go_deck(&mut self, presentation: Presentation, player: Option<Arc<Player>>) {
+        self.go(presentation);
+        let fits = match (&player, self.current_video()) {
+            (Some(p), Some(path)) => p.file() == path,
+            _ => false,
+        };
+        if fits && let Some(p) = player {
+            p.play();
+            self.player = Some(p);
+        }
+    }
+
+    fn current_video(&self) -> Option<&Path> {
+        match self.present.current() {
+            Some(SlideContent::Video(p)) => Some(p),
+            _ => None,
+        }
+    }
+
+    /// True when the current slide is a video, with or without a player.
+    pub fn on_video(&self) -> bool {
+        self.current_video().is_some()
+    }
+
+    /// After a slide change. Drops a player whose video is not the current
+    /// slide and forgets an open that ran or failed for another slide.
+    fn sync_player(&mut self) {
+        let current = self.current_video().map(Path::to_path_buf);
+        if self.player.as_ref().map(|p| p.file()) != current.as_deref()
+            && let Some(p) = self.player.take()
+        {
+            p.pause();
+            self.paused_by_blank = false;
+        }
+        if self.opening != current {
+            self.opening = None;
+        }
+        self.open_failed = None;
+    }
+
+    /// The video of the current slide when it needs a worker: no player,
+    /// none opening and no failed open for it.
+    pub fn video_pending(&self) -> Option<PathBuf> {
+        let path = self.current_video()?;
+        let busy = self.player.is_some()
+            || self.opening.as_deref() == Some(path)
+            || self.open_failed.as_deref() == Some(path);
+        (!busy).then(|| path.to_path_buf())
+    }
+
+    /// A worker was started for the video at `path`.
+    pub fn video_started(&mut self, path: PathBuf) {
+        self.opening = Some(path);
+    }
+
+    /// Put a worker result in place and play it. A result for a slide that
+    /// is no longer current is dropped. Returns the error of a failed open
+    /// for the current slide.
+    pub fn install_player(
+        &mut self,
+        path: &Path,
+        result: Result<Arc<Player>, String>,
+    ) -> Option<String> {
+        if self.opening.as_deref() == Some(path) {
+            self.opening = None;
+        }
+        if self.current_video() != Some(path) || self.player.is_some() {
+            return None;
+        }
+        match result {
+            Ok(p) => {
+                if self.present.blank {
+                    self.paused_by_blank = true;
+                } else {
+                    p.play();
+                }
+                self.player = Some(p);
+                None
+            }
+            Err(e) => {
+                self.open_failed = Some(path.to_path_buf());
+                Some(e)
+            }
+        }
+    }
+
+    /// Swap the slides of what is live and show slide `index`. No
+    /// transition runs. An empty list stops the output.
+    pub fn replace_slides(&mut self, slides: Vec<SlideContent>, index: usize) {
+        if slides.is_empty() {
+            self.stop();
+            return;
+        }
+        self.present.index = index.min(slides.len() - 1);
+        self.present.slides = slides;
+        self.clear_cache();
+        self.prune_bitmaps();
+        self.sync_player();
     }
 
     /// True while the live video plays. The frame clock must run then.
@@ -227,34 +322,21 @@ impl LiveState {
     }
 
     pub fn next(&mut self) {
-        if let Some(p) = &self.player {
-            p.step(10);
-            // An arrow on an ended or paused video plays from there.
-            if p.state() != PlayState::Playing {
-                p.play();
-            }
-            return;
-        }
         let prev = self.snapshot();
         let before = self.present.index;
         self.present.next();
         if self.present.index != before {
+            self.sync_player();
             self.step(prev);
         }
     }
 
     pub fn prev(&mut self) {
-        if let Some(p) = &self.player {
-            p.step(-10);
-            if p.state() != PlayState::Playing {
-                p.play();
-            }
-            return;
-        }
         let prev = self.snapshot();
         let before = self.present.index;
         self.present.prev();
         if self.present.index != before {
+            self.sync_player();
             self.step(prev);
         }
     }
@@ -264,6 +346,7 @@ impl LiveState {
         let before = self.present.index;
         self.present.jump(n);
         if self.present.index != before {
+            self.sync_player();
             self.step(prev);
         }
     }
@@ -297,6 +380,8 @@ impl LiveState {
             p.pause();
         }
         self.paused_by_blank = false;
+        self.opening = None;
+        self.open_failed = None;
         self.present = Presentation::default();
         self.clear_cache();
         self.step(prev);
@@ -349,9 +434,8 @@ impl LiveState {
         if let SlideContent::Video(_) = content {
             return self.player.as_ref().map(|p| Layer::Video(p.frames()));
         }
-        // Task 4 draws image slides.
-        if let SlideContent::Image(_) = content {
-            return None;
+        if let SlideContent::Image(path) = content {
+            return self.bitmaps.get(path).map(|b| Layer::Image(b.clone()));
         }
         if let SlideContent::Bitmap(path) = content {
             return self.bitmaps.get(path).map(|b| Layer::Bitmap(b.clone()));
@@ -419,8 +503,11 @@ impl LiveState {
         let outgoing = self
             .progress(now)
             .and_then(|p| Some((self.outgoing_layer.clone()?, p)));
-        // A video ignores the theme background and fills black around it.
-        let is_video = matches!(self.present.current(), Some(SlideContent::Video(_)));
+        // A video and an image ignore the theme and fill black around them.
+        let is_video = matches!(
+            self.present.current(),
+            Some(SlideContent::Video(_) | SlideContent::Image(_))
+        );
         let background = if is_video {
             BackgroundState::Solid(Rgba::BLACK)
         } else {

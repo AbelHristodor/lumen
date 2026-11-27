@@ -80,7 +80,7 @@ impl Default for VideosState {
 }
 
 /// The largest picture the live output needs, the chosen display or 1080p.
-fn projector_size(app: &App) -> (u32, u32) {
+pub fn projector_size(app: &App) -> (u32, u32) {
     app.projector_display
         .and_then(|i| app.displays.get(i))
         .map(|d| {
@@ -316,14 +316,20 @@ pub fn update(app: &mut App, msg: VideosMsg) -> Task<Msg> {
             app.core.save_cfg();
         }
         VideosMsg::Present => {
-            let player = v.player.clone();
-            if let Some(p) = player {
-                let title = p
-                    .file()
+            if let Some(p) = v.player.clone() {
+                let path = p.file().to_path_buf();
+                let title = path
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default();
-                app.live.go_video(p, title);
+                let mut one = sda_core::present::Presentation::default();
+                one.load(
+                    title,
+                    None,
+                    vec![sda_core::resolve::SlideContent::Video(path)],
+                    sda_core::present::Source::Deck,
+                );
+                app.live.go_deck(one, Some(p));
             }
         }
         VideosMsg::Reveal(p) => {

@@ -288,6 +288,13 @@ impl App {
         )
     }
 
+    /// Run after every live slide change. Opens the player a video slide
+    /// waits for.
+    fn after_live_move(&mut self) -> Task<Msg> {
+        let max = videos::projector_size(self);
+        workers::live_video(&mut self.live, max)
+    }
+
     pub fn update(&mut self, msg: Msg) -> Task<Msg> {
         let s = self.core.strings.clone();
         match msg {
@@ -350,14 +357,37 @@ impl App {
                 }
             }
             Msg::ToggleShortcuts => self.show_shortcuts = !self.show_shortcuts,
-            Msg::LiveNext => self.live.next(),
-            Msg::LiveSpace => match &self.live.player {
-                Some(p) => p.toggle(),
-                None => self.live.next(),
-            },
-            Msg::LivePrev => self.live.prev(),
+            Msg::LiveNext => {
+                self.live.next();
+                return self.after_live_move();
+            }
+            Msg::LiveSpace => {
+                match &self.live.player {
+                    Some(p) => p.toggle(),
+                    // A video that is still opening is not skipped.
+                    None if self.live.on_video() => {}
+                    None => self.live.next(),
+                }
+                return self.after_live_move();
+            }
+            Msg::LivePrev => {
+                self.live.prev();
+                return self.after_live_move();
+            }
             Msg::LiveBlank => self.live.blank(),
-            Msg::LiveJump(n) => self.live.jump(n),
+            Msg::LiveJump(n) => {
+                self.live.jump(n);
+                return self.after_live_move();
+            }
+            Msg::LiveVideoOpened(path, result) => {
+                if let Ok(p) = &result {
+                    p.set_volume(self.videos.volume);
+                }
+                if let Some(e) = self.live.install_player(&path, result) {
+                    log::warn!("live video {} failed: {e}", path.display());
+                    self.status.notice = Some(e);
+                }
+            }
             Msg::LiveStop => {
                 self.live.stop();
                 return projector::close(self);

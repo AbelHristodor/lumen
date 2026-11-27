@@ -124,6 +124,8 @@ pub enum Msg {
     LiveBlank,
     LiveJump(usize),
     LiveStop,
+    /// The player for the live video slide at this path, or why it failed.
+    LiveVideoOpened(PathBuf, Result<Arc<sda_media::Player>, String>),
     /// Esc. Clears the search or selection of the current tab, or closes
     /// its dialog.
     Clear,

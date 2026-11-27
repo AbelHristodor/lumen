@@ -13,7 +13,8 @@ pub enum Source {
         version: String,
         reference: String,
     },
-    Video(PathBuf),
+    /// The media deck of the Media tab.
+    Deck,
     #[default]
     None,
 }
