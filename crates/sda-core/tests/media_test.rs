@@ -3,28 +3,55 @@ use std::path::Path;
 use std::time::Duration;
 
 #[test]
-fn video_files_by_extension_any_case() {
-    for ok in ["a.mp4", "b.MKV", "c.mov", "d.webm", "e.avi", "f.m4v"] {
-        assert!(is_video_file(Path::new(ok)), "{ok}");
+fn kind_of_reads_the_extension_in_any_case() {
+    let cases = [
+        ("a.JPG", Kind::Image),
+        ("b.jpeg", Kind::Image),
+        ("c.png", Kind::Image),
+        ("d.gif", Kind::Image),
+        ("e.webp", Kind::Image),
+        ("f.bmp", Kind::Image),
+        ("g.tif", Kind::Image),
+        ("h.TIFF", Kind::Image),
+        ("i.mp4", Kind::Video),
+        ("j.MKV", Kind::Video),
+        ("k.mov", Kind::Video),
+        ("l.webm", Kind::Video),
+        ("m.avi", Kind::Video),
+        ("n.m4v", Kind::Video),
+        ("o.mpg", Kind::Video),
+        ("p.mpeg", Kind::Video),
+        ("q.wmv", Kind::Video),
+        ("r.flv", Kind::Video),
+        ("s.ts", Kind::Video),
+        ("t.3gp", Kind::Video),
+        ("u.ogv", Kind::Video),
+        ("v.pptx", Kind::Pptx),
+        ("w.PPTX", Kind::Pptx),
+    ];
+    for (name, kind) in cases {
+        assert_eq!(kind_of(Path::new(name)), Some(kind), "{name}");
     }
-    for no in ["a.mp3", "b.png", "c.pptx", "noext", ".mp4.part"] {
-        assert!(!is_video_file(Path::new(no)), "{no}");
+    for no in ["a.mp3", "b.txt", "c.ppt", "noext", "d.heic", ".mp4.part"] {
+        assert_eq!(kind_of(Path::new(no)), None, "{no}");
     }
+    assert!(is_video_file(Path::new("x.MP4")));
+    assert!(!is_video_file(Path::new("x.png")));
 }
 
 #[test]
-fn list_videos_sorts_by_name_and_skips_others() {
+fn list_media_sorts_by_name_and_skips_others() {
     let dir = tempfile::tempdir().unwrap();
-    for f in ["zeta.mp4", "Alpha.mkv", "notes.txt", "beta.MOV"] {
+    for f in ["zeta.mp4", "Alpha.jpg", "notes.txt", "beta.PPTX"] {
         std::fs::write(dir.path().join(f), b"").unwrap();
     }
     std::fs::create_dir(dir.path().join("sub.mp4")).unwrap();
-    let names: Vec<String> = list_videos(dir.path())
+    let names: Vec<String> = list_media(dir.path())
         .iter()
         .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
         .collect();
-    assert_eq!(names, ["Alpha.mkv", "beta.MOV", "zeta.mp4"]);
-    assert!(list_videos(Path::new("/definitely/missing")).is_empty());
+    assert_eq!(names, ["Alpha.jpg", "beta.PPTX", "zeta.mp4"]);
+    assert!(list_media(Path::new("/definitely/missing")).is_empty());
 }
 
 #[test]

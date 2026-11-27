@@ -7,26 +7,49 @@ use std::time::Duration;
 /// How far one step moves, the arrow keys and the step buttons.
 pub const STEP: Duration = Duration::from_secs(10);
 
-const EXTENSIONS: [&str; 6] = ["mp4", "mkv", "mov", "webm", "avi", "m4v"];
-
-/// True for the container extensions ffmpeg plays everywhere, any case.
-pub fn is_video_file(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.to_ascii_lowercase())
-        .is_some_and(|e| EXTENSIONS.contains(&e.as_str()))
+/// What a deck file is, by its extension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Image,
+    Video,
+    Pptx,
 }
 
-/// Video files directly in `dir`, sorted by name without case. A missing
+const VIDEO_EXTENSIONS: [&str; 13] = [
+    "mp4", "mkv", "mov", "webm", "avi", "m4v", "mpg", "mpeg", "wmv", "flv", "ts", "3gp", "ogv",
+];
+const IMAGE_EXTENSIONS: [&str; 8] = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff"];
+
+/// The kind of `path` by extension, any case. `None` for anything else.
+pub fn kind_of(path: &Path) -> Option<Kind> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    let ext = ext.as_str();
+    if VIDEO_EXTENSIONS.contains(&ext) {
+        Some(Kind::Video)
+    } else if IMAGE_EXTENSIONS.contains(&ext) {
+        Some(Kind::Image)
+    } else if ext == "pptx" {
+        Some(Kind::Pptx)
+    } else {
+        None
+    }
+}
+
+/// True for the container extensions ffmpeg is asked to play.
+pub fn is_video_file(path: &Path) -> bool {
+    kind_of(path) == Some(Kind::Video)
+}
+
+/// Media files directly in `dir`, sorted by name without case. A missing
 /// or unreadable dir gives an empty list.
-pub fn list_videos(dir: &Path) -> Vec<PathBuf> {
+pub fn list_media(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
     let mut out: Vec<PathBuf> = entries
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.is_file() && is_video_file(p))
+        .filter(|p| p.is_file() && kind_of(p).is_some())
         .collect();
     out.sort_by_key(|p| {
         p.file_name()
