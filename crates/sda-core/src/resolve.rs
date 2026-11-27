@@ -18,6 +18,8 @@ pub enum SlideContent {
         verses: Vec<(u32, String)>,
     },
     Bitmap(PathBuf),
+    /// A photo or picture. Drawn inside the screen on black, no theme applies.
+    Image(PathBuf),
     /// A video file. Drawn by the player, no theme applies.
     Video(PathBuf),
 }
@@ -92,7 +94,7 @@ pub fn resolve(
 ) -> Option<ResolvedSlide> {
     let footer = footer.map(str::to_string);
     match content {
-        SlideContent::Bitmap(_) | SlideContent::Video(_) => None,
+        SlideContent::Bitmap(_) | SlideContent::Image(_) | SlideContent::Video(_) => None,
         SlideContent::Styled(slide) => Some(ResolvedSlide {
             background: solid_background(theme, slide.background),
             boxes: {

@@ -21,7 +21,7 @@ pub struct Hymn {
 }
 
 /// One slide: its background color, text boxes, and speaker notes.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Slide {
     pub background: Option<Rgba>,
     pub boxes: Vec<TextBox>,

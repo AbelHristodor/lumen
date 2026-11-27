@@ -1,5 +1,6 @@
 pub mod asis;
 pub mod bible;
+pub mod deck;
 pub mod downloader;
 pub mod fit;
 pub mod fold;

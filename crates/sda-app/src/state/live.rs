@@ -349,6 +349,10 @@ impl LiveState {
         if let SlideContent::Video(_) = content {
             return self.player.as_ref().map(|p| Layer::Video(p.frames()));
         }
+        // Task 4 draws image slides.
+        if let SlideContent::Image(_) = content {
+            return None;
+        }
         if let SlideContent::Bitmap(path) = content {
             return self.bitmaps.get(path).map(|b| Layer::Bitmap(b.clone()));
         }
