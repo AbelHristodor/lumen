@@ -1,6 +1,6 @@
-//! Videos tab view. Owned by the Videos tab task. The picked file on the
-//! left, the preview and its transport in the middle, the downloader and
-//! its history on the right.
+//! Media tab view. Owned by the Media tab task. The deck on the left, the
+//! preview and its transport in the middle, the downloader and its history
+//! on the right.
 
 use crate::app::App;
 use crate::msg::{Msg, VideosMsg};
@@ -12,14 +12,15 @@ use crate::widgets::hint::labeled;
 use crate::widgets::icon::{Icon, icon};
 use crate::widgets::scene_view::{key, scene_view};
 use iced::widget::{
-    button, column, container, image, progress_bar, row, scrollable, slider, space, text,
-    text_input,
+    button, column, container, image, mouse_area, progress_bar, row, scrollable, slider, space,
+    text, text_input,
 };
 use iced::{Alignment, Element, Fill, Shrink};
-use sda_core::media::format_time;
+use sda_core::deck::Item;
+use sda_core::media::{Kind, format_time};
 use sda_media::State;
 
-const PICKER_W: f32 = 260.0;
+const DECK_W: f32 = 300.0;
 const SIDE_W: f32 = 340.0;
 
 pub fn show(app: &App) -> Element<'_, Msg> {
@@ -27,83 +28,178 @@ pub fn show(app: &App) -> Element<'_, Msg> {
         .spacing(ui_theme::SPACING)
         .width(SIDE_W)
         .height(Fill);
-    row![picker(app), preview(app), side]
+    row![deck(app), preview(app), side]
         .spacing(ui_theme::SPACING)
         .padding([0, ui_theme::SPACING as u16])
         .height(Fill)
         .into()
 }
 
-/// The picked file and the Open button. Phase 2 grows this into a folder
-/// list with thumbnails.
-fn picker(app: &App) -> Element<'_, Msg> {
+/// The slide numbers of a row: `3`, `4-9`, or nothing for no slides.
+pub fn slide_label(range: std::ops::Range<usize>) -> String {
+    match range.len() {
+        0 => String::new(),
+        1 => (range.start + 1).to_string(),
+        _ => format!("{}-{}", range.start + 1, range.end),
+    }
+}
+
+fn kind_icon(kind: Kind) -> Icon {
+    match kind {
+        Kind::Image => Icon::Monitor,
+        Kind::Video => Icon::Play,
+        Kind::Pptx => Icon::BookOpen,
+    }
+}
+
+/// The deck: its head, then the rows, or the drop hint when it is empty.
+fn deck(app: &App) -> Element<'_, Msg> {
     let s = &app.core.strings;
     let v = &app.videos;
-    let open = button(labeled(Some(Icon::Search), &s.videos_open_file, 13.0, None))
+    let muted = ui_theme::palette().muted;
+    let add = button(labeled(None, &s.media_add, 13.0, None))
         .padding([6, 12])
         .style(ui_theme::accent_button)
         .on_press(Msg::Videos(VideosMsg::Add));
-    let mut col = column![ui_theme::section_label(&s.tab_videos), open].spacing(ui_theme::SPACING);
-    match v.selected.and_then(|i| v.deck.items().get(i)) {
-        Some(item) => {
-            let name = item.name();
-            col = col.push(text(name).size(13));
-            if v.opening {
-                col = col.push(
-                    text(&s.videos_opening)
-                        .size(12)
-                        .color(ui_theme::palette().muted),
-                );
-            }
+    let clear_label = if v.confirm_clear {
+        &s.media_clear_confirm
+    } else {
+        &s.media_clear
+    };
+    let can_clear = !v.deck.is_empty() && !videos::deck_live(app);
+    let head = row![
+        ui_theme::section_label(&s.tab_videos),
+        space::horizontal(),
+        add,
+        ghost(
+            clear_label,
+            can_clear.then_some(Msg::Videos(VideosMsg::Clear))
+        ),
+    ]
+    .spacing(ui_theme::SPACING / 2.0)
+    .align_y(Alignment::Center);
+    let body: Element<'_, Msg> = if v.deck.is_empty() {
+        container(text(&s.media_drop_hint).size(13).color(muted).center())
+            .center(Fill)
+            .into()
+    } else {
+        let mut rows = column![].spacing(4);
+        for (i, item) in v.deck.items().iter().enumerate() {
+            rows = rows.push(deck_row(app, i, item));
         }
-        None => {
-            col = col.push(
-                text(&s.videos_pick_hint)
-                    .size(13)
-                    .color(ui_theme::palette().muted),
-            )
-        }
+        scrollable(container(rows).padding(iced::Padding::ZERO.right(10)))
+            .height(Fill)
+            .into()
+    };
+    let mut col = column![head, body].spacing(ui_theme::SPACING);
+    if v.skipped > 0 {
+        let line = s.media_skipped_fmt.replace("{}", &v.skipped.to_string());
+        col = col.push(text(line).size(12).color(muted));
     }
-    if let Some(e) = &v.error {
-        let danger = ui_theme::theme().palette().danger;
-        col = col.push(text(e.as_str()).size(12).color(danger));
-    }
-    card(col).width(PICKER_W).height(Fill).into()
+    card(col).width(DECK_W).height(Fill).into()
 }
 
-/// The preview frame with the transport under it.
+/// One deck row: slide number, thumbnail, name, then the remove button.
+fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item) -> Element<'a, Msg> {
+    let s = &app.core.strings;
+    let v = &app.videos;
+    let muted = ui_theme::palette().muted;
+    let thumb: Element<'a, Msg> = match v.thumbs.get(&item.id) {
+        Some(h) => image(h.clone()).width(64).height(36).into(),
+        None => icon(kind_icon(item.kind), 16.0)
+            .color(muted)
+            .center()
+            .into(),
+    };
+    let mut meta = column![text(item.name()).size(13).wrapping(text::Wrapping::None)]
+        .spacing(2)
+        .width(Fill)
+        .clip(true);
+    if let Some(e) = item.error.as_ref().or(item.note.as_ref()) {
+        let danger = ui_theme::theme().palette().danger;
+        meta = meta.push(text(e.as_str()).size(11).color(danger));
+    } else if let Some(d) = v.durations.get(&item.id) {
+        meta = meta.push(text(format_time(*d)).size(11).color(muted));
+    }
+    let is_live = videos::live_item(app) == Some(i);
+    let mut line = row![
+        text(slide_label(v.deck.slide_range(i)))
+            .size(12)
+            .color(muted)
+            .width(34),
+        container(thumb)
+            .width(64)
+            .height(36)
+            .align_x(iced::Center)
+            .align_y(iced::Center)
+            .style(ui_theme::thumb_frame),
+        meta,
+    ]
+    .spacing(ui_theme::SPACING / 2.0)
+    .align_y(Alignment::Center);
+    if is_live {
+        line = line.push(
+            container(text(&s.live).size(11))
+                .padding([2, 6])
+                .style(ui_theme::chip),
+        );
+    }
+    let body = container(line)
+        .padding(6)
+        .width(Fill)
+        .style(ui_theme::verse_row(v.selected == Some(i)));
+    let area = mouse_area(body)
+        .on_press(Msg::Videos(VideosMsg::Select(i)))
+        .on_double_click(Msg::Videos(VideosMsg::PresentFrom(i)));
+    let remove = button(icon(Icon::X, 13.0))
+        .padding(6)
+        .style(ui_theme::ghost_button)
+        .on_press_maybe((!is_live).then_some(Msg::Videos(VideosMsg::Remove(i))));
+    row![area, remove]
+        .spacing(4)
+        .align_y(Alignment::Center)
+        .into()
+}
+
+/// The preview frame, the transport of a video and the Present button.
 fn preview(app: &App) -> Element<'_, Msg> {
     let s = &app.core.strings;
     let v = &app.videos;
-    let frame: Element<'_, Msg> = match (&v.player, app.gpu_ok) {
-        (Some(p), true) => {
-            let scene = std::sync::Arc::new(sda_render::Scene {
-                size: (1280, 720),
-                background: sda_render::BackgroundState::Solid(sda_core::theme::Rgba::BLACK),
-                background_opacity: 1.0,
-                current: Some(sda_render::Layer::Video(p.frames())),
-                outgoing: None,
-                transition: sda_core::theme::Transition::default(),
-                blank: false,
-                now_secs: 0.0,
-            });
-            scene_view(key("video_preview"), scene)
-        }
+    let frame: Element<'_, Msg> = match (videos::preview_scene(app), app.gpu_ok) {
+        (Some(scene), true) => scene_view(key("video_preview"), scene),
         (Some(_), false) => text(&s.gpu_unavailable).size(13).center().into(),
-        (None, _) => text(&s.videos_pick_hint)
+        (None, _) if v.selected.is_some() => text(&s.videos_opening)
             .size(13)
             .color(ui_theme::palette().muted)
             .center()
             .into(),
+        (None, _) => space::horizontal().into(),
     };
     let frame = container(frame)
         .width(Fill)
         .height(Fill)
+        .align_x(iced::Center)
+        .align_y(iced::Center)
         .style(ui_theme::thumb_frame);
     let mut col = column![ui_theme::section_label(&s.preview), frame].spacing(ui_theme::SPACING);
+    if let Some(e) = &v.error {
+        let danger = ui_theme::theme().palette().danger;
+        col = col.push(text(e.as_str()).size(12).color(danger));
+    }
     if let Some(p) = &v.player {
         col = col.push(transport(app, p));
     }
+    let has_slides = v.deck.items().iter().any(|i| !i.slides.is_empty());
+    let present = button(labeled(
+        Some(Icon::Play),
+        &s.bible_present_selected,
+        13.0,
+        Some(Action::Present),
+    ))
+    .padding([6, 14])
+    .style(ui_theme::accent_button)
+    .on_press_maybe(has_slides.then_some(Msg::Videos(VideosMsg::Present)));
+    col = col.push(row![space::horizontal(), present]);
     card(col).width(Fill).height(Fill).into()
 }
 
@@ -179,20 +275,11 @@ fn transport<'a>(app: &'a App, p: &'a sda_media::Player) -> Element<'a, Msg> {
     } else {
         space::horizontal().into()
     };
-    let present = button(labeled(
-        Some(Icon::Play),
-        &s.bible_present_selected,
-        13.0,
-        Some(Action::Present),
-    ))
-    .padding([6, 14])
-    .style(ui_theme::accent_button)
-    .on_press(Msg::Videos(VideosMsg::Present));
     column![
         row![time, seek]
             .spacing(ui_theme::SPACING)
             .align_y(Alignment::Center),
-        row![back, toggle, fwd, state_hint, vol_row, present]
+        row![back, toggle, fwd, state_hint, vol_row]
             .spacing(ui_theme::SPACING / 2.0)
             .align_y(Alignment::Center),
     ]
@@ -400,5 +487,13 @@ mod tests {
         assert_eq!(ymd(0), "1970-01-01");
         assert_eq!(ymd(951_782_400), "2000-02-29");
         assert_eq!(ymd(1_760_745_600), "2025-10-18");
+    }
+
+    #[test]
+    fn slide_label_reads_one_slide_a_range_and_nothing() {
+        use super::slide_label;
+        assert_eq!(slide_label(2..3), "3");
+        assert_eq!(slide_label(3..9), "4-9");
+        assert_eq!(slide_label(4..4), "");
     }
 }

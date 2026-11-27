@@ -192,17 +192,6 @@ fn app() -> App {
 }
 
 #[test]
-fn empty_tab_offers_open_file_and_no_transport() {
-    let app = app();
-    let mut ui = Simulator::new(app.view_operator());
-    let s = &app.core.strings;
-    assert!(ui.find(&*s.videos_open_file).is_ok());
-    assert!(ui.find(&*s.videos_pick_hint).is_ok());
-    assert!(ui.find(&*s.play).is_err());
-    assert!(ui.find(&*s.videos_download.to_uppercase()).is_ok());
-}
-
-#[test]
 fn choosing_a_file_marks_it_opening_and_a_failure_shows_the_reason() {
     let mut app = app();
     let path = PathBuf::from("/clips/intro.mp4");

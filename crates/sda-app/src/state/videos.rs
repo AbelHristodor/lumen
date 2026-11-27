@@ -150,6 +150,31 @@ pub fn live_item(app: &App) -> Option<usize> {
     app.videos.deck.item_of_slide(app.live.present.index)
 }
 
+/// The frame the preview card draws for the selected item. `None` while
+/// its image or its player is not ready.
+pub fn preview_scene(app: &App) -> Option<Arc<sda_render::Scene>> {
+    use sda_core::resolve::SlideContent;
+    use sda_render::{BackgroundState, Layer, Scene};
+    let v = &app.videos;
+    let item = v.deck.items().get(v.selected?)?;
+    let layer = match item.slides.first()? {
+        SlideContent::Image(p) => Layer::Image(v.images.get(p)?.clone()),
+        SlideContent::Video(_) => Layer::Video(v.player.as_ref()?.frames()),
+        // Task 9 previews pptx pages.
+        _ => return None,
+    };
+    Some(Arc::new(Scene {
+        size: (1280, 720),
+        background: BackgroundState::Solid(sda_core::theme::Rgba::BLACK),
+        background_opacity: 1.0,
+        current: Some(layer),
+        outgoing: None,
+        transition: sda_core::theme::Transition::default(),
+        blank: false,
+        now_secs: 0.0,
+    }))
+}
+
 fn selected_path(app: &App) -> Option<PathBuf> {
     let v = &app.videos;
     v.deck.items().get(v.selected?).map(|i| i.path.clone())

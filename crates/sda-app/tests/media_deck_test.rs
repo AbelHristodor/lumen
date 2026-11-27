@@ -1,6 +1,7 @@
 //! The media deck of the Media tab: add, select, remove, clear, present
 //! and how a live deck follows edits.
 
+use iced_test::Simulator;
 use sda_app::msg::VideosMsg;
 use sda_app::msg::videos::LoadedImage;
 use sda_app::{App, Msg, Tab};
@@ -183,4 +184,66 @@ fn a_note_on_the_live_item_is_cleared_again() {
     assert_eq!(app.videos.deck.items()[0].note, None);
     clear_live_note(&mut app);
     assert_eq!(app.videos.deck.items()[1].note, None);
+}
+
+fn drain(app: &mut App, msgs: Vec<Msg>) {
+    for m in msgs {
+        let _ = app.update(m);
+    }
+}
+
+#[test]
+fn an_empty_deck_shows_the_drop_hint_and_add_files() {
+    let app = app();
+    let mut ui = Simulator::new(app.view_operator());
+    let s = &app.core.strings;
+    assert!(ui.find(&*s.media_add).is_ok());
+    assert!(ui.find(&*s.media_drop_hint).is_ok());
+    assert!(ui.find(&*s.play).is_err());
+    assert!(ui.find(&*s.videos_download.to_uppercase()).is_ok());
+}
+
+#[test]
+fn rows_show_the_name_and_the_load_error() {
+    let mut app = abc();
+    let id = app.videos.deck.items()[1].id;
+    let _ = app.update(v(VideosMsg::ImageLoaded(id, Err("bad file".into()))));
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find("a.jpg").is_ok());
+    assert!(ui.find("b.jpg").is_ok());
+    assert!(ui.find("bad file").is_ok());
+    assert!(ui.find(&*app.core.strings.media_drop_hint).is_err());
+}
+
+#[test]
+fn clicking_a_row_selects_it() {
+    let mut app = abc();
+    let mut ui = Simulator::new(app.view_operator());
+    ui.click("c.jpg").unwrap();
+    let msgs = ui.into_messages().collect();
+    drain(&mut app, msgs);
+    assert_eq!(app.videos.selected, Some(2));
+}
+
+#[test]
+fn the_clear_button_asks_before_it_clears() {
+    let mut app = abc();
+    let mut ui = Simulator::new(app.view_operator());
+    ui.click(&*app.core.strings.media_clear).unwrap();
+    let msgs = ui.into_messages().collect();
+    drain(&mut app, msgs);
+    let mut ui = Simulator::new(app.view_operator());
+    ui.click(&*app.core.strings.media_clear_confirm).unwrap();
+    let msgs = ui.into_messages().collect();
+    drain(&mut app, msgs);
+    assert!(app.videos.deck.is_empty());
+}
+
+#[test]
+fn the_skipped_count_is_shown() {
+    let mut app = app();
+    add(&mut app, &["a.jpg", "notes.txt", "todo.md"]);
+    let line = app.core.strings.media_skipped_fmt.replace("{}", "2");
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(&*line).is_ok());
 }
