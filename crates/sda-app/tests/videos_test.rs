@@ -206,8 +206,8 @@ fn empty_tab_offers_open_file_and_no_transport() {
 fn choosing_a_file_marks_it_opening_and_a_failure_shows_the_reason() {
     let mut app = app();
     let path = PathBuf::from("/clips/intro.mp4");
-    let _ = app.update(Msg::Videos(VideosMsg::FileChosen(Some(path.clone()))));
-    assert_eq!(app.videos.picked.as_deref(), Some(path.as_path()));
+    let _ = app.update(Msg::Videos(VideosMsg::FilesChosen(vec![path])));
+    assert_eq!(app.videos.selected, Some(0));
     assert!(app.videos.opening);
     let _ = app.update(Msg::Videos(VideosMsg::Opened(Err("Invalid data".into()))));
     assert!(!app.videos.opening);
@@ -247,9 +247,9 @@ mod with_fake_ffmpeg {
             Arc::new(Player::open(&fake(), std::path::Path::new("clip.mp4"), (320, 180)).unwrap());
         unsafe { std::env::remove_var("FAKE_FRAMES") };
         let mut app = app();
-        let _ = app.update(Msg::Videos(VideosMsg::FileChosen(Some(PathBuf::from(
+        let _ = app.update(Msg::Videos(VideosMsg::FilesChosen(vec![PathBuf::from(
             "clip.mp4",
-        )))));
+        )])));
         let _ = app.update(Msg::Videos(VideosMsg::Opened(Ok(player.clone()))));
         (app, player)
     }
@@ -306,12 +306,11 @@ mod with_fake_ffmpeg {
             Arc::new(Player::open(&fake(), std::path::Path::new("clip.mp4"), (320, 180)).unwrap());
         unsafe { std::env::remove_var("FAKE_FRAMES") };
         let mut app = app();
-        let _ = app.update(Msg::Videos(VideosMsg::FileChosen(Some(PathBuf::from(
-            "clip.mp4",
-        )))));
-        let _ = app.update(Msg::Videos(VideosMsg::FileChosen(Some(PathBuf::from(
-            "other.mp4",
-        )))));
+        let _ = app.update(Msg::Videos(VideosMsg::FilesChosen(vec![
+            PathBuf::from("clip.mp4"),
+            PathBuf::from("other.mp4"),
+        ])));
+        let _ = app.update(Msg::Videos(VideosMsg::Select(1)));
         let _ = app.update(Msg::Videos(VideosMsg::Opened(Ok(player))));
         assert!(app.videos.player.is_none());
         assert!(app.videos.opening);

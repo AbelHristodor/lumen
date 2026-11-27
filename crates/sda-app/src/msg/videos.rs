@@ -1,8 +1,17 @@
 //! Videos tab messages. Owned by the Videos tab task.
 
+use image::RgbaImage;
 use sda_core::downloader::{DownloadEvent, Probe};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
+
+/// A decoded deck image and its row thumbnail.
+#[derive(Debug, Clone)]
+pub struct LoadedImage {
+    pub full: Arc<RgbaImage>,
+    pub thumb: Arc<RgbaImage>,
+}
 
 #[derive(Debug, Clone)]
 pub enum VideosMsg {
@@ -19,9 +28,25 @@ pub enum VideosMsg {
     /// The download event stream closed. Only meaningful while downloading.
     Ended,
     Reveal(PathBuf),
-    /// Open the file picker for a video to present.
-    OpenFile,
-    FileChosen(Option<PathBuf>),
+    /// Open the picker for files to add to the deck.
+    Add,
+    /// Files and folders to add, from the picker or a drop.
+    FilesChosen(Vec<PathBuf>),
+    Select(usize),
+    /// Move the selection by rows, the Up and Down keys.
+    MoveSelection(i32),
+    /// Move the selected item by rows.
+    MoveSelected(i32),
+    Remove(usize),
+    RemoveSelected,
+    /// Empty the deck. The first press asks, the second clears.
+    Clear,
+    /// Send the deck live starting at this item.
+    PresentFrom(usize),
+    /// The decoded image of the item with this id.
+    ImageLoaded(u64, Result<LoadedImage, String>),
+    /// Duration and one frame of the video with this id.
+    VideoProbed(u64, Result<(Duration, Arc<RgbaImage>), String>),
     /// The player for the picked file, or why it could not open.
     Opened(Result<Arc<sda_media::Player>, String>),
     /// Play or pause the preview player, which is the live one once presented.
@@ -33,6 +58,6 @@ pub enum VideosMsg {
     /// Step by seconds, the arrows and the step buttons.
     Step(i64),
     Volume(f32),
-    /// Send the preview player live.
+    /// Send the deck live starting at the selected item.
     Present,
 }

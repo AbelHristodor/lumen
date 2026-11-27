@@ -227,3 +227,79 @@ pub fn live_video(live: &mut LiveState, max: (u32, u32)) -> Task<Msg> {
         Msg::LiveVideoOpened(path.clone(), r.and_then(|inner| inner))
     })
 }
+
+/// The size of a row thumbnail.
+pub const THUMB: (u32, u32) = (160, 90);
+
+/// Decode the image of deck item `id` and scale it down to fit `max`.
+pub fn load_image(id: u64, path: PathBuf, max: (u32, u32)) -> Task<Msg> {
+    Task::perform(blocking(move || decode_image(&path, max)), move |r| {
+        Msg::Videos(crate::msg::VideosMsg::ImageLoaded(
+            id,
+            r.and_then(|inner| inner),
+        ))
+    })
+}
+
+/// Decode `path`, turn it by its EXIF orientation and fit it inside `max`.
+/// A smaller image keeps its size.
+fn decode_image(path: &Path, max: (u32, u32)) -> Result<crate::msg::videos::LoadedImage, String> {
+    use image::ImageDecoder;
+    let text = |e: image::ImageError| format!("{}: {e}", path.display());
+    let mut decoder = image::ImageReader::open(path)
+        .and_then(|r| r.with_guessed_format())
+        .map_err(|e| format!("{}: {e}", path.display()))?
+        .into_decoder()
+        .map_err(text)?;
+    let orientation = decoder.orientation().map_err(text)?;
+    let mut img = image::DynamicImage::from_decoder(decoder).map_err(text)?;
+    img.apply_orientation(orientation);
+    if img.width() > max.0 || img.height() > max.1 {
+        img = img.resize(max.0, max.1, image::imageops::FilterType::Triangle);
+    }
+    let thumb = img.thumbnail(THUMB.0, THUMB.1).into_rgba8();
+    Ok(crate::msg::videos::LoadedImage {
+        full: Arc::new(img.into_rgba8()),
+        thumb: Arc::new(thumb),
+    })
+}
+
+/// Probe the video of deck item `id` and grab one frame for its row.
+pub fn video_meta(id: u64, path: PathBuf) -> Task<Msg> {
+    Task::perform(
+        blocking(move || {
+            let ffmpeg = downloader::ensure_ffmpeg().map_err(|e| e.to_string())?;
+            sda_media::thumb(&ffmpeg, &path, THUMB)
+                .map(|(info, frame)| (info.duration, Arc::new(frame)))
+                .map_err(|e| e.to_string())
+        }),
+        move |r| {
+            Msg::Videos(crate::msg::VideosMsg::VideoProbed(
+                id,
+                r.and_then(|inner| inner),
+            ))
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decode_image_fits_inside_max_and_never_upscales() {
+        let dir = tempfile::tempdir().unwrap();
+        let big = dir.path().join("big.png");
+        image::RgbaImage::new(400, 100).save(&big).unwrap();
+        let out = decode_image(&big, (200, 200)).unwrap();
+        assert_eq!(out.full.dimensions(), (200, 50));
+        assert!(out.thumb.width() <= THUMB.0 && out.thumb.height() <= THUMB.1);
+        let small = dir.path().join("small.png");
+        image::RgbaImage::new(8, 6).save(&small).unwrap();
+        assert_eq!(
+            decode_image(&small, (200, 200)).unwrap().full.dimensions(),
+            (8, 6)
+        );
+        assert!(decode_image(&dir.path().join("missing.png"), (200, 200)).is_err());
+    }
+}

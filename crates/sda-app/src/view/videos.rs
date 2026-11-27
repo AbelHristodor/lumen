@@ -42,14 +42,11 @@ fn picker(app: &App) -> Element<'_, Msg> {
     let open = button(labeled(Some(Icon::Search), &s.videos_open_file, 13.0, None))
         .padding([6, 12])
         .style(ui_theme::accent_button)
-        .on_press(Msg::Videos(VideosMsg::OpenFile));
+        .on_press(Msg::Videos(VideosMsg::Add));
     let mut col = column![ui_theme::section_label(&s.tab_videos), open].spacing(ui_theme::SPACING);
-    match &v.picked {
-        Some(p) => {
-            let name = p
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
+    match v.selected.and_then(|i| v.deck.items().get(i)) {
+        Some(item) => {
+            let name = item.name();
             col = col.push(text(name).size(13));
             if v.opening {
                 col = col.push(

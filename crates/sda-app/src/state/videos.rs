@@ -3,12 +3,17 @@
 
 use crate::app::App;
 use crate::msg::{Msg, VideosMsg};
+use ::image::RgbaImage;
 use iced::Task;
 use iced::futures::channel::mpsc;
 use iced::futures::{StreamExt, stream};
 use iced::widget::image;
+use sda_core::deck::Deck;
 use sda_core::downloader::{self, DownloadEvent, DownloadRecord, Probe};
 use sda_core::library;
+use sda_core::media::{self, Kind};
+use sda_core::present::{Presentation, Source};
+use std::collections::{HashMap, VecDeque};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -42,8 +47,25 @@ pub struct VideosState {
     pub message: String,
     /// Decoded probe thumbnail. Empty until fetched or when the fetch failed.
     pub thumbnail: Option<image::Handle>,
-    /// The file chosen to present.
-    pub picked: Option<PathBuf>,
+    /// The media deck. Lives for the session only.
+    pub deck: Deck,
+    /// Index of the selected deck row.
+    pub selected: Option<usize>,
+    /// Decoded deck images by path. The live state prunes its own map, so
+    /// the deck keeps these and shares the `Arc` on Present.
+    pub images: HashMap<PathBuf, Arc<RgbaImage>>,
+    /// Row thumbnails by item id.
+    pub thumbs: HashMap<u64, image::Handle>,
+    /// Video durations by item id.
+    pub durations: HashMap<u64, Duration>,
+    /// Item ids waiting for their loader.
+    queue: VecDeque<u64>,
+    /// True while one loader runs.
+    loading: bool,
+    /// Files of the last add that are not media.
+    pub skipped: usize,
+    /// Clear was pressed once and waits for the second press.
+    pub confirm_clear: bool,
     /// The preview player. `Present` hands this same `Arc` to the live state.
     pub player: Option<Arc<sda_media::Player>>,
     pub opening: bool,
@@ -69,7 +91,15 @@ impl Default for VideosState {
             title: String::new(),
             message: String::new(),
             thumbnail: None,
-            picked: None,
+            deck: Deck::default(),
+            selected: None,
+            images: HashMap::new(),
+            thumbs: HashMap::new(),
+            durations: HashMap::new(),
+            queue: VecDeque::new(),
+            loading: false,
+            skipped: 0,
+            confirm_clear: false,
             player: None,
             opening: false,
             error: None,
@@ -107,10 +137,251 @@ pub fn tick(app: &App) {
     }
 }
 
-/// Let go of the preview player.
-fn release_preview(app: &mut App) {
-    // Live holds its own clone, so dropping here never stops a live video.
-    app.videos.player = None;
+/// True while the media deck is what is live.
+pub fn deck_live(app: &App) -> bool {
+    app.live.present.source == Source::Deck
+}
+
+/// The deck item the live slide belongs to.
+pub fn live_item(app: &App) -> Option<usize> {
+    if !deck_live(app) {
+        return None;
+    }
+    app.videos.deck.item_of_slide(app.live.present.index)
+}
+
+fn selected_path(app: &App) -> Option<PathBuf> {
+    let v = &app.videos;
+    v.deck.items().get(v.selected?).map(|i| i.path.clone())
+}
+
+/// Hand the decoded deck images to the live state. Clones of an `Arc`.
+fn share_images(app: &mut App) {
+    let images = app
+        .videos
+        .images
+        .iter()
+        .map(|(p, i)| (p.clone(), i.clone()));
+    app.live.bitmaps.extend(images);
+}
+
+/// Change the deck through `f`. A live deck gets the new slides at once
+/// and keeps the slide on screen, found again by item and page.
+pub(super) fn edit_deck(app: &mut App, f: impl FnOnce(&mut Deck)) {
+    let live = deck_live(app);
+    let at = live
+        .then(|| app.videos.deck.position_of(app.live.present.index))
+        .flatten();
+    f(&mut app.videos.deck);
+    if !live {
+        return;
+    }
+    let deck = &app.videos.deck;
+    let index = at
+        .and_then(|(id, page)| deck.slide_at(id, page))
+        .unwrap_or(0);
+    let slides = deck.slides();
+    share_images(app);
+    app.live.replace_slides(slides, index);
+}
+
+/// After a live slide change on the deck. The selection, the Live strip
+/// title and the transport follow the live slide.
+pub fn follow_live(app: &mut App) {
+    let Some(i) = live_item(app) else {
+        return;
+    };
+    let item = &app.videos.deck.items()[i];
+    let (name, path) = (item.name(), item.path.clone());
+    app.live.present.title = name;
+    let v = &mut app.videos;
+    v.selected = Some(i);
+    v.scrub = None;
+    v.opening = false;
+    v.error = None;
+    v.player = app.live.player.clone().filter(|p| p.file() == path);
+}
+
+/// Show `error` on the row of the live item.
+pub fn note_live(app: &mut App, error: String) {
+    let Some(i) = live_item(app) else {
+        return;
+    };
+    let id = app.videos.deck.items()[i].id;
+    if let Some(item) = app.videos.deck.item_mut(id) {
+        item.note = Some(error);
+    }
+}
+
+/// Drop the note on the row of the live item, after its player opened.
+pub fn clear_live_note(app: &mut App) {
+    let Some(i) = live_item(app) else {
+        return;
+    };
+    let id = app.videos.deck.items()[i].id;
+    if let Some(item) = app.videos.deck.item_mut(id) {
+        item.note = None;
+    }
+}
+
+fn thumb_handle(img: &RgbaImage) -> image::Handle {
+    image::Handle::from_rgba(img.width(), img.height(), img.as_raw().clone())
+}
+
+/// Mark item `id` as failed. It keeps its row and loses its slides.
+fn fail(app: &mut App, id: u64, error: String) {
+    log::warn!("media item failed to load: {error}");
+    edit_deck(app, |deck| {
+        if let Some(item) = deck.item_mut(id) {
+            item.slides.clear();
+            item.error = Some(error);
+        }
+    });
+}
+
+/// Add files and the media inside folders to the end of the deck.
+fn add(app: &mut App, paths: Vec<PathBuf>) -> Task<Msg> {
+    let mut files = Vec::new();
+    for p in paths {
+        if p.is_dir() {
+            files.extend(media::list_media(&p));
+        } else {
+            files.push(p);
+        }
+    }
+    let mut ids = Vec::new();
+    let mut skipped = 0;
+    edit_deck(app, |deck| {
+        for p in files {
+            match media::kind_of(&p) {
+                Some(kind) => ids.push(deck.push(p, kind)),
+                None => skipped += 1,
+            }
+        }
+    });
+    let v = &mut app.videos;
+    v.skipped += skipped;
+    v.confirm_clear = false;
+    v.queue.extend(ids);
+    let first = v.selected.is_none() && !v.deck.is_empty();
+    let selected = if first { select(app, 0) } else { Task::none() };
+    Task::batch([selected, load_next(app)])
+}
+
+/// Start the loader of the next queued item. One file loads at a time, so
+/// a drop of 200 photos never decodes them all at once.
+fn load_next(app: &mut App) -> Task<Msg> {
+    if app.videos.loading {
+        return Task::none();
+    }
+    let max = projector_size(app);
+    let v = &mut app.videos;
+    while let Some(id) = v.queue.pop_front() {
+        let Some(item) = v.deck.items().iter().find(|i| i.id == id) else {
+            continue;
+        };
+        let path = item.path.clone();
+        let task = match item.kind {
+            Kind::Image => crate::workers::load_image(id, path, max),
+            Kind::Video => crate::workers::video_meta(id, path),
+            // Task 9 loads pptx files. Until then the row has no slides.
+            Kind::Pptx => continue,
+        };
+        v.loading = true;
+        return task;
+    }
+    Task::none()
+}
+
+/// Select row `i` and get its preview ready. A video opens a preview
+/// player, or shares the live one when it is the live slide.
+fn select(app: &mut App, i: usize) -> Task<Msg> {
+    let Some(item) = app.videos.deck.items().get(i) else {
+        return Task::none();
+    };
+    let video = item.kind == Kind::Video && item.error.is_none();
+    let path = item.path.clone();
+    let live = app
+        .live
+        .player
+        .clone()
+        .filter(|p| live_item(app) == Some(i) && p.file() == path);
+    let max = projector_size(app);
+    let v = &mut app.videos;
+    v.selected = Some(i);
+    v.scrub = None;
+    v.error = None;
+    if !video {
+        v.player = None;
+        v.opening = false;
+        return Task::none();
+    }
+    if let Some(p) = live {
+        v.player = Some(p);
+        v.opening = false;
+        return Task::none();
+    }
+    if v.player.as_ref().is_some_and(|p| p.file() == path) {
+        return Task::none();
+    }
+    v.player = None;
+    v.opening = true;
+    crate::workers::open_video(path, max)
+}
+
+/// Remove row `i`. The live item stays.
+fn remove(app: &mut App, i: usize) -> Task<Msg> {
+    if live_item(app) == Some(i) {
+        return Task::none();
+    }
+    let mut gone = None;
+    edit_deck(app, |deck| gone = deck.remove(i));
+    let Some(item) = gone else {
+        return Task::none();
+    };
+    let v = &mut app.videos;
+    v.confirm_clear = false;
+    v.thumbs.remove(&item.id);
+    v.durations.remove(&item.id);
+    if !v.deck.items().iter().any(|other| other.path == item.path) {
+        v.images.remove(&item.path);
+    }
+    let Some(sel) = v.selected else {
+        return Task::none();
+    };
+    if v.deck.is_empty() {
+        v.selected = None;
+        v.player = None;
+        v.opening = false;
+        return Task::none();
+    }
+    if sel == i {
+        let next = i.min(v.deck.len() - 1);
+        return select(app, next);
+    }
+    if sel > i {
+        v.selected = Some(sel - 1);
+    }
+    Task::none()
+}
+
+/// Send the deck live, starting at the first slide of item `item`.
+fn present_from(app: &mut App, item: usize) -> Task<Msg> {
+    let deck = &app.videos.deck;
+    let slides = deck.slides();
+    if slides.is_empty() {
+        return Task::none();
+    }
+    let start = deck.slide_range(item).start.min(slides.len() - 1);
+    let mut p = Presentation::default();
+    p.load(String::new(), None, slides, Source::Deck);
+    p.jump(start + 1);
+    share_images(app);
+    let player = app.videos.player.clone();
+    app.live.go_deck(p, player);
+    follow_live(app);
+    let max = projector_size(app);
+    crate::workers::live_video(&mut app.live, max)
 }
 
 /// The folder downloads go to. Falls back to the config when `dir` is unset.
@@ -243,37 +514,105 @@ pub fn update(app: &mut App, msg: VideosMsg) -> Task<Msg> {
                 v.message = format!("{}yt-dlp", app.core.strings.download_failed_prefix);
             }
         }
-        VideosMsg::OpenFile => {
-            let start = v
-                .picked
-                .as_ref()
+        VideosMsg::Add => {
+            v.skipped = 0;
+            let start = selected_path(app)
                 .and_then(|p| p.parent().map(Path::to_path_buf))
                 .unwrap_or_else(|| dir(app));
             return Task::perform(
                 async move {
                     rfd::AsyncFileDialog::new()
                         .set_directory(start)
-                        .add_filter("Video", &["mp4", "mkv", "mov", "webm", "avi", "m4v"])
-                        .pick_file()
+                        .pick_files()
                         .await
-                        .map(|h| h.path().to_path_buf())
+                        .map(|hs| hs.iter().map(|h| h.path().to_path_buf()).collect())
+                        .unwrap_or_default()
                 },
-                |p| Msg::Videos(VideosMsg::FileChosen(p)),
+                |p: Vec<PathBuf>| Msg::Videos(VideosMsg::FilesChosen(p)),
             );
         }
-        VideosMsg::FileChosen(None) => {}
-        VideosMsg::FileChosen(Some(path)) => {
-            release_preview(app);
-            let v = &mut app.videos;
-            v.picked = Some(path.clone());
-            v.error = None;
-            v.scrub = None;
-            v.opening = true;
-            return crate::workers::open_video(path, projector_size(app));
+        VideosMsg::FilesChosen(paths) => return add(app, paths),
+        VideosMsg::Select(i) => {
+            v.confirm_clear = false;
+            return select(app, i);
         }
-        // A result for an older pick is dropped. The newer pick is still opening.
+        VideosMsg::MoveSelection(by) => {
+            let len = v.deck.len();
+            if len == 0 {
+                return Task::none();
+            }
+            let cur = v.selected.unwrap_or(0) as i64;
+            let next = (cur + by as i64).clamp(0, len as i64 - 1) as usize;
+            return select(app, next);
+        }
+        VideosMsg::MoveSelected(by) => {
+            let Some(from) = v.selected else {
+                return Task::none();
+            };
+            let to = (from as i64 + by as i64).clamp(0, v.deck.len() as i64 - 1) as usize;
+            edit_deck(app, |deck| deck.move_item(from, to));
+            app.videos.selected = Some(to);
+        }
+        VideosMsg::Remove(i) => return remove(app, i),
+        VideosMsg::RemoveSelected => {
+            if let Some(i) = v.selected {
+                return remove(app, i);
+            }
+        }
+        VideosMsg::Clear => {
+            if deck_live(app) || app.videos.deck.is_empty() {
+                return Task::none();
+            }
+            let v = &mut app.videos;
+            if !v.confirm_clear {
+                v.confirm_clear = true;
+                return Task::none();
+            }
+            v.deck.clear();
+            v.selected = None;
+            v.images.clear();
+            v.thumbs.clear();
+            v.durations.clear();
+            v.queue.clear();
+            v.skipped = 0;
+            v.confirm_clear = false;
+            v.player = None;
+            v.opening = false;
+            v.error = None;
+        }
+        VideosMsg::ImageLoaded(id, result) => {
+            v.loading = false;
+            match result {
+                Ok(img) => {
+                    if let Some(i) = v.deck.index_of(id) {
+                        let path = v.deck.items()[i].path.clone();
+                        v.images.insert(path, img.full);
+                        v.thumbs.insert(id, thumb_handle(&img.thumb));
+                        // A live deck draws the image as soon as it is decoded.
+                        edit_deck(app, |_| {});
+                    }
+                }
+                Err(e) => fail(app, id, e),
+            }
+            return load_next(app);
+        }
+        VideosMsg::VideoProbed(id, result) => {
+            v.loading = false;
+            match result {
+                Ok((duration, frame)) => {
+                    v.durations.insert(id, duration);
+                    v.thumbs.insert(id, thumb_handle(&frame));
+                }
+                Err(e) => fail(app, id, e),
+            }
+            return load_next(app);
+        }
+        // A result for an older selection is dropped. The newer one is
+        // still opening.
         VideosMsg::Opened(Ok(player)) => {
-            if v.picked.as_deref() == Some(player.file()) {
+            let wanted = selected_path(app).as_deref() == Some(player.file());
+            let v = &mut app.videos;
+            if v.opening && wanted {
                 v.opening = false;
                 v.scrub = None;
                 player.set_volume(v.volume);
@@ -316,22 +655,10 @@ pub fn update(app: &mut App, msg: VideosMsg) -> Task<Msg> {
             app.core.save_cfg();
         }
         VideosMsg::Present => {
-            if let Some(p) = v.player.clone() {
-                let path = p.file().to_path_buf();
-                let title = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                let mut one = sda_core::present::Presentation::default();
-                one.load(
-                    title,
-                    None,
-                    vec![sda_core::resolve::SlideContent::Video(path)],
-                    sda_core::present::Source::Deck,
-                );
-                app.live.go_deck(one, Some(p));
-            }
+            let i = v.selected.unwrap_or(0);
+            return present_from(app, i);
         }
+        VideosMsg::PresentFrom(i) => return present_from(app, i),
         VideosMsg::Reveal(p) => {
             if !p.exists() {
                 app.core.prune_downloads();

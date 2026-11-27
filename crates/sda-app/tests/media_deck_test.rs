@@ -1,0 +1,186 @@
+//! The media deck of the Media tab: add, select, remove, clear, present
+//! and how a live deck follows edits.
+
+use sda_app::msg::VideosMsg;
+use sda_app::msg::videos::LoadedImage;
+use sda_app::{App, Msg, Tab};
+use sda_core::present::Source;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+fn app() -> App {
+    let mut app = App::for_test();
+    let _ = app.update(Msg::Tab(Tab::Videos));
+    app
+}
+
+fn v(m: VideosMsg) -> Msg {
+    Msg::Videos(m)
+}
+
+fn add(app: &mut App, names: &[&str]) {
+    let paths = names.iter().map(PathBuf::from).collect();
+    let _ = app.update(v(VideosMsg::FilesChosen(paths)));
+}
+
+fn loaded() -> LoadedImage {
+    let px = Arc::new(image::RgbaImage::new(4, 4));
+    LoadedImage {
+        full: px.clone(),
+        thumb: px,
+    }
+}
+
+fn names(app: &App) -> Vec<String> {
+    app.videos.deck.items().iter().map(|i| i.name()).collect()
+}
+
+fn abc() -> App {
+    let mut app = app();
+    add(&mut app, &["a.jpg", "b.jpg", "c.jpg"]);
+    app
+}
+
+#[test]
+fn files_chosen_become_rows_in_order_and_unknown_files_are_counted() {
+    let mut app = app();
+    add(&mut app, &["b.jpg", "a.mp4", "notes.txt"]);
+    assert_eq!(names(&app), ["b.jpg", "a.mp4"]);
+    assert_eq!(app.videos.skipped, 1);
+    assert_eq!(app.videos.selected, Some(0));
+}
+
+#[test]
+fn a_folder_adds_its_media_sorted_by_name() {
+    let dir = tempfile::tempdir().unwrap();
+    for f in ["z.png", "A.jpg", "x.txt"] {
+        std::fs::write(dir.path().join(f), b"").unwrap();
+    }
+    let mut app = app();
+    let _ = app.update(v(VideosMsg::FilesChosen(vec![dir.path().to_path_buf()])));
+    assert_eq!(names(&app), ["A.jpg", "z.png"]);
+    assert_eq!(app.videos.skipped, 0);
+}
+
+#[test]
+fn a_failed_image_keeps_its_row_and_gives_no_slide() {
+    let mut app = abc();
+    let id = app.videos.deck.items()[0].id;
+    let _ = app.update(v(VideosMsg::ImageLoaded(id, Err("bad file".into()))));
+    assert_eq!(app.videos.deck.len(), 3);
+    assert_eq!(
+        app.videos.deck.items()[0].error.as_deref(),
+        Some("bad file")
+    );
+    assert_eq!(app.videos.deck.slides().len(), 2);
+}
+
+#[test]
+fn present_sends_the_deck_live_from_the_selected_item() {
+    let mut app = abc();
+    let _ = app.update(v(VideosMsg::Select(1)));
+    let _ = app.update(v(VideosMsg::Present));
+    assert_eq!(app.live.present.source, Source::Deck);
+    assert_eq!(app.live.present.slide_count(), 3);
+    assert_eq!(app.live.present.index, 1);
+    assert_eq!(app.live.present.title, "b.jpg");
+}
+
+#[test]
+fn the_selection_and_the_title_follow_the_live_slide() {
+    let mut app = abc();
+    let _ = app.update(v(VideosMsg::PresentFrom(0)));
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(app.videos.selected, Some(1));
+    assert_eq!(app.live.present.title, "b.jpg");
+    let _ = app.update(Msg::LiveJump(3));
+    assert_eq!(app.videos.selected, Some(2));
+    assert_eq!(app.live.present.title, "c.jpg");
+}
+
+#[test]
+fn the_live_item_cannot_be_removed_and_clear_is_off_while_live() {
+    let mut app = abc();
+    let _ = app.update(v(VideosMsg::PresentFrom(1)));
+    let _ = app.update(v(VideosMsg::Remove(1)));
+    assert_eq!(app.videos.deck.len(), 3);
+    let _ = app.update(v(VideosMsg::Clear));
+    let _ = app.update(v(VideosMsg::Clear));
+    assert_eq!(app.videos.deck.len(), 3);
+    // Removing the item before it keeps the live slide on screen.
+    let _ = app.update(v(VideosMsg::Remove(0)));
+    assert_eq!(names(&app), ["b.jpg", "c.jpg"]);
+    assert_eq!(app.live.present.index, 0);
+    assert_eq!(app.live.present.slide_count(), 2);
+}
+
+#[test]
+fn a_deck_edit_while_live_keeps_the_slide_on_screen() {
+    let mut app = abc();
+    let _ = app.update(v(VideosMsg::PresentFrom(1)));
+    let _ = app.update(v(VideosMsg::MoveSelected(-1)));
+    assert_eq!(names(&app), ["b.jpg", "a.jpg", "c.jpg"]);
+    assert_eq!(app.live.present.index, 0, "b.jpg is still on screen");
+    assert_eq!(app.videos.selected, Some(0));
+    add(&mut app, &["d.jpg"]);
+    assert_eq!(app.live.present.slide_count(), 4);
+}
+
+#[test]
+fn clear_asks_once() {
+    let mut app = abc();
+    let _ = app.update(v(VideosMsg::Clear));
+    assert!(app.videos.confirm_clear);
+    assert_eq!(app.videos.deck.len(), 3);
+    let _ = app.update(v(VideosMsg::Clear));
+    assert!(app.videos.deck.is_empty());
+    assert_eq!(app.videos.selected, None);
+    assert!(!app.videos.confirm_clear);
+}
+
+#[test]
+fn a_loaded_image_reaches_a_live_deck() {
+    let mut app = abc();
+    let _ = app.update(v(VideosMsg::PresentFrom(0)));
+    let id = app.videos.deck.items()[0].id;
+    let _ = app.update(v(VideosMsg::ImageLoaded(id, Ok(loaded()))));
+    assert!(app.live.bitmaps.contains_key(&PathBuf::from("a.jpg")));
+    assert!(app.videos.thumbs.contains_key(&id));
+}
+
+#[test]
+fn remove_selected_moves_the_selection_to_the_next_row() {
+    let mut app = abc();
+    let _ = app.update(v(VideosMsg::Select(1)));
+    let _ = app.update(v(VideosMsg::RemoveSelected));
+    assert_eq!(names(&app), ["a.jpg", "c.jpg"]);
+    assert_eq!(app.videos.selected, Some(1));
+    let _ = app.update(v(VideosMsg::RemoveSelected));
+    assert_eq!(app.videos.selected, Some(0));
+    let _ = app.update(v(VideosMsg::RemoveSelected));
+    assert_eq!(app.videos.selected, None);
+}
+
+#[test]
+fn move_selection_clamps_at_both_ends() {
+    let mut app = abc();
+    let _ = app.update(v(VideosMsg::MoveSelection(-1)));
+    assert_eq!(app.videos.selected, Some(0));
+    let _ = app.update(v(VideosMsg::MoveSelection(5)));
+    assert_eq!(app.videos.selected, Some(2));
+}
+
+#[test]
+fn a_note_on_the_live_item_is_cleared_again() {
+    use sda_app::state::videos::{clear_live_note, note_live};
+    let mut app = abc();
+    let _ = app.update(v(VideosMsg::PresentFrom(1)));
+    note_live(&mut app, "Invalid data".into());
+    assert_eq!(
+        app.videos.deck.items()[1].note.as_deref(),
+        Some("Invalid data")
+    );
+    assert_eq!(app.videos.deck.items()[0].note, None);
+    clear_live_note(&mut app);
+    assert_eq!(app.videos.deck.items()[1].note, None);
+}

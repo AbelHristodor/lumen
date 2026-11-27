@@ -291,6 +291,7 @@ impl App {
     /// Run after every live slide change. Opens the player a video slide
     /// waits for.
     fn after_live_move(&mut self) -> Task<Msg> {
+        videos::follow_live(self);
         let max = videos::projector_size(self);
         workers::live_video(&mut self.live, max)
     }
@@ -383,10 +384,15 @@ impl App {
                 if let Ok(p) = &result {
                     p.set_volume(self.videos.volume);
                 }
-                if let Some(e) = self.live.install_player(&path, result) {
-                    log::warn!("live video {} failed: {e}", path.display());
-                    self.status.notice = Some(e);
+                match self.live.install_player(&path, result) {
+                    Some(e) => {
+                        log::warn!("live video {} failed: {e}", path.display());
+                        videos::note_live(self, e);
+                    }
+                    None if self.live.player.is_some() => videos::clear_live_note(self),
+                    None => {}
                 }
+                videos::follow_live(self);
             }
             Msg::LiveStop => {
                 self.live.stop();
@@ -495,7 +501,11 @@ impl App {
             }
             Msg::Present(m) => return state::present::update(self, m),
             Msg::Bible(m) => return state::bible::update(self, m),
-            Msg::Videos(m) => return state::videos::update(self, m),
+            Msg::Videos(m) => {
+                let task = state::videos::update(self, m);
+                let max = videos::projector_size(self);
+                return Task::batch([task, workers::live_video(&mut self.live, max)]);
+            }
             Msg::Themes(m) => return state::themes::update(self, m),
             Msg::Settings(m) => return state::settings::update(self, m),
             Msg::DisplaysListed(list) => {
