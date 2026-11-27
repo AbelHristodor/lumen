@@ -622,3 +622,21 @@ fn video_layer_without_a_frame_draws_nothing() {
     };
     assert!((0..320).step_by(16).all(|x| img.get_pixel(x, 90)[2] == 0));
 }
+
+#[test]
+fn image_contain() {
+    // A portrait image on a landscape output keeps black bars at the sides.
+    let mut img = image::RgbaImage::new(90, 160);
+    for p in img.pixels_mut() {
+        *p = image::Rgba([255, 0, 0, 255]);
+    }
+    let mut s = base();
+    s.current = Some(Layer::Image(Arc::new(img)));
+    let Some(out) = headless::render_to_image(&s) else {
+        eprintln!("no GPU adapter, skipping image_contain");
+        return;
+    };
+    assert_eq!(out.get_pixel(5, 90)[0], 0, "the left bar is black");
+    assert!(out.get_pixel(160, 90)[0] > 250, "the center is the image");
+    check("image_contain", &s);
+}

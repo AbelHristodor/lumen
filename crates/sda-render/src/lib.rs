@@ -248,6 +248,9 @@ impl Renderer {
                         Some(frame) => (Some(Layer::Bitmap(frame)), composite::Fit::Contain),
                         None => (None, composite::Fit::Contain),
                     },
+                    Layer::Image(img) => {
+                        (Some(Layer::Bitmap(img.clone())), composite::Fit::Contain)
+                    }
                     other => (Some(other.clone()), composite::Fit::Cover),
                 };
                 if let Some(layer) = layer {
@@ -283,6 +286,18 @@ impl Renderer {
                                 self.stale.push(old);
                             }
                         }
+                    }
+                    Layer::Image(img) => {
+                        self.queue_draw(
+                            device,
+                            queue,
+                            &mut p,
+                            composite::CURRENT,
+                            &Layer::Bitmap(img.clone()),
+                            cur_params,
+                            composite::Fit::Contain,
+                            scene.size,
+                        );
                     }
                     other => {
                         self.queue_draw(
@@ -424,7 +439,7 @@ impl Renderer {
         size: (u32, u32),
     ) -> u64 {
         let params = match (layer, fit) {
-            (Layer::Text(_), _) | (Layer::Video(_), _) => params,
+            (Layer::Text(_), _) | (Layer::Video(_), _) | (Layer::Image(_), _) => params,
             (Layer::Bitmap(img), composite::Fit::Cover) => {
                 composite::scaled(params, composite::cover(img.dimensions(), size))
             }
@@ -454,7 +469,7 @@ impl Renderer {
                 // Text is rasterized at the target size so the size is part of the key.
                 size.hash(&mut h);
             }
-            Layer::Bitmap(b) => (Arc::as_ptr(b) as usize).hash(&mut h),
+            Layer::Bitmap(b) | Layer::Image(b) => (Arc::as_ptr(b) as usize).hash(&mut h),
             Layer::Video(src) => (Arc::as_ptr(src) as usize).hash(&mut h),
         }
         let key = h.finish();
@@ -464,7 +479,7 @@ impl Renderer {
                     let img = self.text.rasterize(slide, size);
                     self.layer.upload(device, queue, &img)
                 }
-                Layer::Bitmap(img) => self.layer.upload(device, queue, img),
+                Layer::Bitmap(img) | Layer::Image(img) => self.layer.upload(device, queue, img),
                 Layer::Video(_) => unreachable!("video layers are unwrapped in prepare"),
             };
             self.cache.insert(

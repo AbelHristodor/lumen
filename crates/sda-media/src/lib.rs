@@ -8,6 +8,8 @@ pub mod clock;
 pub mod decode;
 pub mod player;
 pub mod probe;
+pub mod thumb;
 
 pub use player::{Player, State};
 pub use probe::Info;
+pub use thumb::thumb;
