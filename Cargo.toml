@@ -18,9 +18,11 @@ opt-level = 3
 
 # Release: small single binary. Fat LTO plus opt-level "s" cut it from
 # 26.8 MB to 17.8 MB on macOS arm. Drawing is on the GPU, so the CPU cost is
-# small. Keep unwinding: workers turn panics into Err strings.
+# small. Keep unwinding: workers turn panics into Err strings. Strip only
+# debuginfo: the panic backtrace in the log needs the symbol names. The names
+# cost about 4 MB on macOS arm, 23.5 MB against 19.8 MB fully stripped.
 [profile.release]
 opt-level = "s"
 lto = "fat"
 codegen-units = 1
-strip = true
+strip = "debuginfo"
