@@ -96,7 +96,12 @@ fn deck(app: &App) -> Element<'_, Msg> {
         let line = s.media_skipped_fmt.replace("{}", &v.skipped.to_string());
         col = col.push(text(line).size(12).color(muted));
     }
-    card(col).width(DECK_W).height(Fill).into()
+    let style = if v.hover {
+        ui_theme::card_hover
+    } else {
+        ui_theme::card
+    };
+    card(col).width(DECK_W).height(Fill).style(style).into()
 }
 
 /// One deck row: slide number, thumbnail, name, then the remove button.
@@ -145,13 +150,21 @@ fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item) -> Element<'a, Msg> {
                 .style(ui_theme::chip),
         );
     }
+    let dragged = v.drag.as_ref().is_some_and(|d| d.id == item.id);
     let body = container(line)
         .padding(6)
         .width(Fill)
-        .style(ui_theme::verse_row(v.selected == Some(i)));
+        .style(ui_theme::verse_row(v.selected == Some(i) || dragged));
+    let cursor = if v.drag.is_some() {
+        iced::mouse::Interaction::Grabbing
+    } else {
+        iced::mouse::Interaction::Grab
+    };
     let area = mouse_area(body)
-        .on_press(Msg::Videos(VideosMsg::Select(i)))
-        .on_double_click(Msg::Videos(VideosMsg::PresentFrom(i)));
+        .on_press(Msg::Videos(VideosMsg::Press(i)))
+        .on_enter(Msg::Videos(VideosMsg::Enter(i)))
+        .on_double_click(Msg::Videos(VideosMsg::PresentFrom(i)))
+        .interaction(cursor);
     let remove = iced::widget::tooltip(
         button(icon(Icon::X, 13.0))
             .padding(6)

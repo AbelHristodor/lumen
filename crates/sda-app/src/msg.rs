@@ -157,6 +157,10 @@ pub enum Msg {
     FontsListed(Vec<String>),
     WindowMoved(window::Id, Point),
     WindowResized(window::Id, Size),
+    /// A file was dropped on this window.
+    FileDropped(window::Id, PathBuf),
+    /// Files hover over this window, or left it.
+    FilesHover(window::Id, bool),
     /// Write the window geometry when `seq` is still the latest change.
     SaveWindow(u64),
     OpenReleases,

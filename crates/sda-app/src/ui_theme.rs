@@ -247,6 +247,13 @@ pub fn card(_theme: &Theme) -> container::Style {
     }
 }
 
+/// A card with an accent edge, shown while files hover over the window.
+pub fn card_hover(theme: &Theme) -> container::Style {
+    let mut style = card(theme);
+    style.border = style.border.color(palette().accent).width(2.0);
+    style
+}
+
 /// A key cap pill inside a button or the shortcut sheet. Translucent so it
 /// reads on the accent and the ghost button alike.
 pub fn key_cap(_theme: &Theme) -> container::Style {

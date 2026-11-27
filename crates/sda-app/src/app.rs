@@ -56,12 +56,15 @@ impl WindowGeom {
     };
 }
 
-/// Operator window moves and resizes. Other window events are dropped here
-/// so `update` never sees a redraw stream.
-fn window_geometry(event: iced::Event, _: event::Status, id: window::Id) -> Option<Msg> {
+/// Operator window moves, resizes and file drops. Other window events are
+/// dropped here so `update` never sees a redraw stream.
+fn window_events(event: iced::Event, _: event::Status, id: window::Id) -> Option<Msg> {
     match event {
         iced::Event::Window(window::Event::Moved(p)) => Some(Msg::WindowMoved(id, p)),
         iced::Event::Window(window::Event::Resized(s)) => Some(Msg::WindowResized(id, s)),
+        iced::Event::Window(window::Event::FileDropped(p)) => Some(Msg::FileDropped(id, p)),
+        iced::Event::Window(window::Event::FileHovered(_)) => Some(Msg::FilesHover(id, true)),
+        iced::Event::Window(window::Event::FilesHoveredLeft) => Some(Msg::FilesHover(id, false)),
         _ => None,
     }
 }
@@ -255,7 +258,7 @@ impl App {
             .filter_map(|(tab, (e, status, id))| shortcuts::filter(e, status, id, tab));
         let mut subs = vec![
             shortcuts,
-            event::listen_with(window_geometry),
+            event::listen_with(window_events),
             window::close_events().map(Msg::ProjectorClosed),
         ];
         if self.live.animating() || state::videos::preview_playing(self) {
@@ -353,6 +356,9 @@ impl App {
                             present::run_search(self);
                         }
                         Tab::Bible => return bible::clear(self),
+                        Tab::Videos => {
+                            return videos::update(self, crate::msg::VideosMsg::CancelDrag);
+                        }
                         _ => {}
                     }
                 }
@@ -537,6 +543,22 @@ impl App {
                     g.w = size.width;
                     g.h = size.height;
                     return self.save_window_later();
+                }
+            }
+            Msg::FileDropped(id, path) => {
+                if id == self.operator {
+                    self.tab = Tab::Videos;
+                    self.videos.hover = false;
+                    return videos::update(self, crate::msg::VideosMsg::FilesChosen(vec![path]));
+                }
+            }
+            Msg::FilesHover(id, on) => {
+                if id == self.operator {
+                    self.videos.hover = on;
+                    // A new drop starts a new skipped count.
+                    if on {
+                        self.videos.skipped = 0;
+                    }
                 }
             }
             Msg::SaveWindow(seq) => {

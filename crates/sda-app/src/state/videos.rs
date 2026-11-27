@@ -33,6 +33,15 @@ pub enum Phase {
     Failed,
 }
 
+/// A row drag in progress.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Drag {
+    /// The dragged item.
+    pub id: u64,
+    /// The item order from before the press, for Esc.
+    pub before: Vec<u64>,
+}
+
 pub struct VideosState {
     pub url: String,
     pub probe: Option<Probe>,
@@ -66,6 +75,10 @@ pub struct VideosState {
     pub skipped: usize,
     /// Clear was pressed once and waits for the second press.
     pub confirm_clear: bool,
+    /// The row drag in progress.
+    pub drag: Option<Drag>,
+    /// Files hover over the window. The deck card shows an accent edge.
+    pub hover: bool,
     /// The preview player. `Present` hands this same `Arc` to the live state.
     pub player: Option<Arc<sda_media::Player>>,
     pub opening: bool,
@@ -100,6 +113,8 @@ impl Default for VideosState {
             loading: false,
             skipped: 0,
             confirm_clear: false,
+            drag: None,
+            hover: false,
             player: None,
             opening: false,
             error: None,
@@ -571,6 +586,34 @@ pub fn update(app: &mut App, msg: VideosMsg) -> Task<Msg> {
             v.confirm_clear = false;
             return select(app, i);
         }
+        VideosMsg::Press(i) => {
+            v.confirm_clear = false;
+            let Some(id) = v.deck.items().get(i).map(|item| item.id) else {
+                return Task::none();
+            };
+            v.drag = Some(Drag {
+                id,
+                before: v.deck.ids(),
+            });
+            return select(app, i);
+        }
+        VideosMsg::Enter(to) => {
+            let Some(from) = v.drag.as_ref().and_then(|d| v.deck.index_of(d.id)) else {
+                return Task::none();
+            };
+            if from != to && to < v.deck.len() {
+                edit_deck(app, |deck| deck.move_item(from, to));
+                app.videos.selected = Some(to);
+            }
+        }
+        VideosMsg::Release => v.drag = None,
+        VideosMsg::CancelDrag => {
+            v.confirm_clear = false;
+            if let Some(drag) = v.drag.take() {
+                edit_deck(app, |deck| deck.reorder(&drag.before));
+                app.videos.selected = app.videos.deck.index_of(drag.id);
+            }
+        }
         VideosMsg::MoveSelection(by) => {
             let len = v.deck.len();
             if len == 0 {
@@ -611,6 +654,7 @@ pub fn update(app: &mut App, msg: VideosMsg) -> Task<Msg> {
             v.queue.clear();
             v.skipped = 0;
             v.confirm_clear = false;
+            v.drag = None;
             v.player = None;
             v.opening = false;
             v.error = None;

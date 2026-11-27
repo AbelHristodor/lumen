@@ -266,3 +266,86 @@ fn an_image_that_is_not_decoded_yet_shows_opening() {
     let mut ui = Simulator::new(app.view_operator());
     assert!(ui.find(&*app.core.strings.videos_opening).is_ok());
 }
+
+#[test]
+fn dragging_a_row_reorders_at_once_and_release_ends_the_drag() {
+    let mut app = abc();
+    let _ = app.update(v(VideosMsg::Press(0)));
+    assert!(app.videos.drag.is_some());
+    let _ = app.update(v(VideosMsg::Enter(2)));
+    assert_eq!(names(&app), ["b.jpg", "c.jpg", "a.jpg"]);
+    assert_eq!(app.videos.selected, Some(2));
+    let _ = app.update(v(VideosMsg::Enter(1)));
+    assert_eq!(names(&app), ["b.jpg", "a.jpg", "c.jpg"]);
+    let _ = app.update(v(VideosMsg::Release));
+    assert!(app.videos.drag.is_none());
+    // No drag runs, so entering a row does nothing.
+    let _ = app.update(v(VideosMsg::Enter(0)));
+    assert_eq!(names(&app), ["b.jpg", "a.jpg", "c.jpg"]);
+}
+
+#[test]
+fn escape_cancels_a_drag_and_restores_the_order() {
+    let mut app = abc();
+    let _ = app.update(v(VideosMsg::Press(0)));
+    let _ = app.update(v(VideosMsg::Enter(2)));
+    let _ = app.update(Msg::Clear);
+    assert_eq!(names(&app), ["a.jpg", "b.jpg", "c.jpg"]);
+    assert!(app.videos.drag.is_none());
+    assert_eq!(app.videos.selected, Some(0));
+}
+
+#[test]
+fn a_press_without_a_move_is_a_plain_select() {
+    let mut app = abc();
+    let _ = app.update(v(VideosMsg::Press(1)));
+    let _ = app.update(v(VideosMsg::Release));
+    assert_eq!(app.videos.selected, Some(1));
+    assert_eq!(names(&app), ["a.jpg", "b.jpg", "c.jpg"]);
+}
+
+#[test]
+fn a_drag_on_a_live_deck_keeps_the_slide_on_screen() {
+    let mut app = abc();
+    let _ = app.update(v(VideosMsg::PresentFrom(2)));
+    let _ = app.update(v(VideosMsg::Press(0)));
+    let _ = app.update(v(VideosMsg::Enter(2)));
+    assert_eq!(names(&app), ["b.jpg", "c.jpg", "a.jpg"]);
+    assert_eq!(app.live.present.index, 1, "c.jpg is still on screen");
+}
+
+#[test]
+fn a_dropped_file_adds_a_row_and_opens_the_media_tab() {
+    let mut app = App::for_test();
+    let operator = app.operator;
+    let _ = app.update(Msg::FilesHover(operator, true));
+    assert!(app.videos.hover);
+    let _ = app.update(Msg::FileDropped(operator, PathBuf::from("a.jpg")));
+    assert_eq!(app.tab, Tab::Videos);
+    assert_eq!(names(&app), ["a.jpg"]);
+    assert!(!app.videos.hover);
+    // A drop on another window is ignored.
+    let other = iced::window::Id::unique();
+    let _ = app.update(Msg::FileDropped(other, PathBuf::from("b.jpg")));
+    assert_eq!(app.videos.deck.len(), 1);
+}
+
+#[test]
+fn a_left_release_ends_the_row_drag_on_the_media_tab_only() {
+    use sda_app::msg::BibleMsg;
+    let release = || {
+        iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+            iced::mouse::Button::Left,
+        ))
+    };
+    let id = iced::window::Id::unique();
+    let status = iced::event::Status::Ignored;
+    assert!(matches!(
+        sda_app::shortcuts::filter(release(), status, id, Tab::Videos),
+        Some(Msg::Videos(VideosMsg::Release))
+    ));
+    assert!(matches!(
+        sda_app::shortcuts::filter(release(), status, id, Tab::Bible),
+        Some(Msg::Bible(BibleMsg::Release))
+    ));
+}

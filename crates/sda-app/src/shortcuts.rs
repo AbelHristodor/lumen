@@ -4,7 +4,7 @@
 //! capture, so nothing fires while a text field has focus. Escape, modifier
 //! changes, and left button releases are forwarded before the captured
 //! check: Escape so it clears the Bible search while the field has focus,
-//! the others as `Msg::Modifiers` and `BibleMsg::Release`.
+//! the others as `Msg::Modifiers` and a `Release` for the row drag of the tab.
 
 use crate::msg::{BibleMsg, Msg, Tab, VideosMsg};
 use iced::keyboard::key::Named;
@@ -157,10 +157,14 @@ pub fn filter(event: Event, status: event::Status, _id: window::Id, tab: Tab) ->
     if let Event::Keyboard(keyboard::Event::ModifiersChanged(m)) = event {
         return Some(Msg::Modifiers(m));
     }
-    // A release can land outside every verse row. It must still end a drag.
-    // `Release` does nothing when no drag runs, so it is safe on every tab.
+    // A release can land outside every row. It must still end a drag. Both
+    // messages do nothing when no drag runs.
     if let Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) = event {
-        return Some(Msg::Bible(BibleMsg::Release));
+        return Some(if tab == Tab::Videos {
+            Msg::Videos(VideosMsg::Release)
+        } else {
+            Msg::Bible(BibleMsg::Release)
+        });
     }
     let Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = event else {
         return None;

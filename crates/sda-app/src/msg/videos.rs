@@ -33,6 +33,14 @@ pub enum VideosMsg {
     /// Files and folders to add, from the picker or a drop.
     FilesChosen(Vec<PathBuf>),
     Select(usize),
+    /// The left button went down on a row. Selects it and starts a drag.
+    Press(usize),
+    /// The pointer entered a row. Moves the dragged item there.
+    Enter(usize),
+    /// The left button came up anywhere. Ends a drag.
+    Release,
+    /// Esc. Ends a drag and restores the order from before the press.
+    CancelDrag,
     /// Move the selection by rows, the Up and Down keys.
     MoveSelection(i32),
     /// Move the selected item by rows.
