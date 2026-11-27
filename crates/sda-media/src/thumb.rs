@@ -19,7 +19,16 @@ pub fn thumb(ffmpeg: &Path, file: &Path, max: (u32, u32)) -> anyhow::Result<(Inf
         .arg(format!("{at:.3}"))
         .arg("-i")
         .arg(file)
-        .args(["-an", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-s"])
+        .args([
+            "-an",
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgba",
+            "-s",
+        ])
         .arg(format!("{w}x{h}"))
         .arg("-")
         .stdin(Stdio::null())
