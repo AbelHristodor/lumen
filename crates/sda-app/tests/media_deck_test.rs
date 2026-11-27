@@ -473,3 +473,106 @@ fn keyboard_reorder_and_remove_work_on_the_deck() {
     let _ = app.update(delete);
     assert_eq!(names(&app), ["b.jpg", "c.jpg"]);
 }
+
+use sda_core::resolve::SlideContent;
+use std::path::Path;
+
+/// A hymn with five pages.
+fn pptx() -> PathBuf {
+    PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../sda-core/tests/fixtures/001.pptx"
+    ))
+}
+
+/// A deck of `a.jpg` and the parsed fixture. Returns the pptx item id and
+/// its page count.
+fn with_pptx() -> (App, u64, usize) {
+    let mut app = app();
+    add(&mut app, &["a.jpg"]);
+    let _ = app.update(v(VideosMsg::FilesChosen(vec![pptx()])));
+    let id = app.videos.deck.items()[1].id;
+    let slides = sda_core::pptx::extract(&pptx()).unwrap().slides;
+    let pages = slides.len();
+    assert!(pages > 1, "the fixture needs two pages");
+    let _ = app.update(v(VideosMsg::PptxParsed(id, Ok(slides))));
+    (app, id, pages)
+}
+
+fn rendered(pages: usize) -> Vec<(PathBuf, Arc<image::RgbaImage>)> {
+    (0..pages)
+        .map(|i| {
+            (
+                PathBuf::from(format!("/cache/{i}.png")),
+                Arc::new(image::RgbaImage::new(16, 9)),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_parsed_pptx_adds_one_slide_per_page() {
+    let (mut app, _, pages) = with_pptx();
+    assert_eq!(app.videos.deck.slide_range(1), 1..1 + pages);
+    let _ = app.update(v(VideosMsg::PresentFrom(1)));
+    assert_eq!(app.live.present.slide_count(), 1 + pages);
+    assert_eq!(app.live.present.index, 1);
+    assert!(matches!(
+        app.live.present.current(),
+        Some(SlideContent::Styled(_))
+    ));
+}
+
+#[test]
+fn rendered_pages_replace_the_parsed_ones_and_keep_the_live_page() {
+    let (mut app, id, pages) = with_pptx();
+    let _ = app.update(v(VideosMsg::PresentFrom(1)));
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(app.live.present.index, 2);
+    let _ = app.update(v(VideosMsg::PptxRendered(id, Ok(rendered(pages)))));
+    assert!(matches!(
+        app.videos.deck.items()[1].slides[0],
+        SlideContent::Bitmap(_)
+    ));
+    assert_eq!(app.live.present.index, 2);
+    assert!(matches!(
+        app.live.present.current(),
+        Some(SlideContent::Bitmap(p)) if p.ends_with("1.png")
+    ));
+    assert!(app.live.bitmaps.contains_key(Path::new("/cache/1.png")));
+    assert!(app.videos.thumbs.contains_key(&id));
+}
+
+#[test]
+fn a_failed_render_keeps_the_parsed_pages_and_notes_the_reason() {
+    let (mut app, id, pages) = with_pptx();
+    let _ = app.update(v(VideosMsg::PptxRendered(id, Err("no converter".into()))));
+    let item = &app.videos.deck.items()[1];
+    assert_eq!(item.slides.len(), pages);
+    assert_eq!(item.note.as_deref(), Some("no converter"));
+    assert!(item.error.is_none());
+}
+
+#[test]
+fn a_pptx_that_cannot_be_parsed_keeps_its_row_with_the_error() {
+    let mut app = app();
+    let _ = app.update(v(VideosMsg::FilesChosen(vec![PathBuf::from(
+        "broken.pptx",
+    )])));
+    let id = app.videos.deck.items()[0].id;
+    let _ = app.update(v(VideosMsg::PptxParsed(id, Err("read zip".into()))));
+    assert_eq!(app.videos.deck.len(), 1);
+    assert_eq!(
+        app.videos.deck.items()[0].error.as_deref(),
+        Some("read zip")
+    );
+    assert!(app.videos.deck.slides().is_empty());
+}
+
+#[test]
+fn a_pptx_page_has_a_preview_scene() {
+    let (mut app, _, _) = with_pptx();
+    let _ = app.update(v(VideosMsg::Select(1)));
+    let scene = sda_app::state::videos::preview_scene(&app).expect("a parsed page previews");
+    assert!(matches!(scene.current, Some(sda_render::Layer::Text(_))));
+}

@@ -1,7 +1,9 @@
 //! Videos tab messages. Owned by the Videos tab task.
 
+use crate::msg::present::Bitmap;
 use image::RgbaImage;
 use sda_core::downloader::{DownloadEvent, Probe};
+use sda_core::model::Slide;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -55,6 +57,10 @@ pub enum VideosMsg {
     ImageLoaded(u64, Result<LoadedImage, String>),
     /// Duration and one frame of the video with this id.
     VideoProbed(u64, Result<(Duration, Arc<RgbaImage>), String>),
+    /// The parsed pages of the pptx with this id.
+    PptxParsed(u64, Result<Vec<Slide>, String>),
+    /// The rendered pages of the pptx with this id, one bitmap per page.
+    PptxRendered(u64, Result<Vec<Bitmap>, String>),
     /// The player for the picked file, or why it could not open.
     Opened(Result<Arc<sda_media::Player>, String>),
     /// Play or pause the preview player, which is the live one once presented.

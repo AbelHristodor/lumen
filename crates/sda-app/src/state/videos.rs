@@ -13,14 +13,19 @@ use sda_core::downloader::{self, DownloadEvent, DownloadRecord, Probe};
 use sda_core::library;
 use sda_core::media::{self, Kind};
 use sda_core::present::{Presentation, Source};
+use sda_core::resolve::{ResolvedSlide, SlideContent, resolve};
 use std::collections::{HashMap, VecDeque};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::time::Duration;
 
 /// Download records kept, newest first.
 pub const DOWNLOADS_CAP: usize = 50;
+
+/// A deck item id and a theme cache key.
+type PreviewKey = (u64, u64);
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub enum Phase {
@@ -88,6 +93,9 @@ pub struct VideosState {
     pub volume: f32,
     /// Seconds under the seek slider while it is dragged.
     pub scrub: Option<f32>,
+    /// The resolved first page of the previewed pptx by item id and theme
+    /// key, so the renderer sees one `Arc` and keeps its texture.
+    preview_text: Mutex<Option<(PreviewKey, Arc<ResolvedSlide>)>>,
 }
 
 impl Default for VideosState {
@@ -120,6 +128,7 @@ impl Default for VideosState {
             error: None,
             volume: 1.0,
             scrub: None,
+            preview_text: Mutex::new(None),
         }
     }
 }
@@ -168,15 +177,41 @@ pub fn live_item(app: &App) -> Option<usize> {
 /// The frame the preview card draws for the selected item. `None` while
 /// its image or its player is not ready.
 pub fn preview_scene(app: &App) -> Option<Arc<sda_render::Scene>> {
-    use sda_core::resolve::SlideContent;
     use sda_render::{BackgroundState, Layer, Scene};
     let v = &app.videos;
     let item = v.deck.items().get(v.selected?)?;
     let layer = match item.slides.first()? {
         SlideContent::Image(p) => Layer::Image(v.images.get(p)?.clone()),
         SlideContent::Video(_) => Layer::Video(v.player.as_ref()?.frames()),
-        // Task 9 previews pptx pages.
-        _ => return None,
+        SlideContent::Bitmap(p) => {
+            let layer = Layer::Bitmap(v.images.get(p)?.clone());
+            return Some(super::present::still(
+                &app.live.theme,
+                &app.live.bitmaps,
+                layer,
+                (1280, 720),
+            ));
+        }
+        page @ SlideContent::Styled(_) => {
+            let theme = &app.live.theme;
+            let key = (item.id, theme.cache_key());
+            let mut cache = v.preview_text.lock().ok()?;
+            let slide = match cache.as_ref().filter(|(k, _)| *k == key) {
+                Some((_, slide)) => slide.clone(),
+                None => {
+                    let slide = Arc::new(resolve(theme, page, None)?);
+                    *cache = Some((key, slide.clone()));
+                    slide
+                }
+            };
+            return Some(super::present::still(
+                theme,
+                &app.live.bitmaps,
+                Layer::Text(slide),
+                (1280, 720),
+            ));
+        }
+        SlideContent::Verses { .. } => return None,
     };
     Some(Arc::new(Scene {
         size: (1280, 720),
@@ -334,13 +369,24 @@ fn load_next(app: &mut App) -> Task<Msg> {
         let task = match item.kind {
             Kind::Image => crate::workers::load_image(id, path, max),
             Kind::Video => crate::workers::video_meta(id, path),
-            // Task 9 loads pptx files. Until then the row has no slides.
-            Kind::Pptx => continue,
+            Kind::Pptx => crate::workers::deck_pptx(id, path),
         };
         v.loading = true;
         return task;
     }
     Task::none()
+}
+
+/// Render the pages of pptx item `id` when a converter exists.
+fn render_pptx(app: &App, id: u64) -> Task<Msg> {
+    let Some(conv) = app.core.converter.clone() else {
+        return Task::none();
+    };
+    let Some(i) = app.videos.deck.index_of(id) else {
+        return Task::none();
+    };
+    let path = app.videos.deck.items()[i].path.clone();
+    crate::workers::deck_pptx_render(id, conv, path, app.core.paths.asis_cache.clone())
 }
 
 /// Select row `i` and get its preview ready. A video opens a preview
@@ -395,6 +441,11 @@ fn remove(app: &mut App, i: usize) -> Task<Msg> {
     v.durations.remove(&item.id);
     if !v.deck.items().iter().any(|other| other.path == item.path) {
         v.images.remove(&item.path);
+        for slide in &item.slides {
+            if let SlideContent::Bitmap(page) = slide {
+                v.images.remove(page);
+            }
+        }
     }
     let Some(sel) = v.selected else {
         return Task::none();
@@ -686,6 +737,50 @@ pub fn update(app: &mut App, msg: VideosMsg) -> Task<Msg> {
             }
             return load_next(app);
         }
+        VideosMsg::PptxParsed(id, result) => {
+            v.loading = false;
+            let render = match result {
+                Ok(slides) => {
+                    edit_deck(app, |deck| {
+                        if let Some(item) = deck.item_mut(id) {
+                            item.slides = slides.into_iter().map(SlideContent::Styled).collect();
+                        }
+                    });
+                    render_pptx(app, id)
+                }
+                Err(e) => {
+                    fail(app, id, e);
+                    Task::none()
+                }
+            };
+            // The render can take long. The next file loads beside it.
+            return Task::batch([render, load_next(app)]);
+        }
+        VideosMsg::PptxRendered(id, result) => match result {
+            Ok(pages) => {
+                if v.deck.index_of(id).is_none() {
+                    return Task::none();
+                }
+                if let Some((_, first)) = pages.first() {
+                    let (w, h) = crate::workers::THUMB;
+                    let small = ::image::imageops::thumbnail(&**first, w, h);
+                    v.thumbs.insert(id, thumb_handle(&small));
+                }
+                let pngs: Vec<PathBuf> = pages.iter().map(|(p, _)| p.clone()).collect();
+                v.images.extend(pages);
+                edit_deck(app, |deck| {
+                    if let Some(item) = deck.item_mut(id) {
+                        item.slides = pngs.into_iter().map(SlideContent::Bitmap).collect();
+                    }
+                });
+            }
+            Err(e) => {
+                log::warn!("pptx render failed: {e}");
+                if let Some(item) = v.deck.item_mut(id) {
+                    item.note = Some(e);
+                }
+            }
+        },
         // A result for an older selection is dropped. The newer one is
         // still opening.
         VideosMsg::Opened(Ok(player)) => {

@@ -23,7 +23,8 @@ pub fn crawl_pptx_paths(root: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-fn mtime_secs(path: &Path) -> i64 {
+/// Modification time of `path` in unix seconds, 0 when it cannot be read.
+pub fn mtime_secs(path: &Path) -> i64 {
     std::fs::metadata(path)
         .and_then(|m| m.modified())
         .ok()

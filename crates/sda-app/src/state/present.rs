@@ -170,7 +170,7 @@ pub fn pending_load(app: &mut App) -> Task<Msg> {
 }
 
 /// Decode `pngs` in order. Any failure fails the whole load.
-fn decode(pngs: Vec<PathBuf>) -> Result<Vec<Bitmap>, String> {
+pub(crate) fn decode(pngs: Vec<PathBuf>) -> Result<Vec<Bitmap>, String> {
     pngs.into_iter()
         .map(|p| {
             image::open(&p)

@@ -282,6 +282,51 @@ pub fn video_meta(id: u64, path: PathBuf) -> Task<Msg> {
     )
 }
 
+/// Parse the text pages of the pptx of deck item `id`.
+pub fn deck_pptx(id: u64, path: PathBuf) -> Task<Msg> {
+    Task::perform(
+        blocking(move || {
+            sda_core::pptx::extract(&path)
+                .map(|p| p.slides)
+                .map_err(|e| e.to_string())
+        }),
+        move |r| {
+            Msg::Videos(crate::msg::VideosMsg::PptxParsed(
+                id,
+                r.and_then(|inner| inner),
+            ))
+        },
+    )
+}
+
+/// Render the pages of the pptx of deck item `id` with `conv` and decode
+/// them. A finished cache under `cache` is reused.
+pub fn deck_pptx_render(
+    id: u64,
+    conv: asis::Converter,
+    pptx: PathBuf,
+    cache: PathBuf,
+) -> Task<Msg> {
+    Task::perform(
+        blocking(move || {
+            let size = crate::state::present::ASIS_SIZE;
+            let mtime = sda_core::index::mtime_secs(&pptx);
+            let out = asis::cache_dir_for(&cache, &pptx, mtime, size);
+            let pngs = match asis::cached(&out) {
+                Some(pngs) => pngs,
+                None => asis::render(&conv, &pptx, &out, size).map_err(|e| e.to_string())?,
+            };
+            crate::state::present::decode(pngs)
+        }),
+        move |r| {
+            Msg::Videos(crate::msg::VideosMsg::PptxRendered(
+                id,
+                r.and_then(|inner| inner),
+            ))
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
