@@ -18,7 +18,9 @@ pub use msg::{Msg, Tab};
 pub fn run() -> iced::Result {
     let log_dir = sda_core::library::log_dir()
         .unwrap_or_else(|| std::env::temp_dir().join("lumen").join("logs"));
-    let log_filter = "lumen=info,sda_app=info,sda_core=info,sda_render=info";
+    // The leading `warn` is the level for every other crate. Without it
+    // flexi_logger drops wgpu and iced errors.
+    let log_filter = "warn,sda_app=info,sda_core=info,sda_render=info";
 
     let logger = flexi_logger::Logger::try_with_env_or_str(log_filter)
         .expect("valid default log filter")
@@ -33,6 +35,9 @@ pub fn run() -> iced::Result {
             flexi_logger::Naming::Timestamps,
             flexi_logger::Cleanup::KeepLogFiles(5),
         )
+        // Without append every launch rotates the file. Five relaunches
+        // would then delete a crash record.
+        .append()
         .format_for_files(flexi_logger::detailed_format)
         .duplicate_to_stderr(flexi_logger::Duplicate::All);
 
