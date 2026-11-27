@@ -67,17 +67,17 @@ fn deck(app: &App) -> Element<'_, Msg> {
         &s.media_clear
     };
     let can_clear = !v.deck.is_empty() && !videos::deck_live(app);
-    let head = row![
+    let clear = button(text(clear_label).size(13).wrapping(text::Wrapping::None))
+        .padding([6, 12])
+        .style(ui_theme::ghost_button)
+        .on_press_maybe(can_clear.then_some(Msg::Videos(VideosMsg::Clear)));
+    let head = column![
         ui_theme::section_label(&s.tab_videos),
-        space::horizontal(),
-        add,
-        ghost(
-            clear_label,
-            can_clear.then_some(Msg::Videos(VideosMsg::Clear))
-        ),
+        row![add, space::horizontal(), clear]
+            .spacing(ui_theme::SPACING / 2.0)
+            .align_y(Alignment::Center),
     ]
-    .spacing(ui_theme::SPACING / 2.0)
-    .align_y(Alignment::Center);
+    .spacing(ui_theme::SPACING / 2.0);
     let body: Element<'_, Msg> = if v.deck.is_empty() {
         container(text(&s.media_drop_hint).size(13).color(muted).center())
             .center(Fill)
@@ -126,7 +126,8 @@ fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item) -> Element<'a, Msg> {
         text(slide_label(v.deck.slide_range(i)))
             .size(12)
             .color(muted)
-            .width(34),
+            .wrapping(text::Wrapping::None)
+            .width(48),
         container(thumb)
             .width(64)
             .height(36)
@@ -151,10 +152,16 @@ fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item) -> Element<'a, Msg> {
     let area = mouse_area(body)
         .on_press(Msg::Videos(VideosMsg::Select(i)))
         .on_double_click(Msg::Videos(VideosMsg::PresentFrom(i)));
-    let remove = button(icon(Icon::X, 13.0))
-        .padding(6)
-        .style(ui_theme::ghost_button)
-        .on_press_maybe((!is_live).then_some(Msg::Videos(VideosMsg::Remove(i))));
+    let remove = iced::widget::tooltip(
+        button(icon(Icon::X, 13.0))
+            .padding(6)
+            .style(ui_theme::ghost_button)
+            .on_press_maybe((!is_live).then_some(Msg::Videos(VideosMsg::Remove(i)))),
+        container(text(&s.remove).size(12))
+            .padding(6)
+            .style(ui_theme::card),
+        iced::widget::tooltip::Position::Top,
+    );
     row![area, remove]
         .spacing(4)
         .align_y(Alignment::Center)
@@ -165,15 +172,26 @@ fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item) -> Element<'a, Msg> {
 fn preview(app: &App) -> Element<'_, Msg> {
     let s = &app.core.strings;
     let v = &app.videos;
+    let failed = v
+        .selected
+        .and_then(|i| v.deck.items().get(i))
+        .and_then(|item| item.error.as_deref());
     let frame: Element<'_, Msg> = match (videos::preview_scene(app), app.gpu_ok) {
         (Some(scene), true) => scene_view(key("video_preview"), scene),
         (Some(_), false) => text(&s.gpu_unavailable).size(13).center().into(),
-        (None, _) if v.selected.is_some() => text(&s.videos_opening)
+        (None, _) if videos::preview_waiting(app) => text(&s.videos_opening)
             .size(13)
             .color(ui_theme::palette().muted)
             .center()
             .into(),
-        (None, _) => space::horizontal().into(),
+        (None, _) => match failed {
+            Some(e) => text(e)
+                .size(13)
+                .color(ui_theme::theme().palette().danger)
+                .center()
+                .into(),
+            None => space::horizontal().into(),
+        },
     };
     let frame = container(frame)
         .width(Fill)

@@ -247,3 +247,22 @@ fn the_skipped_count_is_shown() {
     let mut ui = Simulator::new(app.view_operator());
     assert!(ui.find(&*line).is_ok());
 }
+
+#[test]
+fn a_failed_item_shows_its_error_in_the_preview_and_never_opening() {
+    let mut app = abc();
+    let id = app.videos.deck.items()[0].id;
+    let _ = app.update(v(VideosMsg::ImageLoaded(id, Err("bad file".into()))));
+    assert!(!sda_app::state::videos::preview_waiting(&app));
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(&*app.core.strings.videos_opening).is_err());
+    assert!(ui.find("bad file").is_ok());
+}
+
+#[test]
+fn an_image_that_is_not_decoded_yet_shows_opening() {
+    let app = abc();
+    assert!(sda_app::state::videos::preview_waiting(&app));
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(&*app.core.strings.videos_opening).is_ok());
+}

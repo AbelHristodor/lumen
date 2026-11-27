@@ -175,6 +175,16 @@ pub fn preview_scene(app: &App) -> Option<Arc<sda_render::Scene>> {
     }))
 }
 
+/// True while the selected item is still getting ready for its preview:
+/// a video that opens, an image that decodes, a pptx that loads.
+pub fn preview_waiting(app: &App) -> bool {
+    let v = &app.videos;
+    let Some(item) = v.selected.and_then(|i| v.deck.items().get(i)) else {
+        return false;
+    };
+    item.error.is_none() && v.error.is_none() && (v.opening || item.kind != Kind::Video)
+}
+
 fn selected_path(app: &App) -> Option<PathBuf> {
     let v = &app.videos;
     v.deck.items().get(v.selected?).map(|i| i.path.clone())
