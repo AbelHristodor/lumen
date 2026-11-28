@@ -19,7 +19,7 @@ pub use fonts::fonts;
 pub use scene::{BackgroundState, Layer, Scene, Viewport};
 pub use video::{FrameSource, hide_console, log_stderr, spawn_decoder};
 
-use background::{GradientPipeline, ParticlesPipeline, SolidPipeline};
+use background::{GradientPipeline, ParticlesPipeline, ScenePipeline, SolidPipeline};
 use layer::{LayerParams, LayerPipeline, SLOTS};
 use std::collections::{HashMap, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -91,6 +91,8 @@ enum BgPass {
     Gradient,
     /// Solid base then the particle quads.
     Particles,
+    /// One fullscreen scene shader.
+    Scene,
 }
 
 /// Everything `render` needs for one scene key.
@@ -102,6 +104,7 @@ struct Prepared {
     gradient: UniformSlot,
     particles: UniformSlot,
     particle_count: u32,
+    scene: UniformSlot,
     layers: [UniformSlot; SLOTS],
     /// Draw list as layer slot index and texture cache key.
     draws: Vec<(usize, u64)>,
@@ -116,6 +119,7 @@ pub struct Renderer {
     solid: SolidPipeline,
     gradient: GradientPipeline,
     particles: ParticlesPipeline,
+    scene: ScenePipeline,
     layer: LayerPipeline,
     text: TextRaster,
     cache: HashMap<u64, Cached>,
@@ -134,6 +138,7 @@ impl Renderer {
             solid: SolidPipeline::new(device, format),
             gradient: GradientPipeline::new(device, format),
             particles: ParticlesPipeline::new(device, format),
+            scene: ScenePipeline::new(device, format),
             layer: LayerPipeline::new(device, format),
             text: TextRaster::new(),
             cache: HashMap::new(),
@@ -152,6 +157,7 @@ impl Renderer {
             gradient: self.gradient.slot(device),
             particles: self.particles.slot(device),
             particle_count: 0,
+            scene: self.scene.slot(device),
             layers: self.layer.slots(device),
             draws: Vec::new(),
             video_key: None,
@@ -214,6 +220,25 @@ impl Renderer {
                 );
                 p.particle_count = *count;
                 BgPass::Particles
+            }
+            BackgroundState::Scene {
+                kind,
+                colors,
+                speed,
+                intensity,
+            } => {
+                self.scene.prepare(
+                    queue,
+                    &p.scene,
+                    *kind,
+                    colors,
+                    *speed,
+                    *intensity,
+                    scene.now_secs,
+                    scene.size,
+                    opacity,
+                );
+                BgPass::Scene
             }
             BackgroundState::Image(img) => {
                 self.background_image(device, queue, &mut p, img.clone(), opacity, scene.size);
@@ -415,6 +440,7 @@ impl Renderer {
                 self.particles
                     .draw(&mut pass, &p.particles, p.particle_count);
             }
+            BgPass::Scene => self.scene.draw(&mut pass, &p.scene),
         }
         for (slot, key) in &p.draws {
             if let Some(c) = self.cache.get(key) {

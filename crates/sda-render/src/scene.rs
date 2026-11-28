@@ -5,7 +5,7 @@
 use crate::video::FrameSource;
 use image::RgbaImage;
 use sda_core::resolve::ResolvedSlide;
-use sda_core::theme::{Rgba, Transition};
+use sda_core::theme::{Rgba, SceneKind, Transition};
 use std::sync::Arc;
 
 /// Everything needed to draw one frame.
@@ -53,6 +53,13 @@ pub enum BackgroundState {
         color: Rgba,
         count: u32,
         speed: f32,
+    },
+    /// A shader scene. Only the first `kind.color_count()` colors are read.
+    Scene {
+        kind: SceneKind,
+        colors: [Rgba; 4],
+        speed: f32,
+        intensity: f32,
     },
     Image(Arc<RgbaImage>),
     Video(Arc<FrameSource>),
