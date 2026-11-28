@@ -687,3 +687,15 @@ fn deck_edits_that_keep_the_live_item_leave_the_selection_alone() {
     let _ = app.update(v(VideosMsg::Remove(0)));
     assert_eq!(app.videos.selected, Some(1));
 }
+
+#[test]
+fn removing_an_image_keeps_a_page_another_row_lists() {
+    let (mut app, id, pages) = with_pptx();
+    let _ = app.update(v(VideosMsg::PptxRendered(id, Ok(rendered(pages)))));
+    add(&mut app, &["/cache/0.png"]);
+    assert_eq!(app.videos.deck.len(), 3);
+    let _ = app.update(v(VideosMsg::Remove(2)));
+    assert_eq!(app.videos.deck.len(), 2);
+    // The pptx row still lists this file as its first page.
+    assert!(app.videos.images.contains_key(Path::new("/cache/0.png")));
+}

@@ -399,13 +399,14 @@ impl App {
                 if let Ok(p) = &result {
                     p.set_volume(self.videos.volume);
                 }
+                let had = self.live.player.is_some();
                 match self.live.install_player(&path, result) {
                     Some(e) => {
                         log::warn!("live video {} failed: {e}", path.display());
                         videos::note_live(self, e);
-                        videos::follow_live(self);
                     }
-                    None if self.live.player.is_some() => {
+                    // Only a player this result installed moves the selection.
+                    None if !had && self.live.player.is_some() => {
                         videos::clear_live_note(self);
                         videos::follow_live(self);
                     }

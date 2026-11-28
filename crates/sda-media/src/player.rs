@@ -260,6 +260,17 @@ impl Player {
         self.lock().state
     }
 
+    /// True while a paused seek still waits for its picture: a segment
+    /// runs that has not shown a frame yet and can still deliver one.
+    pub fn frame_pending(&self) -> bool {
+        let inner = self.lock();
+        inner.state != State::Ended
+            && inner
+                .segment
+                .as_ref()
+                .is_some_and(|seg| !seg.held && !seg.frames_done)
+    }
+
     pub fn frames(&self) -> Arc<FrameSource> {
         self.frames.clone()
     }

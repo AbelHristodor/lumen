@@ -151,12 +151,12 @@ pub fn projector_size(app: &App) -> (u32, u32) {
 }
 
 /// True while the preview needs the frame clock: it plays, or it is
-/// paused and its first frame has not arrived yet.
+/// paused and its segment can still show its first frame.
 pub fn preview_playing(app: &App) -> bool {
-    app.videos.player.as_ref().is_some_and(|p| {
-        p.state() == sda_media::State::Playing
-            || (p.state() != sda_media::State::Ended && p.frames().latest().is_none())
-    })
+    app.videos
+        .player
+        .as_ref()
+        .is_some_and(|p| p.state() == sda_media::State::Playing || p.frame_pending())
 }
 
 /// Per frame. The live state ticks the same player when it is live. A

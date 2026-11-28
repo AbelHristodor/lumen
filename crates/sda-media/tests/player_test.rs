@@ -212,3 +212,26 @@ fn seek_while_paused_holds_one_frame() {
     let f = p.frames().latest().expect("still a frame");
     assert_eq!(f.get_pixel(0, 0)[0], 1, "paused keeps the first frame");
 }
+
+#[test]
+fn a_paused_segment_with_no_frame_stops_waiting() {
+    let _env = env_lock();
+    unsafe { std::env::set_var("LUMEN_NO_AUDIO", "1") };
+    unsafe { std::env::set_var("FAKE_FRAMES", "0") };
+    let player =
+        Player::open(&fake_ffmpeg(), std::path::Path::new("clip.mp4"), (320, 180)).unwrap();
+    unsafe { std::env::remove_var("FAKE_FRAMES") };
+    assert_eq!(player.state(), State::Paused);
+    let end = std::time::Instant::now() + Duration::from_secs(2);
+    while player.frame_pending() && std::time::Instant::now() < end {
+        player.tick();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    unsafe { std::env::remove_var("LUMEN_NO_AUDIO") };
+    assert!(
+        !player.frame_pending(),
+        "the player stops waiting for a frame"
+    );
+    assert!(player.frames().latest().is_none());
+    assert_eq!(player.state(), State::Paused);
+}

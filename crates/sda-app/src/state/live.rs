@@ -423,11 +423,12 @@ impl LiveState {
     /// A started transition counts until `settle` clears it on a tick, so
     /// the frame clock always delivers the final frame.
     pub fn animating(&self) -> bool {
-        // A paused seek clears the frame. One more tick shows the new one.
-        let video = self.player.as_ref().is_some_and(|p| {
-            p.state() == PlayState::Playing
-                || (p.state() != PlayState::Ended && p.frames().latest().is_none())
-        });
+        // A paused seek ticks until its new frame shows or its segment
+        // can yield none.
+        let video = self
+            .player
+            .as_ref()
+            .is_some_and(|p| p.state() == PlayState::Playing || p.frame_pending());
         self.started.is_some() || self.theme.background.is_animated() || video
     }
 
