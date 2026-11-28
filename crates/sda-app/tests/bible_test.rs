@@ -468,3 +468,215 @@ fn bibles_dialog_filter_narrows_the_list() {
     app.bible.manage_filter = "cornilescu".into();
     assert_eq!(filtered_versions(&app.bible).len(), 1);
 }
+
+/// The fixture under another code. A worker loads it the same way.
+fn version(code: &str) -> Arc<Bible> {
+    let mut b = (*mini()).clone();
+    b.code = code.into();
+    Arc::new(b)
+}
+
+/// Install `code`, add it as an extra version and finish its load.
+fn add_extra(app: &mut App, code: &str) {
+    if !app.bible.installed.iter().any(|c| c == code) {
+        app.bible.installed.push(code.into());
+    }
+    let _ = app.update(Msg::Bible(BibleMsg::AddVersion(code.into())));
+    let _ = app.update(Msg::Bible(BibleMsg::ExtraLoaded(
+        code.into(),
+        Ok(version(code)),
+    )));
+}
+
+/// John 3:16 selected.
+fn at_john_3_16(app: &mut App) {
+    app.bible.book = 42;
+    app.bible.chapter = 3;
+    app.bible.selected = BTreeSet::from([16]);
+}
+
+fn first_verse(app: &App) -> (bool, String) {
+    match &sda_app::state::bible::preview_slides(app)[0] {
+        sda_core::resolve::SlideContent::Verses {
+            verses, stacked, ..
+        } => (*stacked, verses[0].1.clone()),
+        _ => panic!("verses slide"),
+    }
+}
+
+const JOHN_3_16: &str = "For God so loved the world";
+
+#[test]
+fn an_extra_version_stacks_under_the_main_text() {
+    let mut app = app();
+    at_john_3_16(&mut app);
+    add_extra(&mut app, "en_two");
+    assert_eq!(app.core.cfg.bible_extra, vec!["en_two".to_string()]);
+    assert_eq!(app.bible.extra.len(), 1);
+    assert_eq!(
+        first_verse(&app),
+        (true, format!("{JOHN_3_16}\n{JOHN_3_16}"))
+    );
+}
+
+#[test]
+fn a_symbol_separator_joins_the_versions() {
+    let mut app = app();
+    at_john_3_16(&mut app);
+    add_extra(&mut app, "en_two");
+    let _ = app.update(Msg::Bible(BibleMsg::Separator(Some("~".into()))));
+    assert_eq!(app.core.cfg.bible_separator.as_deref(), Some("~"));
+    assert_eq!(
+        first_verse(&app),
+        (true, format!("{JOHN_3_16} ~ {JOHN_3_16}"))
+    );
+    let _ = app.update(Msg::Bible(BibleMsg::Separator(None)));
+    assert_eq!(app.core.cfg.bible_separator, None);
+}
+
+#[test]
+fn a_third_extra_version_is_refused() {
+    let mut app = app();
+    add_extra(&mut app, "en_two");
+    add_extra(&mut app, "en_three");
+    assert_eq!(app.core.cfg.bible_extra.len(), 2);
+    add_extra(&mut app, "en_four");
+    assert_eq!(
+        app.core.cfg.bible_extra,
+        vec!["en_two".to_string(), "en_three".to_string()]
+    );
+    assert_eq!(app.bible.extra.len(), 2);
+}
+
+#[test]
+fn add_version_ignores_the_main_an_unknown_and_a_repeat() {
+    let mut app = app();
+    app.bible.installed = vec!["bible_mini".into()];
+    let _ = app.update(Msg::Bible(BibleMsg::AddVersion("bible_mini".into())));
+    assert!(app.core.cfg.bible_extra.is_empty(), "the main version");
+    let _ = app.update(Msg::Bible(BibleMsg::AddVersion("en_gone".into())));
+    assert!(app.core.cfg.bible_extra.is_empty(), "not installed");
+    add_extra(&mut app, "en_two");
+    let _ = app.update(Msg::Bible(BibleMsg::AddVersion("en_two".into())));
+    assert_eq!(app.core.cfg.bible_extra, vec!["en_two".to_string()]);
+}
+
+#[test]
+fn removing_the_extra_version_restores_plain_slides() {
+    let mut app = app();
+    at_john_3_16(&mut app);
+    add_extra(&mut app, "en_two");
+    assert!(first_verse(&app).0);
+    let _ = app.update(Msg::Bible(BibleMsg::RemoveVersion("en_two".into())));
+    assert!(app.core.cfg.bible_extra.is_empty());
+    assert!(app.bible.extra.is_empty());
+    assert_eq!(first_verse(&app), (false, JOHN_3_16.to_string()));
+}
+
+#[test]
+fn a_late_load_of_a_removed_extra_is_dropped() {
+    let mut app = app();
+    app.bible.installed.push("en_two".into());
+    let _ = app.update(Msg::Bible(BibleMsg::AddVersion("en_two".into())));
+    assert_eq!(app.core.cfg.bible_extra.len(), 1);
+    let _ = app.update(Msg::Bible(BibleMsg::RemoveVersion("en_two".into())));
+    let _ = app.update(Msg::Bible(BibleMsg::ExtraLoaded(
+        "en_two".into(),
+        Ok(version("en_two")),
+    )));
+    assert!(app.bible.extra.is_empty());
+    assert!(app.core.cfg.bible_extra.is_empty());
+}
+
+#[test]
+fn a_failed_extra_load_drops_the_code_and_shows_the_error() {
+    let mut app = app();
+    app.bible.installed.push("en_two".into());
+    let _ = app.update(Msg::Bible(BibleMsg::AddVersion("en_two".into())));
+    assert_eq!(app.core.cfg.bible_extra.len(), 1);
+    let _ = app.update(Msg::Bible(BibleMsg::ExtraLoaded(
+        "en_two".into(),
+        Err("bad json".into()),
+    )));
+    assert!(app.core.cfg.bible_extra.is_empty());
+    assert!(app.bible.extra.is_empty());
+    assert_eq!(app.bible.error.as_deref(), Some("bad json"));
+}
+
+#[test]
+fn picking_an_extra_as_main_drops_it_from_the_extras() {
+    let mut app = app();
+    add_extra(&mut app, "en_two");
+    assert_eq!(app.bible.extra.len(), 1);
+    let _ = app.update(Msg::Bible(BibleMsg::Version("en_two".into())));
+    assert_eq!(app.bible.version.as_deref(), Some("en_two"));
+    assert!(app.core.cfg.bible_extra.is_empty());
+    assert!(app.bible.extra.is_empty());
+}
+
+#[test]
+fn present_with_an_extra_version_lists_both_in_the_live_strip() {
+    let mut app = app();
+    at_john_3_16(&mut app);
+    add_extra(&mut app, "en_two");
+    let _ = app.update(Msg::Bible(BibleMsg::Present));
+    assert_eq!(app.live.present.subtitle.as_deref(), Some("MINI · TWO"));
+    assert!(matches!(
+        &app.live.present.source,
+        Source::Bible { version, .. } if version == "bible_mini"
+    ));
+    assert!(matches!(
+        &app.live.present.slides[0],
+        sda_core::resolve::SlideContent::Verses { stacked: true, .. }
+    ));
+    assert_eq!(app.core.verse_history[0].version, "bible_mini");
+}
+
+#[test]
+fn extra_versions_show_as_chips_with_the_separator_picker() {
+    use sda_app::view::bible::{ADD_VERSION_ID, SEPARATOR_ID, separator_choices};
+    let mut app = app();
+    app.bible.installed = vec!["bible_mini".into()];
+    add_extra(&mut app, "en_two");
+    app.bible.installed.push("en_three".into());
+    let size = Size::new(1400.0, 900.0);
+    {
+        let mut ui = Simulator::with_size(Settings::default(), size, app.view_operator());
+        assert!(ui.find("TWO").is_ok(), "extra chip");
+        // A pick list draws its label without a text widget. Look for the
+        // id around it and check its label below.
+        assert!(ui.find(selector::id(SEPARATOR_ID)).is_ok(), "separator");
+        assert!(ui.find(selector::id(ADD_VERSION_ID)).is_ok(), "add picker");
+    }
+    let s = &app.core.strings;
+    let (_, current) = separator_choices(s, &app.core.cfg.bible_separator);
+    assert_eq!(
+        current.map(|c| c.label),
+        Some(s.bible_separator_line.clone())
+    );
+    add_extra(&mut app, "en_three");
+    let mut ui = Simulator::with_size(Settings::default(), size, app.view_operator());
+    assert!(ui.find("THREE").is_ok());
+    assert!(
+        ui.find(selector::id(ADD_VERSION_ID)).is_err(),
+        "no add picker with three versions"
+    );
+}
+
+#[test]
+fn opening_the_tab_drops_extras_that_are_not_installed() {
+    let mut app = app();
+    let dir = app.core.paths.bibles_dir.clone();
+    std::fs::create_dir_all(&dir).expect("bibles dir");
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../sda-core/tests/fixtures/bible_mini.json"
+        ),
+        dir.join("en_two.json"),
+    )
+    .expect("copy fixture");
+    app.core.cfg.bible_extra = vec!["en_gone".into(), "en_two".into()];
+    let _ = app.update(Msg::Tab(Tab::Bible));
+    assert_eq!(app.core.cfg.bible_extra, vec!["en_two".to_string()]);
+}

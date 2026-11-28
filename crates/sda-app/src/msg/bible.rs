@@ -44,4 +44,12 @@ pub enum BibleMsg {
     /// The code the load was started for and its result. Dropped when the
     /// user picked another version while it loaded.
     Loaded(String, Result<Arc<Bible>, String>),
+    /// Show one more installed version next to the main one.
+    AddVersion(String),
+    /// An extra version finished loading. Dropped when it was removed
+    /// meanwhile.
+    ExtraLoaded(String, Result<Arc<Bible>, String>),
+    RemoveVersion(String),
+    /// What joins the versions of one verse. `None` is a new line.
+    Separator(Option<String>),
 }

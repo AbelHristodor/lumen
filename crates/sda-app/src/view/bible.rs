@@ -15,7 +15,9 @@ use iced::widget::{
     space, stack, text, text_input, tooltip,
 };
 use iced::{Alignment, Element, Fill};
-use sda_core::bible::{Reference, VersionInfo, book_name, format_reference};
+use sda_core::bible::{
+    MAX_VERSIONS, Reference, SEPARATOR_SYMBOLS, VersionInfo, book_name, format_reference,
+};
 use sda_core::i18n::Strings;
 use sda_core::resolve::SlideContent;
 use std::fmt;
@@ -24,6 +26,11 @@ use std::fmt;
 pub const INPUT_ID: &str = "bible-input";
 /// Id of the filter in the Bibles dialog.
 pub const FILTER_ID: &str = "bible-filter";
+/// Id around the picker that adds a version. A pick list shows no text to
+/// tests. They look for this id.
+pub const ADD_VERSION_ID: &str = "bible-add-version";
+/// Id around the separator picker.
+pub const SEPARATOR_ID: &str = "bible-separator";
 
 const CHAPTER_COLUMNS: usize = 6;
 /// Widest the verse column grows. Longer lines are hard to read.
@@ -37,6 +44,19 @@ pub struct VersionChoice {
 }
 
 impl fmt::Display for VersionChoice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.label)
+    }
+}
+
+/// One separator in its picker. `None` is a new line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeparatorChoice {
+    pub value: Option<String>,
+    pub label: String,
+}
+
+impl fmt::Display for SeparatorChoice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.label)
     }
@@ -86,6 +106,12 @@ fn top_row(app: &App) -> Element<'_, Msg> {
         .and_then(|v| choices.iter().find(|c| c.code == v).cloned());
     // A pick list cannot be disabled, so while a version loads the picker
     // only offers the current choice and a pick of it is a no op.
+    let extra = &app.core.cfg.bible_extra;
+    let addable: Vec<VersionChoice> = choices
+        .iter()
+        .filter(|c| st.version.as_ref() != Some(&c.code) && !extra.contains(&c.code))
+        .cloned()
+        .collect();
     let choices = if st.busy.is_some() {
         selected.iter().cloned().collect()
     } else {
@@ -129,10 +155,83 @@ fn top_row(app: &App) -> Element<'_, Msg> {
             .style(ui_theme::card),
         tooltip::Position::Bottom,
     );
-    row![picker, input, mode, manage]
+    let mut versions = row![picker].spacing(6).align_y(Alignment::Center);
+    for code in extra {
+        versions = versions.push(extra_chip(st.abbreviation(code), code));
+    }
+    if extra.len() < MAX_VERSIONS - 1 && !addable.is_empty() {
+        versions = versions.push(
+            container(
+                pick_list(addable, None::<VersionChoice>, |c| {
+                    b(BibleMsg::AddVersion(c.code))
+                })
+                .placeholder(s.bible_add_version.as_str())
+                .style(ui_theme::picker)
+                .text_size(13)
+                .padding([7, 10]),
+            )
+            .id(ADD_VERSION_ID),
+        );
+    }
+    if !extra.is_empty() {
+        versions = versions.push(separator_picker(app));
+    }
+    row![versions, input, mode, manage]
         .spacing(ui_theme::SPACING)
         .align_y(Alignment::Center)
         .into()
+}
+
+/// An extra version with a button that removes it.
+fn extra_chip<'a>(abbr: String, code: &str) -> Element<'a, Msg> {
+    container(
+        row![
+            text(abbr).size(12),
+            button(icon(Icon::X, 11.0))
+                .padding(2)
+                .style(ui_theme::ghost_button)
+                .on_press(b(BibleMsg::RemoveVersion(code.to_string()))),
+        ]
+        .spacing(2)
+        .align_y(Alignment::Center),
+    )
+    .padding(iced::Padding::from([2, 4]).left(8))
+    .style(ui_theme::chip)
+    .into()
+}
+
+/// The separator options and the one in `current`.
+pub fn separator_choices(
+    s: &Strings,
+    current: &Option<String>,
+) -> (Vec<SeparatorChoice>, Option<SeparatorChoice>) {
+    let options: Vec<SeparatorChoice> = std::iter::once(SeparatorChoice {
+        value: None,
+        label: s.bible_separator_line.clone(),
+    })
+    .chain(SEPARATOR_SYMBOLS.iter().map(|sym| SeparatorChoice {
+        value: Some(sym.to_string()),
+        label: sym.to_string(),
+    }))
+    .collect();
+    let picked = options.iter().find(|o| o.value == *current).cloned();
+    (options, picked)
+}
+
+fn separator_picker(app: &App) -> Element<'_, Msg> {
+    let s = &app.core.strings;
+    let (options, current) = separator_choices(s, &app.core.cfg.bible_separator);
+    let picker = tooltip(
+        pick_list(options, current, |c| b(BibleMsg::Separator(c.value)))
+            .style(ui_theme::picker)
+            .text_size(13)
+            .padding([7, 10]),
+        container(text(&s.bible_separator).size(12))
+            .padding(6)
+            .style(ui_theme::card),
+        tooltip::Position::Bottom,
+    );
+    container(picker).id(SEPARATOR_ID).into()
 }
 
 fn empty_state(app: &App) -> Element<'_, Msg> {
@@ -249,14 +348,19 @@ fn verses_pane(app: &App) -> Element<'_, Msg> {
         .as_deref()
         .map(|v| st.abbreviation(v))
         .unwrap_or_default();
-    let header = row![
-        text(title).size(16).font(ui_theme::BOLD),
-        container(text(abbr).size(12))
+    let chip = |label: String| {
+        container(text(label).size(12))
             .padding([2, 8])
-            .style(ui_theme::chip),
-    ]
-    .spacing(ui_theme::SPACING)
-    .align_y(Alignment::Center);
+            .style(ui_theme::chip)
+    };
+    let mut header = row![text(title).size(16).font(ui_theme::BOLD), chip(abbr)]
+        .spacing(ui_theme::SPACING)
+        .align_y(Alignment::Center);
+    for (code, _) in st.extras(&app.core.cfg.bible_extra) {
+        header = header.push(chip(st.abbreviation(code)));
+    }
+    // Long abbreviations flow to a second line in a narrow window.
+    let header = header.wrap().vertical_spacing(4);
 
     let rows = Column::with_children(st.chapter_verses().into_iter().map(|(n, verse)| {
         let selected = st.selected.contains(&n);

@@ -5,8 +5,8 @@ use crate::app::App;
 use crate::msg::{BibleMsg, Msg};
 use iced::Task;
 use sda_core::bible::{
-    self, Bible, Reference, VersionInfo, fits_heuristic, format_reference, pack_verses,
-    parse_reference, verse_slides,
+    self, Bible, MAX_VERSIONS, Reference, SEPARATOR_LINE, VersionInfo, fits_heuristic,
+    format_reference, merge_versions, pack_verses, parse_reference, verse_slides,
 };
 use sda_core::history::{self, VerseHistoryEntry};
 use sda_core::i18n::Language;
@@ -23,6 +23,9 @@ pub struct BibleState {
     /// Code of the loaded version, for example `en_kjv`.
     pub version: Option<String>,
     pub bible: Option<Arc<Bible>>,
+    /// Extra versions that are loaded, by code. `cfg.bible_extra` holds the
+    /// wanted list and its order.
+    pub extra: Vec<(String, Arc<Bible>)>,
     pub book: usize,
     pub chapter: u32,
     pub selected: BTreeSet<u32>,
@@ -59,6 +62,7 @@ impl Default for BibleState {
             input: String::new(),
             version: None,
             bible: None,
+            extra: Vec::new(),
             book: 0,
             chapter: 1,
             selected: BTreeSet::new(),
@@ -119,6 +123,14 @@ impl BibleState {
             chapter: self.chapter,
             verses,
         }
+    }
+
+    /// The loaded extra versions in the order of `wanted`.
+    pub fn extras(&self, wanted: &[String]) -> Vec<&(String, Arc<Bible>)> {
+        wanted
+            .iter()
+            .filter_map(|c| self.extra.iter().find(|(e, _)| e == c))
+            .collect()
     }
 
     /// Number of chapters in the current book.
@@ -251,8 +263,10 @@ pub fn bible_download(dir: PathBuf, code: String) -> Task<Msg> {
     )
 }
 
-/// Parse one installed version file.
-pub fn bible_load(dir: PathBuf, code: String) -> Task<Msg> {
+type LoadDone = fn(String, Result<Arc<Bible>, String>) -> BibleMsg;
+
+/// Parse one installed version file and end in `done`.
+fn load_version(dir: PathBuf, code: String, done: LoadDone) -> Task<Msg> {
     let for_code = code.clone();
     Task::perform(
         blocking(move || {
@@ -260,7 +274,49 @@ pub fn bible_load(dir: PathBuf, code: String) -> Task<Msg> {
                 .map(Arc::new)
                 .map_err(|e| e.to_string())
         }),
-        move |r| Msg::Bible(BibleMsg::Loaded(for_code.clone(), flatten(r))),
+        move |r| Msg::Bible(done(for_code.clone(), flatten(r))),
+    )
+}
+
+/// Parse one installed version file as the main version.
+pub fn bible_load(dir: PathBuf, code: String) -> Task<Msg> {
+    load_version(dir, code, BibleMsg::Loaded)
+}
+
+/// Forget `code` as an extra version. Saves the config when it changed.
+fn drop_extra(app: &mut App, code: &str) {
+    app.bible.extra.retain(|(c, _)| c != code);
+    let before = app.core.cfg.bible_extra.len();
+    app.core.cfg.bible_extra.retain(|c| c != code);
+    if app.core.cfg.bible_extra.len() != before {
+        app.core.save_cfg();
+    }
+}
+
+/// Keep the wanted extras that are installed and not the main version,
+/// then load the ones not loaded yet.
+fn load_extras(app: &mut App) -> Task<Msg> {
+    let wanted: Vec<String> = app
+        .core
+        .cfg
+        .bible_extra
+        .iter()
+        .filter(|c| app.bible.installed.contains(c) && app.bible.version.as_ref() != Some(c))
+        .take(MAX_VERSIONS - 1)
+        .cloned()
+        .collect();
+    if wanted != app.core.cfg.bible_extra {
+        app.core.cfg.bible_extra = wanted.clone();
+        app.core.save_cfg();
+    }
+    app.bible.extra.retain(|(c, _)| wanted.contains(c));
+    let dir = app.core.paths.bibles_dir.clone();
+    // ponytail: a load that still runs starts again. The late result is dropped.
+    Task::batch(
+        wanted
+            .into_iter()
+            .filter(|c| !app.bible.extra.iter().any(|(e, _)| e == c))
+            .map(|c| load_version(dir.clone(), c, BibleMsg::ExtraLoaded)),
     )
 }
 
@@ -270,6 +326,8 @@ fn switch_version(app: &mut App, code: String) -> Task<Msg> {
     app.bible.error = None;
     app.bible.busy = Some(code.clone());
     app.bible.version = Some(code.clone());
+    // The main version never shows twice.
+    drop_extra(app, &code);
     if app.core.cfg.bible_version.as_deref() != Some(&code) {
         app.core.cfg.bible_version = Some(code.clone());
         app.core.save_cfg();
@@ -277,7 +335,8 @@ fn switch_version(app: &mut App, code: String) -> Task<Msg> {
     bible_load(dir, code)
 }
 
-/// Load the saved version when nothing is loaded yet. Safe to call often.
+/// Load the saved version when nothing is loaded yet. Load the wanted extra
+/// versions too. Safe to call often.
 /// `app.rs` calls this on `Msg::Tab(Tab::Bible)`.
 pub fn opened(app: &mut App) -> Task<Msg> {
     let dir = app.core.paths.bibles_dir.clone();
@@ -287,9 +346,15 @@ pub fn opened(app: &mut App) -> Task<Msg> {
     {
         app.bible.index = index;
     }
-    if app.bible.bible.is_some() || app.bible.busy.is_some() {
-        return Task::none();
-    }
+    let main = if app.bible.bible.is_some() || app.bible.busy.is_some() {
+        Task::none()
+    } else {
+        load_saved(app)
+    };
+    Task::batch([main, load_extras(app)])
+}
+
+fn load_saved(app: &mut App) -> Task<Msg> {
     let saved = app
         .bible
         .version
@@ -340,6 +405,16 @@ fn present(app: &mut App) {
     }
     let reference = format_reference(&app.bible.reference(), app.bible.language());
     let version = app.bible.version.clone().unwrap_or_else(|| b.code.clone());
+    let subtitle = std::iter::once(version.as_str())
+        .chain(
+            app.bible
+                .extras(&app.core.cfg.bible_extra)
+                .into_iter()
+                .map(|(c, _)| c.as_str()),
+        )
+        .map(|c| app.bible.abbreviation(c))
+        .collect::<Vec<_>>()
+        .join(" · ");
     let presented: Vec<u32> = slides
         .iter()
         .flat_map(|s| match s {
@@ -360,7 +435,7 @@ fn present(app: &mut App) {
     app.core.save_verse_history();
     app.live.go(Presentation {
         title: reference.clone(),
-        subtitle: Some(app.bible.abbreviation(&version)),
+        subtitle: Some(subtitle),
         slides,
         source: Source::Bible { version, reference },
         ..Presentation::default()
@@ -378,9 +453,27 @@ pub fn preview_slides(app: &App) -> Vec<SlideContent> {
         .into_iter()
         .filter(|(n, _)| app.bible.selected.is_empty() || app.bible.selected.contains(n))
         .collect();
+    let others: Vec<Vec<(u32, String)>> = app
+        .bible
+        .extras(&app.core.cfg.bible_extra)
+        .into_iter()
+        .map(|(_, e)| bible::verses(e, &r))
+        .collect();
+    let stacked = !others.is_empty();
+    let verses = if stacked {
+        let separator = app
+            .core
+            .cfg
+            .bible_separator
+            .as_deref()
+            .unwrap_or(SEPARATOR_LINE);
+        merge_versions(&verses, &others, separator)
+    } else {
+        verses
+    };
     let theme = &app.live.theme;
-    let groups = pack_verses(&verses, fits_heuristic(theme, verse_box_pt(theme), false));
-    verse_slides(&r, &groups, app.bible.language(), false)
+    let groups = pack_verses(&verses, fits_heuristic(theme, verse_box_pt(theme), stacked));
+    verse_slides(&r, &groups, app.bible.language(), stacked)
 }
 
 /// A static scene of one verses slide under the live theme, same shape the
@@ -568,6 +661,7 @@ pub fn update(app: &mut App, msg: BibleMsg) -> Task<Msg> {
             let _ = std::fs::remove_file(version_path(&dir, &code));
             let _ = std::fs::remove_file(stamp_path(&dir, &code));
             app.bible.installed = installed_versions(&dir);
+            drop_extra(app, &code);
             if app.bible.version.as_deref() == Some(&code) {
                 app.bible.version = None;
                 app.bible.bible = None;
@@ -617,6 +711,39 @@ pub fn update(app: &mut App, msg: BibleMsg) -> Task<Msg> {
                     app.bible.version = None;
                 }
             }
+        }
+        BibleMsg::AddVersion(code) => {
+            let cfg = &app.core.cfg;
+            if app.bible.version.as_deref() == Some(&code)
+                || cfg.bible_extra.contains(&code)
+                || !app.bible.installed.contains(&code)
+                || cfg.bible_extra.len() >= MAX_VERSIONS - 1
+            {
+                return Task::none();
+            }
+            app.core.cfg.bible_extra.push(code.clone());
+            app.core.save_cfg();
+            return load_version(dir, code, BibleMsg::ExtraLoaded);
+        }
+        BibleMsg::ExtraLoaded(code, r) => {
+            if !app.core.cfg.bible_extra.contains(&code)
+                || app.bible.extra.iter().any(|(c, _)| *c == code)
+            {
+                log::debug!("dropping stale extra bible load for {code}");
+                return Task::none();
+            }
+            match r {
+                Ok(b) => app.bible.extra.push((code, b)),
+                Err(e) => {
+                    drop_extra(app, &code);
+                    app.bible.error = Some(e);
+                }
+            }
+        }
+        BibleMsg::RemoveVersion(code) => drop_extra(app, &code),
+        BibleMsg::Separator(sep) => {
+            app.core.cfg.bible_separator = sep;
+            app.core.save_cfg();
         }
     }
     Task::none()
