@@ -117,7 +117,7 @@ fn top_bar(app: &App) -> Element<'_, Msg> {
         image(logo()).width(LOGO_SIZE).height(LOGO_SIZE),
         text(&s.app_title)
             .size(20)
-            .font(ui_theme::SERIF_BOLD)
+            .font(ui_theme::BOLD)
             .color(ui_theme::palette().brand),
     ]
     .spacing(10)

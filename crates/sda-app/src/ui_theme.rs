@@ -9,15 +9,10 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub const SPACING: f32 = 12.0;
-/// Inter at bold weight for headings.
+/// Inter at bold weight for headings and the wordmark.
 pub const BOLD: iced::Font = iced::Font {
     weight: iced::font::Weight::Bold,
     ..iced::Font::with_name("Inter")
-};
-/// Lora at bold weight, the wordmark only.
-pub const SERIF_BOLD: iced::Font = iced::Font {
-    weight: iced::font::Weight::Bold,
-    ..iced::Font::with_name("Lora")
 };
 pub const RADIUS: f32 = 8.0;
 
