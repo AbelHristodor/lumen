@@ -7,8 +7,14 @@ fn fs_main(in: Vertex) -> @location(0) vec4<f32> {
     let p = (in.uv - 0.5) * vec2<f32>(aspect, 1.0);
     var c = u.colors[0].rgb;
     switch u.kind {
+        case 0u: {
+            c = scene_rays(p, u.time);
+        }
         case 2u: {
             c = scene_silk(in.uv, u.time);
+        }
+        case 5u: {
+            c = scene_water(p, u.time);
         }
         default: {
         }

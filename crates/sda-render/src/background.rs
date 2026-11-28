@@ -319,6 +319,8 @@ impl ScenePipeline {
         let source = concat!(
             include_str!("../shaders/scene/common.wgsl"),
             include_str!("../shaders/scene/silk.wgsl"),
+            include_str!("../shaders/scene/rays.wgsl"),
+            include_str!("../shaders/scene/water.wgsl"),
             include_str!("../shaders/scene/main.wgsl"),
         );
         ScenePipeline(UniformPass::new(

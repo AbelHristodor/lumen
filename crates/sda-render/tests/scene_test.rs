@@ -7,7 +7,7 @@ use sda_render::{BackgroundState, Scene, headless};
 
 /// Scenes with a shader so far. The last scene task swaps this for
 /// `SceneKind::all`.
-const DONE: [SceneKind; 1] = [SceneKind::Silk];
+const DONE: [SceneKind; 3] = [SceneKind::Silk, SceneKind::Rays, SceneKind::Water];
 
 const BASE: Rgba = Rgba::new(0x0B, 0x14, 0x37, 255);
 
