@@ -240,6 +240,43 @@ impl Hash for TextStyle {
     }
 }
 
+/// A procedural animated background. The order is the `kind` index in
+/// `shaders/scene/main.wgsl`, so new kinds go at the end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SceneKind {
+    Rays,
+    Bokeh,
+    Silk,
+    Aurora,
+    Mist,
+    Water,
+    Stars,
+}
+
+impl SceneKind {
+    /// Every scene in display order.
+    pub fn all() -> [SceneKind; 7] {
+        [
+            SceneKind::Rays,
+            SceneKind::Bokeh,
+            SceneKind::Silk,
+            SceneKind::Aurora,
+            SceneKind::Mist,
+            SceneKind::Water,
+            SceneKind::Stars,
+        ]
+    }
+
+    /// How many of the four color slots the scene reads. Slot 0 is the base.
+    pub fn color_count(self) -> usize {
+        match self {
+            SceneKind::Rays | SceneKind::Water => 2,
+            SceneKind::Bokeh | SceneKind::Aurora | SceneKind::Mist | SceneKind::Stars => 3,
+            SceneKind::Silk => 4,
+        }
+    }
+}
+
 /// What is drawn behind the text.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Background {

@@ -174,3 +174,22 @@ fn cache_key_changes_with_reference_and_min_size() {
     c.verses.min_size = 40.0;
     assert_ne!(a.cache_key(), c.cache_key());
 }
+
+#[test]
+fn scene_kinds_list_and_color_counts() {
+    assert_eq!(SceneKind::all().len(), 7);
+    assert_eq!(SceneKind::Rays as u32, 0);
+    assert_eq!(SceneKind::Silk as u32, 2);
+    assert_eq!(SceneKind::Stars as u32, 6);
+    assert_eq!(SceneKind::Rays.color_count(), 2);
+    assert_eq!(SceneKind::Water.color_count(), 2);
+    assert_eq!(SceneKind::Bokeh.color_count(), 3);
+    assert_eq!(SceneKind::Aurora.color_count(), 3);
+    assert_eq!(SceneKind::Mist.color_count(), 3);
+    assert_eq!(SceneKind::Stars.color_count(), 3);
+    assert_eq!(SceneKind::Silk.color_count(), 4);
+    for k in SceneKind::all() {
+        let json = serde_json::to_string(&k).unwrap();
+        assert_eq!(serde_json::from_str::<SceneKind>(&json).unwrap(), k);
+    }
+}
