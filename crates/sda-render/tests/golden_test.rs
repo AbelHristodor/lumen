@@ -300,6 +300,7 @@ fn verses() {
                 (16, "For God so loved the world".into()),
                 (17, "that he gave".into()),
             ],
+            stacked: false,
         },
         None,
     )
@@ -323,6 +324,7 @@ fn long_verse_wraps() {
                  of the deep. And the Spirit of God moved upon the face of the waters."
                     .into(),
             )],
+            stacked: false,
         },
         None,
     )
@@ -352,6 +354,7 @@ fn short_verse_is_capped() {
         &sda_core::resolve::SlideContent::Verses {
             reference: "Genesis 1:1".into(),
             verses: vec![(1, "In the beginning".into())],
+            stacked: false,
         },
         None,
     )
@@ -368,6 +371,41 @@ fn short_verse_is_capped() {
     // 40 pt on a 720 pt slide is 18 px here, so one line is under 25 rows.
     assert!(span < 25, "verse spans {span} rows, cap not applied");
     check("short_verse_capped", &s);
+}
+
+/// Stacked verses with many forced lines shrink to fit the verse frame.
+/// The reference band is off so every lit row belongs to the verses.
+#[test]
+fn stacked_verses_fit_the_box() {
+    let segment = "And the earth was without form, and void; and darkness was upon the face \
+                   of the deep, and the Spirit moved upon the waters";
+    let text = [segment, segment, segment].join("\n");
+    let mut t = sda_core::theme::Theme::default();
+    t.verses.show_reference = false;
+    let slide = sda_core::resolve::resolve(
+        &t,
+        &sda_core::resolve::SlideContent::Verses {
+            reference: "Genesis 1:2-3".into(),
+            verses: vec![(2, text.clone()), (3, text)],
+            stacked: true,
+        },
+        None,
+    )
+    .unwrap();
+    assert_eq!(slide.boxes[0].lines.len(), 6);
+    let mut s = base();
+    s.current = Some(Layer::Text(Arc::new(slide)));
+    let Some(img) = headless::render_to_image(&s) else {
+        return;
+    };
+    let lit = |y: u32| (0..320).any(|x| img.get_pixel(x, y)[0] > 100);
+    assert!((0..180).any(lit), "no text drawn");
+    let edge = 180 * 4 / 100;
+    let spill: Vec<u32> = (0..edge)
+        .chain(180 - edge..180)
+        .filter(|&y| lit(y))
+        .collect();
+    assert!(spill.is_empty(), "text in the edge rows {spill:?}");
 }
 
 #[test]
@@ -566,6 +604,7 @@ fn verses_reference_band() {
     let content = SlideContent::Verses {
         reference: "John 3:16".into(),
         verses: vec![(16, "For God so loved the world".into())],
+        stacked: false,
     };
     let slide = Arc::new(resolve(&t, &content, None).unwrap());
     assert_eq!(slide.boxes.len(), 2);

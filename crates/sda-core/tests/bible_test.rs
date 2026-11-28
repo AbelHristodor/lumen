@@ -109,11 +109,14 @@ fn fits_heuristic_tiny_box_one_per_slide_huge_box_all_together() {
         ),
         (3, "And God said, Let there be light: and there was light."),
     ]);
-    let tiny = pack_verses(&v, fits_heuristic(&t, (100.0, 30.0)));
+    let tiny = pack_verses(&v, fits_heuristic(&t, (100.0, 30.0), false));
     assert_eq!(tiny.len(), 3);
-    let huge = pack_verses(&v, fits_heuristic(&t, (5000.0, 5000.0)));
+    let huge = pack_verses(&v, fits_heuristic(&t, (5000.0, 5000.0), false));
     assert_eq!(huge.len(), 1);
-    let real = pack_verses(&v, fits_heuristic(&t, sda_core::resolve::verse_box_pt(&t)));
+    let real = pack_verses(
+        &v,
+        fits_heuristic(&t, sda_core::resolve::verse_box_pt(&t), false),
+    );
     assert!((1..=3).contains(&real.len()));
 }
 
@@ -129,7 +132,10 @@ fn fits_heuristic_packs_by_a_fixed_size_above_min() {
         ),
         (3, "And God said, Let there be light: and there was light."),
     ]);
-    let groups = pack_verses(&v, fits_heuristic(&t, sda_core::resolve::verse_box_pt(&t)));
+    let groups = pack_verses(
+        &v,
+        fits_heuristic(&t, sda_core::resolve::verse_box_pt(&t), false),
+    );
     assert_eq!(groups.len(), 3, "fixed size verses never shrink");
 }
 
@@ -145,7 +151,7 @@ fn verse_slides_carry_their_own_reference() {
         vs(&[(19, "d"), (20, "e"), (21, "f")]),
         vs(&[(22, "g")]),
     ];
-    let s = verse_slides(&r, &groups, Language::En);
+    let s = verse_slides(&r, &groups, Language::En, false);
     assert_eq!(s.len(), 3);
     let refs: Vec<&str> = s
         .iter()
@@ -204,4 +210,107 @@ fn parses_space_separated_chapter_and_verses() {
             verses: Some((1, 1))
         })
     );
+}
+
+#[test]
+fn merge_versions_joins_with_a_symbol() {
+    let a = vs(&[(16, "a1"), (17, "a2")]);
+    let b = vs(&[(16, "b1"), (17, "b2")]);
+    let c = vs(&[(16, "c1"), (17, "c2")]);
+    assert_eq!(
+        merge_versions(&a, std::slice::from_ref(&b), "~"),
+        vs(&[(16, "a1 ~ b1"), (17, "a2 ~ b2")])
+    );
+    assert_eq!(
+        merge_versions(&a, &[b, c], "~"),
+        vs(&[(16, "a1 ~ b1 ~ c1"), (17, "a2 ~ b2 ~ c2")])
+    );
+}
+
+#[test]
+fn merge_versions_joins_with_a_new_line() {
+    let a = vs(&[(16, "a")]);
+    let b = vs(&[(16, "b")]);
+    assert_eq!(
+        merge_versions(&a, &[b], SEPARATOR_LINE),
+        vs(&[(16, "a\nb")])
+    );
+}
+
+#[test]
+fn merge_versions_leaves_out_a_missing_verse() {
+    let a = vs(&[(16, "a1"), (17, "a2")]);
+    let b = vs(&[(17, "b2")]);
+    let c = vs(&[(16, "c1"), (17, "c2")]);
+    assert_eq!(
+        merge_versions(&a, &[b, c], "/"),
+        vs(&[(16, "a1 / c1"), (17, "a2 / b2 / c2")])
+    );
+}
+
+#[test]
+fn merge_versions_without_others_is_the_primary() {
+    let a = vs(&[(16, "a1"), (17, "a2")]);
+    assert_eq!(merge_versions(&a, &[], "~"), a);
+}
+
+#[test]
+fn merge_versions_follows_the_primary_order() {
+    let a = vs(&[(16, "a1"), (17, "a2"), (18, "a3")]);
+    let b = vs(&[(18, "b3"), (16, "b1"), (17, "b2"), (99, "x")]);
+    assert_eq!(
+        merge_versions(&a, &[b], "|"),
+        vs(&[(16, "a1 | b1"), (17, "a2 | b2"), (18, "a3 | b3")])
+    );
+}
+
+#[test]
+fn separator_constants() {
+    assert_eq!(MAX_VERSIONS, 3);
+    assert_eq!(SEPARATOR_LINE, "\n");
+    assert_eq!(SEPARATOR_SYMBOLS, ["~", "/", "|", "•"]);
+}
+
+/// A box tall enough for two lines and a half at the theme verse size.
+fn two_line_box(t: &Theme) -> (f32, f32) {
+    let size = t.verses.min_size.max(1.0);
+    let spacing = t
+        .text
+        .line_spacing
+        .resolve(None, sda_core::resolve::FALLBACK_SPACING);
+    (1000.0, 2.5 * size * spacing)
+}
+
+#[test]
+fn fits_heuristic_stacked_counts_forced_lines() {
+    let t = Theme::default();
+    let fits = fits_heuristic(&t, two_line_box(&t), true);
+    assert!(fits(&vs(&[(16, "a\nb")])));
+    assert!(!fits(&vs(&[(16, "a\nb\nc")])));
+    assert!(fits(&vs(&[(16, "a"), (17, "b")])));
+    assert!(!fits(&vs(&[(16, "a"), (17, "b"), (18, "c")])));
+}
+
+#[test]
+fn fits_heuristic_flowing_ignores_line_breaks() {
+    let t = Theme::default();
+    let fits = fits_heuristic(&t, two_line_box(&t), false);
+    assert!(fits(&vs(&[(16, "a\nb\nc")])));
+    assert!(fits(&vs(&[(16, "a"), (17, "b"), (18, "c")])));
+}
+
+#[test]
+fn verse_slides_carry_the_stacked_flag() {
+    let r = Reference {
+        book: 42,
+        chapter: 3,
+        verses: Some((16, 16)),
+    };
+    let groups = vec![vs(&[(16, "a")])];
+    for flag in [true, false] {
+        match &verse_slides(&r, &groups, Language::En, flag)[0] {
+            sda_core::resolve::SlideContent::Verses { stacked, .. } => assert_eq!(*stacked, flag),
+            _ => panic!(),
+        }
+    }
 }

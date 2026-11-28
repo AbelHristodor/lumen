@@ -203,7 +203,9 @@ fn preview_slides_follow_the_selection() {
     let slides = sda_app::state::bible::preview_slides(&app);
     assert_eq!(slides.len(), 1);
     match &slides[0] {
-        sda_core::resolve::SlideContent::Verses { reference, verses } => {
+        sda_core::resolve::SlideContent::Verses {
+            reference, verses, ..
+        } => {
             assert_eq!(reference, "John 3:16");
             assert_eq!(verses.len(), 1);
         }

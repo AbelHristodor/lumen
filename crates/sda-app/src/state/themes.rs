@@ -155,6 +155,7 @@ fn bible_sample(s: &Strings) -> SlideContent {
             (16, s.theme_preview_verse_1.clone()),
             (17, s.theme_preview_verse_2.clone()),
         ],
+        stacked: false,
     }
 }
 
@@ -225,6 +226,7 @@ fn sample_presentation(app: &App) -> Presentation {
                 SlideContent::Verses {
                     reference: s.theme_preview_reference.clone(),
                     verses: vec![(17, s.theme_preview_verse_2.clone())],
+                    stacked: false,
                 },
             ],
             Source::None,

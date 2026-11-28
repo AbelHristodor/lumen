@@ -16,6 +16,9 @@ pub enum SlideContent {
     Verses {
         reference: String,
         verses: Vec<(u32, String)>,
+        /// Each verse starts its own line and a line break inside a verse
+        /// text starts a new line too. Set when several versions show.
+        stacked: bool,
     },
     Bitmap(PathBuf),
     /// A photo or picture. Drawn inside the screen on black, no theme applies.
@@ -107,9 +110,13 @@ pub fn resolve(
             },
             footer,
         }),
-        SlideContent::Verses { reference, verses } => Some(ResolvedSlide {
+        SlideContent::Verses {
+            reference,
+            verses,
+            stacked,
+        } => Some(ResolvedSlide {
             background: solid_background(theme, None),
-            boxes: resolve_verses(theme, reference, verses),
+            boxes: resolve_verses(theme, reference, verses, *stacked),
             footer,
         }),
     }
@@ -329,13 +336,45 @@ fn verse_runs(theme: &Theme, verses: &[(u32, String)]) -> Vec<ResolvedRun> {
     runs
 }
 
-fn resolve_verses(theme: &Theme, reference: &str, verses: &[(u32, String)]) -> Vec<ResolvedBox> {
+/// One line per text segment. A verse text splits on line breaks and only
+/// its first segment carries the number.
+fn stacked_runs(theme: &Theme, verses: &[(u32, String)]) -> Vec<Vec<ResolvedRun>> {
     let text = &theme.text;
-    let lines = vec![ResolvedLine {
-        align: text.h_align.resolve(None, HAlign::Center),
-        spacing: text.line_spacing.resolve(None, FALLBACK_SPACING),
-        runs: verse_runs(theme, verses),
-    }];
+    let mut lines = Vec::new();
+    for (n, v) in verses {
+        for (i, seg) in v.split('\n').enumerate() {
+            if i == 0 && theme.verses.show_numbers {
+                let mut number = plain_run(text, n.to_string());
+                number.superscript = true;
+                lines.push(vec![number, plain_run(text, format!("\u{a0}{seg}"))]);
+            } else {
+                lines.push(vec![plain_run(text, seg.to_string())]);
+            }
+        }
+    }
+    lines
+}
+
+fn resolve_verses(
+    theme: &Theme,
+    reference: &str,
+    verses: &[(u32, String)],
+    stacked: bool,
+) -> Vec<ResolvedBox> {
+    let text = &theme.text;
+    let runs = if stacked {
+        stacked_runs(theme, verses)
+    } else {
+        vec![verse_runs(theme, verses)]
+    };
+    let lines: Vec<ResolvedLine> = runs
+        .into_iter()
+        .map(|runs| ResolvedLine {
+            align: text.h_align.resolve(None, HAlign::Center),
+            spacing: text.line_spacing.resolve(None, FALLBACK_SPACING),
+            runs,
+        })
+        .collect();
     let full = verse_margin_frame(text);
     if !theme.verses.show_reference {
         return vec![ResolvedBox {

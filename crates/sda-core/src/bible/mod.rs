@@ -216,6 +216,45 @@ pub fn search(bible: &Bible, query: &str, limit: usize) -> Vec<(Reference, Strin
     hits
 }
 
+/// The most versions one slide shows.
+pub const MAX_VERSIONS: usize = 3;
+
+/// The separator that puts each version on its own line.
+pub const SEPARATOR_LINE: &str = "\n";
+
+/// The symbols the operator can pick as a separator.
+pub const SEPARATOR_SYMBOLS: [&str; 4] = ["~", "/", "|", "•"];
+
+/// Join the text of each verse in `primary` with the text of the same
+/// verse number in each of `others`. `separator` is `SEPARATOR_LINE` or a
+/// symbol, which is set between spaces. A version that lacks a verse is
+/// left out for that verse. The verse numbers and their order come from
+/// `primary`.
+pub fn merge_versions(
+    primary: &[(u32, String)],
+    others: &[Vec<(u32, String)>],
+    separator: &str,
+) -> Vec<(u32, String)> {
+    let join = if separator == SEPARATOR_LINE {
+        SEPARATOR_LINE.to_string()
+    } else {
+        format!(" {separator} ")
+    };
+    primary
+        .iter()
+        .map(|(n, text)| {
+            let mut merged = text.clone();
+            for other in others {
+                if let Some((_, t)) = other.iter().find(|(m, _)| m == n) {
+                    merged.push_str(&join);
+                    merged.push_str(t);
+                }
+            }
+            (*n, merged)
+        })
+        .collect()
+}
+
 /// Greedy grouping. Adds verses to the current slide while `fits` holds,
 /// then starts a new slide. A verse that does not fit alone still takes one
 /// slide and shrinks at render time.
@@ -249,10 +288,16 @@ const NUMBER_CHARS: usize = 3;
 /// Estimates whether a group of verses fits a box of `box_pt` points at the
 /// theme's smallest verse size, or its fixed size when larger since fixed
 /// size verses never shrink. Verses flow into one wrapped paragraph, see
-/// `resolve::resolve_verses`. `box_pt` comes from `resolve::verse_box_pt`.
+/// `resolve::resolve_verses`. When `stacked`, each verse and each line break
+/// inside a verse starts a new line. `box_pt` comes from
+/// `resolve::verse_box_pt`.
 // ponytail: character count heuristic. Upgrade is a cosmic-text measure
 // from sda-render passed as the closure at the call site.
-pub fn fits_heuristic(theme: &Theme, box_pt: (f32, f32)) -> impl Fn(&[(u32, String)]) -> bool {
+pub fn fits_heuristic(
+    theme: &Theme,
+    box_pt: (f32, f32),
+    stacked: bool,
+) -> impl Fn(&[(u32, String)]) -> bool {
     let fixed = match theme.text.size {
         Prop::Set(TextSize::Pt(p)) => p,
         _ => 0.0,
@@ -262,13 +307,26 @@ pub fn fits_heuristic(theme: &Theme, box_pt: (f32, f32)) -> impl Fn(&[(u32, Stri
     let numbers = theme.verses.show_numbers;
     let chars_per_line = ((box_pt.0 / (CHAR_EM * size)).floor() as usize).max(1);
     let line_h = size * spacing;
+    let rows = move |chars: usize| chars.div_ceil(chars_per_line).max(1);
     move |group: &[(u32, String)]| {
+        if stacked {
+            let number = if numbers { NUMBER_CHARS } else { 0 };
+            let lines: usize = group
+                .iter()
+                .flat_map(|(_, v)| {
+                    v.split('\n')
+                        .enumerate()
+                        .map(move |(i, seg)| seg.chars().count() + if i == 0 { number } else { 0 })
+                })
+                .map(rows)
+                .sum();
+            return lines as f32 * line_h <= box_pt.1;
+        }
         let chars: usize = group
             .iter()
             .map(|(_, v)| v.chars().count() + if numbers { NUMBER_CHARS } else { 1 })
             .sum();
-        let lines = chars.div_ceil(chars_per_line).max(1);
-        lines as f32 * line_h <= box_pt.1
+        rows(chars) as f32 * line_h <= box_pt.1
     }
 }
 
@@ -278,6 +336,7 @@ pub fn verse_slides(
     r: &Reference,
     groups: &[Vec<(u32, String)>],
     lang: Language,
+    stacked: bool,
 ) -> Vec<SlideContent> {
     groups
         .iter()
@@ -293,6 +352,7 @@ pub fn verse_slides(
             SlideContent::Verses {
                 reference: format_reference(&own, lang),
                 verses: g.clone(),
+                stacked,
             }
         })
         .collect()

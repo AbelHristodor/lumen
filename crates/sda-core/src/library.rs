@@ -51,6 +51,12 @@ pub struct Config {
     /// Id of the chosen Bible translation. `None` => none picked yet.
     #[serde(default)]
     pub bible_version: Option<String>,
+    /// Codes of the extra Bible versions shown with the main one, at most two.
+    #[serde(default)]
+    pub bible_extra: Vec<String>,
+    /// The separator between versions on one slide. `None` => a new line.
+    #[serde(default)]
+    pub bible_separator: Option<String>,
     /// Folder the Videos tab lists. `None` => the download folder.
     #[serde(default)]
     pub video_dir: Option<String>,
@@ -72,6 +78,8 @@ impl Default for Config {
             active_theme: None,
             output_display: None,
             bible_version: None,
+            bible_extra: Vec::new(),
+            bible_separator: None,
             video_dir: None,
             video_volume: 1.0,
             app_theme: None,
@@ -301,6 +309,8 @@ mod tests {
             active_theme: None,
             output_display: None,
             bible_version: None,
+            bible_extra: Vec::new(),
+            bible_separator: None,
             video_dir: None,
             video_volume: 1.0,
             app_theme: None,
@@ -339,6 +349,8 @@ mod tests {
             active_theme: None,
             output_display: None,
             bible_version: None,
+            bible_extra: Vec::new(),
+            bible_separator: None,
             video_dir: None,
             video_volume: 1.0,
             app_theme: None,
@@ -357,6 +369,8 @@ mod tests {
             active_theme: Some("Sunset".into()),
             output_display: Some(2),
             bible_version: None,
+            bible_extra: Vec::new(),
+            bible_separator: None,
             video_dir: None,
             video_volume: 1.0,
             app_theme: None,
@@ -399,6 +413,8 @@ mod tests {
             active_theme: None,
             output_display: None,
             bible_version: None,
+            bible_extra: Vec::new(),
+            bible_separator: None,
             video_dir: None,
             video_volume: 1.0,
             app_theme: None,
@@ -424,6 +440,8 @@ mod tests {
             active_theme: None,
             output_display: None,
             bible_version: None,
+            bible_extra: Vec::new(),
+            bible_separator: None,
             video_dir: None,
             video_volume: 1.0,
             app_theme: None,
@@ -484,6 +502,25 @@ mod tests {
     }
 
     #[test]
+    fn config_without_bible_extras_parses() {
+        let cfg = Config::from_toml("libraries = []\nbible_version = \"kjv\"\n").unwrap();
+        assert!(cfg.bible_extra.is_empty());
+        assert_eq!(cfg.bible_separator, None);
+    }
+
+    #[test]
+    fn bible_extras_round_trip() {
+        let cfg = Config {
+            bible_extra: vec!["ro_cornilescu".into(), "it_diodati".into()],
+            bible_separator: Some("~".into()),
+            ..Config::default()
+        };
+        let back = Config::from_toml(&cfg.to_toml().unwrap()).unwrap();
+        assert_eq!(back.bible_extra, ["ro_cornilescu", "it_diodati"]);
+        assert_eq!(back.bible_separator, Some("~".into()));
+    }
+
+    #[test]
     fn remove_user_library_removes_user_but_not_default() {
         let mut cfg = Config {
             hymns_url: "x".into(),
@@ -506,6 +543,8 @@ mod tests {
             active_theme: None,
             output_display: None,
             bible_version: None,
+            bible_extra: Vec::new(),
+            bible_separator: None,
             video_dir: None,
             video_volume: 1.0,
             app_theme: None,

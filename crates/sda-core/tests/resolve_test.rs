@@ -153,6 +153,7 @@ fn verses_content() -> SlideContent {
     SlideContent::Verses {
         reference: "John 3:16".into(),
         verses: vec![(16, "For God".into())],
+        stacked: false,
     }
 }
 
@@ -236,6 +237,7 @@ fn verses_without_reference_have_one_box() {
     let c = SlideContent::Verses {
         reference: "John 3:16".into(),
         verses: vec![(16, "a".into()), (17, "b".into())],
+        stacked: false,
     };
     let r = resolve(&t, &c, None).unwrap();
     assert_eq!(r.boxes.len(), 1);
@@ -262,6 +264,7 @@ fn verses_without_numbers_join_with_spaces() {
     let c = SlideContent::Verses {
         reference: "John 3:16".into(),
         verses: vec![(16, "a".into()), (17, "b".into())],
+        stacked: false,
     };
     let r = resolve(&t, &c, None).unwrap();
     let texts: Vec<&str> = r.boxes[0].lines[0]
@@ -440,4 +443,47 @@ fn left_aligned_or_multi_box_frames_keep_their_place() {
 fn a_video_slide_resolves_to_nothing_like_a_bitmap() {
     let c = SlideContent::Video(std::path::PathBuf::from("/clips/intro.mp4"));
     assert!(resolve(&Theme::default(), &c, None).is_none());
+}
+
+fn stacked_content() -> SlideContent {
+    SlideContent::Verses {
+        reference: "John 3:16-17".into(),
+        verses: vec![(16, "a\nb".into()), (17, "c".into())],
+        stacked: true,
+    }
+}
+
+fn line_texts(b: &ResolvedBox) -> Vec<Vec<&str>> {
+    b.lines
+        .iter()
+        .map(|l| l.runs.iter().map(|r| r.text.as_str()).collect())
+        .collect()
+}
+
+#[test]
+fn stacked_verses_start_their_own_lines() {
+    let r = resolve(&Theme::default(), &stacked_content(), None).unwrap();
+    let b = &r.boxes[0];
+    assert_eq!(
+        line_texts(b),
+        [vec!["16", "\u{a0}a"], vec!["b"], vec!["17", "\u{a0}c"]]
+    );
+    assert!(b.lines[0].runs[0].superscript && b.lines[2].runs[0].superscript);
+    assert!(!b.lines[0].runs[1].superscript && !b.lines[1].runs[0].superscript);
+    assert!(b.wrap);
+    assert_eq!(b.max_pt, Some(VERSE_MAX_PT));
+    let flowing = resolve(&Theme::default(), &verses_content(), None).unwrap();
+    for l in &b.lines {
+        assert_eq!(l.align, flowing.boxes[0].lines[0].align);
+        assert_eq!(l.spacing, flowing.boxes[0].lines[0].spacing);
+    }
+    assert_eq!(r.boxes[1].lines[0].runs[0].text, "John 3:16-17");
+}
+
+#[test]
+fn stacked_verses_without_numbers() {
+    let mut t = Theme::default();
+    t.verses.show_numbers = false;
+    let r = resolve(&t, &stacked_content(), None).unwrap();
+    assert_eq!(line_texts(&r.boxes[0]), [vec!["a"], vec!["b"], vec!["c"]]);
 }

@@ -379,8 +379,8 @@ pub fn preview_slides(app: &App) -> Vec<SlideContent> {
         .filter(|(n, _)| app.bible.selected.is_empty() || app.bible.selected.contains(n))
         .collect();
     let theme = &app.live.theme;
-    let groups = pack_verses(&verses, fits_heuristic(theme, verse_box_pt(theme)));
-    verse_slides(&r, &groups, app.bible.language())
+    let groups = pack_verses(&verses, fits_heuristic(theme, verse_box_pt(theme), false));
+    verse_slides(&r, &groups, app.bible.language(), false)
 }
 
 /// A static scene of one verses slide under the live theme, same shape the
@@ -399,9 +399,14 @@ pub fn preview_scene(
     let mut h = DefaultHasher::new();
     theme.cache_key().hash(&mut h);
     match content {
-        SlideContent::Verses { reference, verses } => {
+        SlideContent::Verses {
+            reference,
+            verses,
+            stacked,
+        } => {
             reference.hash(&mut h);
             verses.hash(&mut h);
+            stacked.hash(&mut h);
         }
         other => format!("{other:?}").hash(&mut h),
     }
