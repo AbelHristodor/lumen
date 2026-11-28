@@ -685,7 +685,7 @@ fn opening_the_tab_drops_extras_that_are_not_installed() {
 
 /// Present John 3:16, then Genesis 1:1, and return what each showed.
 fn present_both(app: &mut App) -> [(bool, Option<String>); 2] {
-    let mut shown = |app: &mut App| {
+    let shown = |app: &mut App| {
         let _ = app.update(Msg::Bible(BibleMsg::Present));
         let stacked = first_verse(app).0;
         (stacked, app.live.present.subtitle.clone())
@@ -723,4 +723,65 @@ fn an_extra_with_fewer_books_is_left_out() {
         present_both(&mut app),
         [(false, Some("MINI".into())), (false, Some("MINI".into()))]
     );
+}
+
+#[test]
+fn opening_the_tab_keeps_a_repeated_extra_once() {
+    let mut app = app();
+    let dir = app.core.paths.bibles_dir.clone();
+    std::fs::create_dir_all(&dir).expect("bibles dir");
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../sda-core/tests/fixtures/bible_mini.json"
+    );
+    for code in ["en_two", "en_three"] {
+        std::fs::copy(fixture, dir.join(format!("{code}.json"))).expect("copy fixture");
+    }
+    app.core.cfg.bible_extra = vec!["en_two".into(), "en_two".into(), "en_three".into()];
+    let _ = app.update(Msg::Tab(Tab::Bible));
+    assert_eq!(
+        app.core.cfg.bible_extra,
+        vec!["en_two".to_string(), "en_three".to_string()]
+    );
+}
+
+#[test]
+fn a_failed_switch_keeps_the_bible_on_screen_as_main() {
+    let mut app = app();
+    app.bible.installed = vec!["bible_mini".into(), "en_two".into()];
+    let _ = app.update(Msg::Bible(BibleMsg::Version("en_two".into())));
+    let _ = app.update(Msg::Bible(BibleMsg::Loaded(
+        "en_two".into(),
+        Err("bad json".into()),
+    )));
+    assert_eq!(app.bible.version.as_deref(), Some("bible_mini"));
+    let _ = app.update(Msg::Bible(BibleMsg::AddVersion("bible_mini".into())));
+    assert!(app.core.cfg.bible_extra.is_empty());
+
+    let mut empty = App::for_test();
+    empty.bible.installed = vec!["en_two".into()];
+    let _ = empty.update(Msg::Bible(BibleMsg::Version("en_two".into())));
+    let _ = empty.update(Msg::Bible(BibleMsg::Loaded(
+        "en_two".into(),
+        Err("bad json".into()),
+    )));
+    assert_eq!(empty.bible.version, None, "no Bible on screen");
+    assert_eq!(empty.bible.error.as_deref(), Some("bad json"));
+}
+
+#[test]
+fn a_failed_extra_load_shows_its_error_over_the_loaded_bible() {
+    let mut app = app();
+    app.bible.installed.push("en_two".into());
+    let _ = app.update(Msg::Bible(BibleMsg::AddVersion("en_two".into())));
+    let _ = app.update(Msg::Bible(BibleMsg::ExtraLoaded(
+        "en_two".into(),
+        Err("bad json in en_two".into()),
+    )));
+    let mut ui = Simulator::with_size(
+        Settings::default(),
+        Size::new(1400.0, 900.0),
+        app.view_operator(),
+    );
+    assert!(ui.find("bad json in en_two").is_ok());
 }

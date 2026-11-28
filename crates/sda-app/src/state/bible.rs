@@ -297,15 +297,16 @@ fn drop_extra(app: &mut App, code: &str) {
 /// Keep the wanted extras that are installed and not the main version,
 /// then load the ones not loaded yet.
 fn load_extras(app: &mut App) -> Task<Msg> {
-    let wanted: Vec<String> = app
-        .core
-        .cfg
-        .bible_extra
-        .iter()
-        .filter(|c| app.bible.installed.contains(c) && app.bible.version.as_ref() != Some(c))
-        .take(MAX_VERSIONS - 1)
-        .cloned()
-        .collect();
+    let mut wanted: Vec<String> = Vec::new();
+    for c in &app.core.cfg.bible_extra {
+        if app.bible.installed.contains(c)
+            && app.bible.version.as_ref() != Some(c)
+            && !wanted.contains(c)
+            && wanted.len() < MAX_VERSIONS - 1
+        {
+            wanted.push(c.clone());
+        }
+    }
     if wanted != app.core.cfg.bible_extra {
         app.core.cfg.bible_extra = wanted.clone();
         app.core.save_cfg();
@@ -716,7 +717,8 @@ pub fn update(app: &mut App, msg: BibleMsg) -> Task<Msg> {
                 }
                 Err(e) => {
                     app.bible.error = Some(e);
-                    app.bible.version = None;
+                    // The Bible still on screen stays the main version.
+                    app.bible.version = app.bible.bible.as_ref().map(|b| b.code.clone());
                 }
             }
         }

@@ -76,7 +76,14 @@ pub fn show(app: &App) -> Element<'_, Msg> {
     } else {
         empty_state(app)
     };
-    let page = column![top_row(app), body]
+    let mut page = column![top_row(app)];
+    // The empty state shows the error itself. With a Bible on screen a
+    // failed extra load shows here.
+    if let (Some(e), Some(_)) = (&st.error, &st.bible) {
+        page = page.push(text(e.as_str()).size(12).color(ui_theme::palette().muted));
+    }
+    let page = page
+        .push(body)
         .spacing(ui_theme::SPACING)
         .padding([0, ui_theme::SPACING as u16])
         .width(Fill)

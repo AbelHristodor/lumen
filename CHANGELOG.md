@@ -17,6 +17,7 @@
 - Show the same verses in up to three versions on one slide. Add a version next to the main picker and remove it with its X.
 - Each verse starts on its own line and so does each version. Pick a symbol like `~` to lead the line of each following version.
 - The Live strip names every version shown.
+- An extra version is left out of a chapter where its books or verse counts differ from the main version.
 
 ### App
 

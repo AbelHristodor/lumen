@@ -313,6 +313,7 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   of the theme's `min_size` and a fixed text size. Each slide carries its own
   reference range. `resolve_verses` flows a slide's verses into one
   `ResolvedLine` whose box has `wrap` set, numbers as `superscript` runs.
+  A stacked slide gets one line per verse and per forced line break.
   Hymn boxes keep `wrap` off so the author's line breaks hold. The verse box
   carries `max_pt`, `VERSE_MAX_PT` at 40, the ceiling for an auto size.
 - Up to `MAX_VERSIONS` versions share one slide. The main version drives the
@@ -324,6 +325,12 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   Merged slides set `stacked` on `SlideContent::Verses`. Then
   `fits_heuristic` counts each forced line break as a line of its own. The
   symbol counts as text of its line.
+- `same_chapter_shape` decides if an extra fits the current chapter. It
+  needs the same book count and the same verse count in that chapter as the
+  main version. `state::bible::shown_extras` keeps only those. The slides,
+  the Live strip subtitle, and the verses pane chips use it. Most files hold
+  66 books. Some have fewer or split verses another way. An extra
+  version is left out of a chapter where its books or verse counts differ.
 
 ### As-is pipeline
 
