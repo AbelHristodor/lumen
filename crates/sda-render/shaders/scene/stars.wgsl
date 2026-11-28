@@ -18,7 +18,12 @@ fn star_layer(p: vec2<f32>, scale: f32, seed: f32, t: f32) -> vec2<f32> {
     let core = exp(-d * d * 60000.0);
     let halo = exp(-d * 220.0) * 0.25;
     let second = step(0.75, rand01(pcg(n3)));
-    return vec2<f32>(1.0 - second, second) * (core + halo) * mag * twinkle;
+    // Only this cell draws its star, so the glow fades to zero before the
+    // cell border to avoid a hard cut.
+    let f = fract(g);
+    let edge = 0.5 - max(abs(f.x - 0.5), abs(f.y - 0.5));
+    let fade = smoothstep(0.0, 0.2, edge);
+    return vec2<f32>(1.0 - second, second) * (core + halo) * fade * mag * twinkle;
 }
 
 fn scene_stars(p: vec2<f32>, t: f32) -> vec3<f32> {
