@@ -323,6 +323,8 @@ impl ScenePipeline {
             include_str!("../shaders/scene/water.wgsl"),
             include_str!("../shaders/scene/bokeh.wgsl"),
             include_str!("../shaders/scene/stars.wgsl"),
+            include_str!("../shaders/scene/aurora.wgsl"),
+            include_str!("../shaders/scene/mist.wgsl"),
             include_str!("../shaders/scene/main.wgsl"),
         );
         ScenePipeline(UniformPass::new(

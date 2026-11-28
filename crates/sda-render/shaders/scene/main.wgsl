@@ -1,5 +1,5 @@
 // Entry point of the scene shader. `kind` follows the order of `SceneKind`
-// in `sda-core`. A kind without a case draws the base color.
+// in `sda-core`.
 @fragment
 fn fs_main(in: Vertex) -> @location(0) vec4<f32> {
     let aspect = u.viewport.x / max(u.viewport.y, 1.0);
@@ -15,6 +15,12 @@ fn fs_main(in: Vertex) -> @location(0) vec4<f32> {
         }
         case 2u: {
             c = scene_silk(in.uv, u.time);
+        }
+        case 3u: {
+            c = scene_aurora(p, u.time);
+        }
+        case 4u: {
+            c = scene_mist(p, u.time);
         }
         case 5u: {
             c = scene_water(p, u.time);

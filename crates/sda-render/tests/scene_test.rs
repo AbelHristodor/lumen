@@ -5,16 +5,6 @@ use image::RgbaImage;
 use sda_core::theme::{Rgba, SceneKind, Transition};
 use sda_render::{BackgroundState, Scene, headless};
 
-/// Scenes with a shader so far. The last scene task swaps this for
-/// `SceneKind::all`.
-const DONE: [SceneKind; 5] = [
-    SceneKind::Silk,
-    SceneKind::Rays,
-    SceneKind::Water,
-    SceneKind::Bokeh,
-    SceneKind::Stars,
-];
-
 const BASE: Rgba = Rgba::new(0x0B, 0x14, 0x37, 255);
 
 fn scene(kind: SceneKind, speed: f32, intensity: f32, now: f32) -> Scene {
@@ -58,7 +48,7 @@ fn off_base(img: &RgbaImage, tol: u8) -> usize {
 
 #[test]
 fn each_scene_draws_more_than_its_base() {
-    for kind in DONE {
+    for kind in SceneKind::all() {
         let Some(img) = headless::render_to_image(&scene(kind, 1.0, 1.0, 0.0)) else {
             eprintln!("no GPU adapter, skipping");
             return;
@@ -70,7 +60,7 @@ fn each_scene_draws_more_than_its_base() {
 
 #[test]
 fn each_scene_moves() {
-    for kind in DONE {
+    for kind in SceneKind::all() {
         let (Some(a), Some(b)) = (
             headless::render_to_image(&scene(kind, 1.0, 1.0, 0.0)),
             headless::render_to_image(&scene(kind, 1.0, 1.0, 5.0)),
@@ -85,7 +75,7 @@ fn each_scene_moves() {
 
 #[test]
 fn speed_zero_is_a_still() {
-    for kind in DONE {
+    for kind in SceneKind::all() {
         let (Some(a), Some(b)) = (
             headless::render_to_image(&scene(kind, 0.0, 1.0, 0.0)),
             headless::render_to_image(&scene(kind, 0.0, 1.0, 5.0)),
@@ -99,7 +89,7 @@ fn speed_zero_is_a_still() {
 
 #[test]
 fn intensity_zero_is_the_base_color() {
-    for kind in DONE {
+    for kind in SceneKind::all() {
         let Some(img) = headless::render_to_image(&scene(kind, 1.0, 0.0, 3.0)) else {
             eprintln!("no GPU adapter, skipping");
             return;
