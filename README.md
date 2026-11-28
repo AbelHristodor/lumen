@@ -273,8 +273,10 @@ search. Render tests compare each scene to a PNG in
 
 ### Fonts
 
-Inter, Noto Serif, and Lora use the SIL Open Font License. Roboto Slab uses the
-Apache 2.0 license.
+Inter, Noto Serif, Lora, Playfair Display, Literata, Jost, Nunito Sans, and Cinzel
+use the SIL Open Font License. Roboto Slab uses the Apache 2.0 license.
+
+The Silk and Water scenes follow math from Paper Shaders, Apache 2.0.
 
 ### Releases
 

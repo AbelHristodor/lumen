@@ -18,6 +18,12 @@
 - Each verse starts on its own line and so does each version. Pick a symbol like `~` to lead the line of each following version.
 - The Live strip names every version shown.
 
+### Themes
+
+- New Scene backgrounds, drawn live: Light rays, Bokeh, Silk, Aurora, Mist, Water and Stars. Each has its own colors, speed and intensity in the theme editor.
+- Ten new themes use them: Glory, Nave, Vespers, Advent, Grace, Covenant, Northern Lights, Still Waters, Morning Mist and Firmament.
+- Five new fonts: Playfair Display, Literata, Jost, Nunito Sans and Cinzel.
+
 ### App
 
 - The Lumen wordmark uses Inter, the same font as the rest of the window.
