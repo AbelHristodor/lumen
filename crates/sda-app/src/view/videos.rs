@@ -122,12 +122,20 @@ fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item) -> Element<'a, Msg> {
         .spacing(2)
         .width(Fill)
         .clip(true);
+    let is_live = videos::live_item(app) == Some(i);
     if let Some(e) = item.error.as_ref().or(item.note.as_ref()) {
         let danger = ui_theme::theme().palette().danger;
         meta = meta.push(
             text(e.as_str())
                 .size(11)
                 .color(danger)
+                .wrapping(text::Wrapping::None),
+        );
+    } else if is_live {
+        meta = meta.push(
+            text(&s.live)
+                .size(11)
+                .color(ui_theme::palette().accent)
                 .wrapping(text::Wrapping::None),
         );
     } else if let Some(d) = v.durations.get(&item.id) {
@@ -138,8 +146,7 @@ fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item) -> Element<'a, Msg> {
                 .wrapping(text::Wrapping::None),
         );
     }
-    let is_live = videos::live_item(app) == Some(i);
-    let mut line = row![
+    let line = row![
         text(slide_label(v.deck.slide_range(i)))
             .size(12)
             .color(muted)
@@ -155,13 +162,6 @@ fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item) -> Element<'a, Msg> {
     ]
     .spacing(ui_theme::SPACING / 2.0)
     .align_y(Alignment::Center);
-    if is_live {
-        line = line.push(
-            container(text(&s.live).size(11))
-                .padding([2, 6])
-                .style(ui_theme::chip),
-        );
-    }
     let dragged = v.drag.as_ref().is_some_and(|d| d.id == item.id);
     let body = container(line)
         .padding(6)

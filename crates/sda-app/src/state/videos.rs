@@ -150,13 +150,13 @@ pub fn projector_size(app: &App) -> (u32, u32) {
         .unwrap_or((1920, 1080))
 }
 
-/// True while the preview player plays. When it is also the live player the
-/// live state keeps the frame clock on too, which does no harm.
+/// True while the preview needs the frame clock: it plays, or it is
+/// paused and its first frame has not arrived yet.
 pub fn preview_playing(app: &App) -> bool {
-    app.videos
-        .player
-        .as_ref()
-        .is_some_and(|p| p.state() == sda_media::State::Playing)
+    app.videos.player.as_ref().is_some_and(|p| {
+        p.state() == sda_media::State::Playing
+            || (p.state() != sda_media::State::Ended && p.frames().latest().is_none())
+    })
 }
 
 /// Per frame. The live state ticks the same player when it is live. A

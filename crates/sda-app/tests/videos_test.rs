@@ -265,6 +265,26 @@ mod with_fake_ffmpeg {
     }
 
     #[test]
+    fn a_paused_preview_ticks_until_its_first_frame() {
+        use sda_app::state::videos::{preview_playing, tick};
+        let _env = env_lock();
+        let (app, player) = opened_app();
+        assert!(player.frames().latest().is_none());
+        assert!(preview_playing(&app), "the clock runs for the first frame");
+        let end = std::time::Instant::now() + Duration::from_secs(2);
+        while player.frames().latest().is_none() && std::time::Instant::now() < end {
+            tick(&app);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(player.frames().latest().is_some());
+        assert_eq!(player.state(), State::Paused);
+        assert!(
+            !preview_playing(&app),
+            "a shown paused frame stops the clock"
+        );
+    }
+
+    #[test]
     fn scrub_only_stores_and_release_seeks() {
         let _env = env_lock();
         let (mut app, player) = opened_app();
