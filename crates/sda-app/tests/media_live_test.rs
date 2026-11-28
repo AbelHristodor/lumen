@@ -52,6 +52,33 @@ fn a_failed_open_is_not_retried_until_the_slide_is_entered_again() {
     assert_eq!(app.live.video_pending(), Some(PathBuf::from("b.mp4")));
 }
 
+/// A live deck on `a.mp4`, then `b.png`, whose open failed.
+fn failed_video() -> App {
+    let mut app = App::for_test();
+    app.live
+        .go_deck(deck(vec![video("a.mp4"), image("b.png")]), None);
+    app.live.video_started(PathBuf::from("a.mp4"));
+    let _ = app
+        .live
+        .install_player(Path::new("a.mp4"), Err("Invalid data".into()));
+    app
+}
+
+#[test]
+fn a_deck_edit_does_not_retry_a_failed_open() {
+    let mut app = failed_video();
+    app.live
+        .replace_slides(vec![video("a.mp4"), image("b.png")], 0);
+    assert_eq!(app.live.video_pending(), None);
+}
+
+#[test]
+fn space_on_a_video_that_failed_to_open_goes_to_the_next_slide() {
+    let mut app = failed_video();
+    let _ = app.update(Msg::LiveSpace);
+    assert_eq!(app.live.present.index, 1);
+}
+
 #[test]
 fn arrows_change_the_slide_and_space_waits_for_an_opening_video() {
     let mut app = App::for_test();

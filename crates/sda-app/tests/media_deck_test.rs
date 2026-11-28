@@ -627,3 +627,63 @@ fn two_rows_of_one_file_share_their_pages_until_both_are_gone() {
     let _ = app.update(v(VideosMsg::Remove(0)));
     assert!(!app.videos.images.contains_key(Path::new("/cache/0.png")));
 }
+
+#[test]
+fn a_live_item_that_fails_shows_the_next_item_in_its_place() {
+    let mut app = abc();
+    let _ = app.update(v(VideosMsg::PresentFrom(1)));
+    let id = app.videos.deck.items()[1].id;
+    let _ = app.update(v(VideosMsg::ImageLoaded(id, Err("bad file".into()))));
+    assert_eq!(app.live.present.index, 1);
+    assert_eq!(app.live.present.title, "c.jpg");
+    assert_eq!(app.videos.selected, Some(2));
+}
+
+#[test]
+fn a_failed_last_live_item_shows_the_one_before() {
+    let mut app = abc();
+    let _ = app.update(v(VideosMsg::PresentFrom(2)));
+    let id = app.videos.deck.items()[2].id;
+    let _ = app.update(v(VideosMsg::ImageLoaded(id, Err("bad file".into()))));
+    assert_eq!(app.live.present.index, 1);
+    assert_eq!(app.live.present.title, "b.jpg");
+}
+
+#[test]
+fn present_on_a_row_without_slides_puts_nothing_live() {
+    let mut app = app();
+    add(&mut app, &["a.jpg"]);
+    let _ = app.update(v(VideosMsg::FilesChosen(vec![pptx()])));
+    let _ = app.update(v(VideosMsg::Select(1)));
+    let _ = app.update(v(VideosMsg::Present));
+    assert_ne!(app.live.present.source, Source::Deck);
+    assert_eq!(app.live.present.slide_count(), 0);
+}
+
+#[test]
+fn a_probe_for_a_removed_video_row_is_dropped() {
+    let mut app = app();
+    add(&mut app, &["a.jpg", "v.mp4"]);
+    let id = app.videos.deck.items()[1].id;
+    let _ = app.update(v(VideosMsg::Remove(1)));
+    let frame = Arc::new(image::RgbaImage::new(4, 4));
+    let probed = Ok((std::time::Duration::from_secs(3), frame));
+    let _ = app.update(v(VideosMsg::VideoProbed(id, probed)));
+    assert!(!app.videos.thumbs.contains_key(&id));
+    assert!(!app.videos.durations.contains_key(&id));
+}
+
+#[test]
+fn deck_edits_that_keep_the_live_item_leave_the_selection_alone() {
+    let mut app = abc();
+    let _ = app.update(v(VideosMsg::PresentFrom(0)));
+    let _ = app.update(v(VideosMsg::Select(2)));
+    let id = app.videos.deck.items()[1].id;
+    let _ = app.update(v(VideosMsg::ImageLoaded(id, Ok(loaded()))));
+    assert_eq!(app.videos.selected, Some(2));
+
+    let mut app = abc();
+    let _ = app.update(v(VideosMsg::PresentFrom(2)));
+    let _ = app.update(v(VideosMsg::Remove(0)));
+    assert_eq!(app.videos.selected, Some(1));
+}

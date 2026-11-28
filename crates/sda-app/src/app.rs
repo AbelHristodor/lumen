@@ -344,6 +344,7 @@ impl App {
                 return present::pending_load(self);
             }
             Msg::FocusSearch => {
+                self.end_drags();
                 // The Bible tab has its own bar. Every other tab goes to the
                 // hymn search.
                 let id = if self.tab == Tab::Bible {
@@ -380,7 +381,7 @@ impl App {
                 match &self.live.player {
                     Some(p) => p.toggle(),
                     // A video that is still opening is not skipped.
-                    None if self.live.on_video() => {}
+                    None if self.live.on_video() && !self.live.video_failed() => {}
                     None => self.live.next(),
                 }
                 return self.after_live_move();
@@ -402,11 +403,14 @@ impl App {
                     Some(e) => {
                         log::warn!("live video {} failed: {e}", path.display());
                         videos::note_live(self, e);
+                        videos::follow_live(self);
                     }
-                    None if self.live.player.is_some() => videos::clear_live_note(self),
+                    None if self.live.player.is_some() => {
+                        videos::clear_live_note(self);
+                        videos::follow_live(self);
+                    }
                     None => {}
                 }
-                videos::follow_live(self);
             }
             Msg::LiveStop => {
                 self.live.stop();

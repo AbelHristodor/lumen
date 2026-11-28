@@ -243,7 +243,15 @@ impl LiveState {
         if self.opening != current {
             self.opening = None;
         }
-        self.open_failed = None;
+        if self.open_failed != current {
+            self.open_failed = None;
+        }
+    }
+
+    /// True when the current slide is a video whose last open failed.
+    pub fn video_failed(&self) -> bool {
+        self.current_video()
+            .is_some_and(|p| self.open_failed.as_deref() == Some(p))
     }
 
     /// The video of the current slide when it needs a worker: no player,

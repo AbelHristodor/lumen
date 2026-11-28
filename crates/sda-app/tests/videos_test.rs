@@ -137,6 +137,29 @@ fn fetch_is_ignored_while_downloading() {
 }
 
 #[test]
+fn enter_in_the_url_field_is_fetch_while_probing() {
+    let mut app = videos_app();
+    let url = "https://youtu.be/probing";
+    let _ = app.update(Msg::Videos(VideosMsg::Url(url.into())));
+    let _ = app.update(Msg::Videos(VideosMsg::Fetch));
+    assert_eq!(app.videos.phase, Phase::Probing);
+    let _ = app.update(Msg::Videos(VideosMsg::Fetch));
+    assert_eq!(app.videos.phase, Phase::Probing);
+    assert_eq!(app.videos.url, url);
+    assert!(app.videos.probe.is_none());
+
+    // The field must take Enter while busy. Else the shortcut filter turns
+    // it into Present and the deck goes live.
+    let mut ui = Simulator::new(app.view_operator());
+    ui.click(url).unwrap();
+    let _ = ui.tap_key(iced::keyboard::key::Named::Enter);
+    assert!(
+        ui.into_messages()
+            .any(|m| matches!(m, Msg::Videos(VideosMsg::Fetch)))
+    );
+}
+
+#[test]
 fn stream_end_without_done_fails_the_download() {
     let mut app = probed_app();
     let _ = app.update(Msg::Videos(VideosMsg::Event(DownloadEvent::Resolving)));

@@ -86,8 +86,9 @@ fn deck(app: &App) -> Element<'_, Msg> {
             .into()
     } else {
         let mut rows = column![].spacing(4);
+        let live = videos::live_item(app);
         for (i, item) in v.deck.items().iter().enumerate() {
-            rows = rows.push(deck_row(app, i, item));
+            rows = rows.push(deck_row(app, i, item, live));
         }
         scrollable(container(rows).padding(iced::Padding::ZERO.right(10)))
             .height(Fill)
@@ -107,7 +108,7 @@ fn deck(app: &App) -> Element<'_, Msg> {
 }
 
 /// One deck row: slide number, thumbnail, name, then the remove button.
-fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item) -> Element<'a, Msg> {
+fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item, live: Option<usize>) -> Element<'a, Msg> {
     let s = &app.core.strings;
     let v = &app.videos;
     let muted = ui_theme::palette().muted;
@@ -122,7 +123,7 @@ fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item) -> Element<'a, Msg> {
         .spacing(2)
         .width(Fill)
         .clip(true);
-    let is_live = videos::live_item(app) == Some(i);
+    let is_live = live == Some(i);
     if let Some(e) = item.error.as_ref().or(item.note.as_ref()) {
         let danger = ui_theme::theme().palette().danger;
         meta = meta.push(
@@ -348,7 +349,7 @@ fn downloader(app: &App) -> Element<'_, Msg> {
     let url_row = row![
         text_input(&s.downloader_url_placeholder, &v.url)
             .on_input(|u| Msg::Videos(VideosMsg::Url(u)))
-            .on_submit_maybe((!busy).then_some(Msg::Videos(VideosMsg::Fetch)))
+            .on_submit(Msg::Videos(VideosMsg::Fetch))
             .style(ui_theme::input)
             .padding(10)
             .size(14)

@@ -273,12 +273,15 @@ pub(super) fn edit_deck(app: &mut App, f: impl FnOnce(&mut Deck)) {
         return;
     }
     let deck = &app.videos.deck;
-    let index = at
-        .and_then(|(id, page)| deck.slide_at(id, page))
-        .unwrap_or(0);
+    let found = at.and_then(|(id, page)| deck.slide_at(id, page));
+    // The live item lost its slides. The same index now shows the next item.
+    let index = found.unwrap_or(app.live.present.index);
     let slides = deck.slides();
     share_images(app);
     app.live.replace_slides(slides, index);
+    if found.is_none() {
+        follow_live(app);
+    }
 }
 
 /// After a live slide change on the deck. The selection, the Live strip
@@ -511,7 +514,8 @@ fn remove(app: &mut App, i: usize) -> Task<Msg> {
 fn present_from(app: &mut App, item: usize) -> Task<Msg> {
     let deck = &app.videos.deck;
     let slides = deck.slides();
-    if slides.is_empty() {
+    let has_slides = deck.items().get(item).is_some_and(|i| !i.slides.is_empty());
+    if !has_slides {
         return Task::none();
     }
     let start = deck.slide_range(item).start.min(slides.len() - 1);
@@ -772,8 +776,10 @@ pub fn update(app: &mut App, msg: VideosMsg) -> Task<Msg> {
             v.loading = false;
             match result {
                 Ok((duration, frame)) => {
-                    v.durations.insert(id, duration);
-                    v.thumbs.insert(id, thumb_handle(&frame));
+                    if v.deck.index_of(id).is_some() {
+                        v.durations.insert(id, duration);
+                        v.thumbs.insert(id, thumb_handle(&frame));
+                    }
                 }
                 Err(e) => fail(app, id, e),
             }
