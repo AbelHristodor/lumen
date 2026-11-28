@@ -156,19 +156,22 @@ Shortcuts do nothing while a text field has focus.
 
 | Key | Action |
 |---|---|
-| Cmd/Ctrl+K | focus search |
-| Cmd/Ctrl+O | toggle projector |
 | Cmd/Ctrl+1..5 | switch tab |
-| Up / Down | move selection |
-| Enter | go live with the previewed slide |
-| Left / Right, Space | live prev / next |
+| Cmd/Ctrl+K, Cmd/Ctrl+F | focus search |
+| Cmd/Ctrl+O | toggle projector |
+| Enter | go live with the preview, Present, Bible, and Media |
+| Esc | clear search or selection, close a dialog or the sheet, cancel a deck drag |
+| Cmd/Ctrl+. | stop live |
+| Left / Right | live prev / next |
+| Space | pause a live video, else next slide |
 | B | blank toggle |
 | 1..9 | live jump to slide N |
-| Esc | stop the projector |
+| Up / Down | move selection, Present and Media |
 | Cmd/Ctrl+Up / Down | move the selected deck item, Media only |
 | Delete / Backspace | remove the selected deck item, Media only |
 | Cmd/Ctrl+I | add files to the deck, Media only |
 | [ / ] | step the Bible preview, seek the video 10 s on Media |
+| Cmd/Ctrl+/ | shortcut sheet |
 
 ---
 

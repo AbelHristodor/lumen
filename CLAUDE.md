@@ -146,7 +146,8 @@ takes them out once.
 Top level messages in `msg.rs` include `Indexed`, `Synced`, `Reindexed`,
 `UpdateChecked`, `GpuProbed`, `BackgroundReady`, `AsIsRendered`,
 `DisplaysListed`, `FontsListed`, `Tick`, `ProjectorClosed`, `WindowMoved`,
-`WindowResized`, and `SaveWindow`. Tab messages live in sub enums:
+`WindowResized`, `SaveWindow`, `LiveVideoOpened`, `FileDropped`, and
+`FilesHover`. Tab messages live in sub enums:
 `PresentMsg`, `BibleMsg`, `VideosMsg`, `ThemesMsg`, `SettingsMsg`.
 
 - Boot, `workers::boot`: index from disk, then sync `hymns.zip` if it changed,
@@ -166,7 +167,9 @@ Top level messages in `msg.rs` include `Indexed`, `Synced`, `Reindexed`,
 `App::subscription` listens to `shortcuts::filter`, window geometry events,
 file drop and file hover events of the operator window, and
 `window::close_events`. It adds `window::frames` as `Msg::Tick` only while
-`live.animating()` is true, so idle frames cost nothing.
+`live.animating()` is true or the Media preview needs it. The preview needs
+it while its video plays or while it waits for its first frame. Idle frames
+cost nothing.
 
 ### UI conventions
 
@@ -178,7 +181,8 @@ file drop and file hover events of the operator window, and
   renders any.
 - A slide is resolved by `sda_core::resolve` from a `Theme` plus a
   `SlideContent`. `SlideContent` is `Styled` for parsed pptx, `Verses` for
-  Bible verses, or `Bitmap` for as-is pages. Theme properties are `Prop<T>`.
+  Bible verses, `Bitmap` for as-is pages, `Image` for a deck picture, or
+  `Video` for a video file. Theme properties are `Prop<T>`.
   `Set` wins, `Inherit` takes the pptx value when the file has one, and the
   fallback otherwise.
 - Auto text size uses `sda_core::fit`. Text is rasterized by `sda-render::text`
@@ -199,12 +203,14 @@ file drop and file hover events of the operator window, and
   pptx files. It flattens into one `Presentation` with `Source::Deck`. An
   image is `SlideContent::Image`, drawn contained on black. A video is
   `SlideContent::Video`. A pptx is one `Styled` slide per page, or one
-  `Bitmap` per page once the as is converter rendered it. `LiveState` keeps
+  `Bitmap` per page once the as-is converter rendered it. `LiveState` keeps
   one `Player`. `video_pending` names the video slide that needs one and
   `workers::live_video` opens it, the same pattern as `background_pending`.
-  Left and Right change the slide. A player opens when a video slide
-  becomes current. Every deck edit goes through `videos::edit_deck`, which
-  keeps a live deck on the same slide. The deck lives in memory only.
+  Left and Right change the slide. Every deck edit goes through
+  `videos::edit_deck`, which keeps a live deck on the same slide. Deck files
+  load one at a time through `load_next`. Pptx renders run one at a time
+  through `render_next`, so two rows of one file never write the same cache
+  folder together. The deck lives in memory only.
 
 ### Keyboard
 
@@ -222,7 +228,7 @@ captured check, Escape so it clears while the Bible bar has focus.
 | Cmd/Ctrl+K, Cmd/Ctrl+F | focus the search of the current tab |
 | Cmd/Ctrl+O | toggle projector |
 | Enter | present the preview, Present, Bible, and Media |
-| Esc | clear search or selection, close a dialog or the sheet |
+| Esc | clear search or selection, close a dialog or the sheet, cancel a deck drag |
 | Cmd/Ctrl+. | stop live |
 | Left / Right | live prev / next |
 | Space | pause a live video, else next slide |

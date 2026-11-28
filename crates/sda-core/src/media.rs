@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// How far one step moves, the arrow keys and the step buttons.
+/// How far the bracket keys and the step buttons seek.
 pub const STEP: Duration = Duration::from_secs(10);
 
 /// What a deck file is, by its extension.

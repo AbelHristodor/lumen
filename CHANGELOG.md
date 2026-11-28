@@ -7,8 +7,9 @@
 - The Videos tab is now Media. Build a deck of photos, videos and pptx files and present it like a hymn.
 - Add files with the picker or drop them on the window. Drag rows to reorder them.
 - Left and Right change the slide on every deck. `[` and `]` seek a video 10 s. Before, the arrows seeked a live video.
-- New keys on the Media tab. Up and Down select. Cmd/Ctrl+Up and Cmd/Ctrl+Down move the item. Delete removes it. Cmd/Ctrl+I adds files.
+- New keys on the Media tab. Up and Down select. Cmd/Ctrl+Up and Cmd/Ctrl+Down move the item. Delete or Backspace removes it. Cmd/Ctrl+I adds files.
 - A pptx in the deck shows its real pages when LibreOffice or PowerPoint is installed, else its text under the active theme.
+- A selected video shows its first frame in the preview before Play is pressed.
 
 ### App
 
