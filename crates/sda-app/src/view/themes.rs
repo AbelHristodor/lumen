@@ -68,6 +68,17 @@ fn background_state(bg: &Background) -> BackgroundState {
             count: *count,
             speed: *speed,
         },
+        Background::Scene {
+            kind,
+            colors,
+            speed,
+            intensity,
+        } => BackgroundState::Scene {
+            kind: *kind,
+            colors: *colors,
+            speed: *speed,
+            intensity: *intensity,
+        },
         Background::Image(_) | Background::Video { .. } => BackgroundState::Solid(Rgba::BLACK),
     }
 }
@@ -136,6 +147,7 @@ fn swatch_color(bg: &Background) -> Color {
     match bg {
         Background::Solid(c) | Background::Particles { base: c, .. } => to_color(*c),
         Background::Gradient { stops, .. } => stops.first().map_or(Color::BLACK, |s| to_color(s.1)),
+        Background::Scene { colors, .. } => to_color(colors[0]),
         Background::Image(_) | Background::Video { .. } => Color::BLACK,
     }
 }

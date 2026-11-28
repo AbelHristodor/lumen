@@ -17,8 +17,8 @@ use iced::widget::{
 use iced::{Alignment, Border, Element, Fill};
 use sda_core::i18n::Strings;
 use sda_core::theme::{
-    Background, BundledFont, Direction, Easing, Font, HAlign, Prop, Rgba, TextSize, TextStyle,
-    Theme, TransitionKind, VAlign,
+    Background, BundledFont, Direction, Easing, Font, HAlign, Prop, Rgba, SceneKind, TextSize,
+    TextStyle, Theme, TransitionKind, VAlign,
 };
 use std::fmt;
 
@@ -209,7 +209,7 @@ struct FontChoice(Font);
 
 impl fmt::Display for FontChoice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.0.family())
+        f.write_str(self.0.label())
     }
 }
 
@@ -529,7 +529,7 @@ fn reference_section<'a>(app: &'a App, d: &'a Theme) -> Element<'a, Msg> {
         font: Some(
             r.font
                 .resolve(None, Font::Bundled(BundledFont::Inter))
-                .family()
+                .label()
                 .to_string(),
         ),
         size: Some(match r.size.resolve(None, TextSize::Auto) {
@@ -571,6 +571,19 @@ fn bg_kind_label(s: &Strings, kind: BgKind) -> &str {
         BgKind::Particles => &s.theme_bg_particles,
         BgKind::Image => &s.theme_bg_image,
         BgKind::Video => &s.theme_bg_video,
+        BgKind::Scene => &s.theme_bg_scene,
+    }
+}
+
+fn scene_label(s: &Strings, kind: SceneKind) -> &str {
+    match kind {
+        SceneKind::Rays => &s.scene_rays,
+        SceneKind::Bokeh => &s.scene_bokeh,
+        SceneKind::Silk => &s.scene_silk,
+        SceneKind::Aurora => &s.scene_aurora,
+        SceneKind::Mist => &s.scene_mist,
+        SceneKind::Water => &s.scene_water,
+        SceneKind::Stars => &s.scene_stars,
     }
 }
 
@@ -582,6 +595,7 @@ fn background_section<'a>(app: &'a App, d: &'a Theme) -> Element<'a, Msg> {
         BgKind::Solid,
         BgKind::Gradient,
         BgKind::Particles,
+        BgKind::Scene,
         BgKind::Image,
         BgKind::Video,
     ]
@@ -680,6 +694,61 @@ fn background_section<'a>(app: &'a App, d: &'a Theme) -> Element<'a, Msg> {
                     *speed,
                     format!("{speed:.1} x"),
                     DraftEdit::BgParticleSpeed,
+                ),
+            ));
+        }
+        Background::Scene {
+            kind,
+            colors,
+            speed,
+            intensity,
+        } => {
+            let scenes: Vec<Choice<SceneKind>> = SceneKind::all()
+                .into_iter()
+                .map(|k| choice(k, scene_label(s, k)))
+                .collect();
+            let scene = pick_list(scenes, Some(choice(*kind, scene_label(s, *kind))), |k| {
+                edit(DraftEdit::BgSceneKind(k.value))
+            })
+            .style(ui_theme::picker)
+            .text_size(13)
+            .padding([4, 8]);
+            rows.push(field(&s.theme_bg_scene, scene));
+            // Two color fields per row. Four in one row overflow the form
+            // column.
+            let used = &colors[..kind.color_count()];
+            for (r, pair) in used.chunks(2).enumerate() {
+                let mut fields = Row::new()
+                    .spacing(ui_theme::SPACING)
+                    .align_y(Alignment::Center);
+                for (i, c) in pair.iter().enumerate() {
+                    fields = fields.push(color_field(app, ColorField::BgScene(r * 2 + i), *c));
+                }
+                let title = if r == 0 {
+                    s.theme_bg_color_label.as_str()
+                } else {
+                    ""
+                };
+                rows.push(field(title, fields));
+            }
+            rows.push(field(
+                &s.speed,
+                slide(
+                    0.0..=2.0,
+                    0.05,
+                    *speed,
+                    format!("{speed:.2} x"),
+                    DraftEdit::BgSceneSpeed,
+                ),
+            ));
+            rows.push(field(
+                &s.intensity,
+                slide(
+                    0.0..=1.0,
+                    0.05,
+                    *intensity,
+                    format!("{:.0} %", intensity * 100.0),
+                    DraftEdit::BgSceneIntensity,
                 ),
             ));
         }

@@ -146,6 +146,15 @@ impl Font {
             Font::System(s) => s,
         }
     }
+
+    /// The name shown to people. Differs from `family` only for a bundled
+    /// font whose files carry another name.
+    pub fn label(&self) -> &str {
+        match self {
+            Font::Bundled(f) => f.label(),
+            Font::System(s) => s,
+        }
+    }
 }
 
 /// Slide text size. Auto fits the text to its box.
@@ -315,6 +324,14 @@ pub enum Background {
     Video {
         path: PathBuf,
     },
+    /// A shader scene. Slot 0 of `colors` is the base. The scene reads only
+    /// its first `kind.color_count()` slots.
+    Scene {
+        kind: SceneKind,
+        colors: [Rgba; 4],
+        speed: f32,
+        intensity: f32,
+    },
 }
 
 impl Background {
@@ -325,6 +342,7 @@ impl Background {
             Background::Particles { .. } => "Particles",
             Background::Image(_) => "Image",
             Background::Video { .. } => "Video",
+            Background::Scene { .. } => "Scene",
         }
     }
 
@@ -333,6 +351,7 @@ impl Background {
         match self {
             Background::Gradient { drift, .. } => *drift > 0.0,
             Background::Particles { .. } | Background::Video { .. } => true,
+            Background::Scene { speed, .. } => *speed > 0.0,
             Background::Solid(_) | Background::Image(_) => false,
         }
     }
@@ -377,6 +396,18 @@ impl Hash for Background {
             Background::Video { path } => {
                 4u8.hash(h);
                 path.hash(h);
+            }
+            Background::Scene {
+                kind,
+                colors,
+                speed,
+                intensity,
+            } => {
+                5u8.hash(h);
+                kind.hash(h);
+                colors.hash(h);
+                speed.to_bits().hash(h);
+                intensity.to_bits().hash(h);
             }
         }
     }

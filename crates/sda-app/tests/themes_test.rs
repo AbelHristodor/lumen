@@ -6,7 +6,7 @@ use sda_app::msg::themes::{BgKind, ColorField, DraftEdit, ThemesMsg};
 use sda_app::state::themes::{COLOR_INHERIT_ID, sorted_themes};
 use sda_app::{App, Msg, Tab};
 use sda_core::theme::VAlign;
-use sda_core::theme::{Background, Prop, Rgba, Theme, TransitionKind};
+use sda_core::theme::{Background, Prop, Rgba, SceneKind, Theme, TransitionKind};
 use std::time::{Duration, Instant};
 
 fn themes_app() -> App {
@@ -494,4 +494,100 @@ fn reference_stash_does_not_leak_between_themes() {
         Prop::Set(Rgba::WHITE),
         "fallback, not theme A's color"
     );
+}
+
+#[test]
+fn scene_edits_change_the_draft() {
+    let mut app = themes_app();
+    send(&mut app, ThemesMsg::Draft(DraftEdit::BgKind(BgKind::Scene)));
+    // The Default theme is solid black, so the Silk starts on black.
+    assert!(matches!(
+        app.themes.draft.background,
+        Background::Scene {
+            kind: SceneKind::Silk,
+            colors: [Rgba::BLACK, ..],
+            ..
+        }
+    ));
+    send(
+        &mut app,
+        ThemesMsg::Draft(DraftEdit::BgSceneColor(1, Rgba::new(1, 2, 3, 255))),
+    );
+    send(
+        &mut app,
+        ThemesMsg::Draft(DraftEdit::BgSceneKind(SceneKind::Rays)),
+    );
+    send(&mut app, ThemesMsg::Draft(DraftEdit::BgSceneSpeed(0.5)));
+    send(
+        &mut app,
+        ThemesMsg::Draft(DraftEdit::BgSceneIntensity(0.25)),
+    );
+    match &app.themes.draft.background {
+        Background::Scene {
+            kind,
+            colors,
+            speed,
+            intensity,
+        } => {
+            assert_eq!(*kind, SceneKind::Rays);
+            // A new scene type keeps the colors.
+            assert_eq!(colors[1], Rgba::new(1, 2, 3, 255));
+            assert_eq!(*speed, 0.5);
+            assert_eq!(*intensity, 0.25);
+        }
+        other => panic!("expected a scene, got {other:?}"),
+    }
+    assert_eq!(app.themes.preview.theme, app.themes.draft);
+}
+
+#[test]
+fn a_hex_edit_reaches_a_scene_slot() {
+    let mut app = themes_app();
+    send(&mut app, ThemesMsg::Draft(DraftEdit::BgKind(BgKind::Scene)));
+    send(
+        &mut app,
+        ThemesMsg::Hex(ColorField::BgScene(2), "#010203".into()),
+    );
+    assert!(matches!(
+        &app.themes.draft.background,
+        Background::Scene { colors, .. } if colors[2] == Rgba::new(1, 2, 3, 255)
+    ));
+}
+
+#[test]
+fn the_scene_form_builds_for_every_kind() {
+    let mut app = themes_app();
+    send(&mut app, ThemesMsg::Draft(DraftEdit::BgKind(BgKind::Scene)));
+    let intensity = app.core.strings.intensity.clone();
+    for kind in SceneKind::all() {
+        send(&mut app, ThemesMsg::Draft(DraftEdit::BgSceneKind(kind)));
+        let mut ui = tall(&app);
+        assert!(ui.find(&*intensity).is_ok(), "{kind:?}");
+    }
+}
+
+#[test]
+fn a_saved_scene_theme_loads_back_equal() {
+    let dir = tempfile::tempdir().unwrap();
+    let themes_dir = dir.path().join("themes");
+    let mut app = App::for_test_with_dirs(themes_dir.clone());
+    let _ = app.update(Msg::Tab(Tab::Themes));
+    send(&mut app, ThemesMsg::New);
+    send(&mut app, ThemesMsg::Draft(DraftEdit::Name("Lights".into())));
+    send(&mut app, ThemesMsg::Draft(DraftEdit::BgKind(BgKind::Scene)));
+    send(
+        &mut app,
+        ThemesMsg::Draft(DraftEdit::BgSceneKind(SceneKind::Bokeh)),
+    );
+    send(&mut app, ThemesMsg::Save);
+    let text = std::fs::read_to_string(themes_dir.join("Lights.json")).unwrap();
+    let saved = Theme::from_json(&text).unwrap();
+    assert_eq!(saved.background, app.themes.draft.background);
+    assert!(matches!(
+        saved.background,
+        Background::Scene {
+            kind: SceneKind::Bokeh,
+            ..
+        }
+    ));
 }

@@ -14,8 +14,8 @@ use sda_core::model::{Paragraph, Run, Slide, TextBox};
 use sda_core::present::{Presentation, Source};
 use sda_core::resolve::{ResolvedSlide, SlideContent, resolve};
 use sda_core::theme::{
-    Background, BundledFont, Font, HAlign, Outline, Prop, Rgba, Shadow, TextSize, TextStyle, Theme,
-    store,
+    Background, BundledFont, Font, HAlign, Outline, Prop, Rgba, SceneKind, Shadow, TextSize,
+    TextStyle, Theme, store,
 };
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -269,6 +269,7 @@ fn base_color(bg: &Background) -> Rgba {
         Background::Solid(c) => *c,
         Background::Gradient { stops, .. } => stops.first().map_or(Rgba::BLACK, |s| s.1),
         Background::Particles { base, .. } => *base,
+        Background::Scene { colors, .. } => colors[0],
         Background::Image(_) | Background::Video { .. } => Rgba::BLACK,
     }
 }
@@ -294,6 +295,19 @@ fn background_of_kind(kind: BgKind, current: &Background) -> Background {
         },
         BgKind::Image => Background::Image(path),
         BgKind::Video => Background::Video { path },
+        // A calm Silk on the old base color. The other three slots are the
+        // navy, teal and violet of the Covenant theme.
+        BgKind::Scene => Background::Scene {
+            kind: SceneKind::Silk,
+            colors: [
+                base,
+                Rgba::new(0x0E, 0x4B, 0x5A, 255),
+                Rgba::new(0x3A, 0x2E, 0x7A, 255),
+                Rgba::new(0x07, 0x10, 0x22, 255),
+            ],
+            speed: 1.0,
+            intensity: 0.7,
+        },
     }
 }
 
@@ -304,6 +318,7 @@ pub fn bg_kind(bg: &Background) -> BgKind {
         Background::Particles { .. } => BgKind::Particles,
         Background::Image(_) => BgKind::Image,
         Background::Video { .. } => BgKind::Video,
+        Background::Scene { .. } => BgKind::Scene,
     }
 }
 
@@ -463,6 +478,29 @@ pub fn apply(st: &mut ThemesState, e: DraftEdit) {
         DraftEdit::BgParticleSpeed(v) => {
             if let Background::Particles { speed, .. } = &mut d.background {
                 *speed = v;
+            }
+        }
+        DraftEdit::BgSceneKind(k) => {
+            if let Background::Scene { kind, .. } = &mut d.background {
+                *kind = k;
+                st.hex_edit = None;
+            }
+        }
+        DraftEdit::BgSceneColor(i, c) => {
+            if let Background::Scene { colors, .. } = &mut d.background
+                && let Some(slot) = colors.get_mut(i)
+            {
+                *slot = c;
+            }
+        }
+        DraftEdit::BgSceneSpeed(v) => {
+            if let Background::Scene { speed, .. } = &mut d.background {
+                *speed = v;
+            }
+        }
+        DraftEdit::BgSceneIntensity(v) => {
+            if let Background::Scene { intensity, .. } = &mut d.background {
+                *intensity = v;
             }
         }
         DraftEdit::BgOpacity(v) => d.background_opacity = v,

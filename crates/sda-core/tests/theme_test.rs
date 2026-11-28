@@ -28,7 +28,7 @@ fn v2_flat_theme_json_loads_as_set_values() {
 
 #[test]
 fn theme_json_round_trips_every_background() {
-    for bg in [
+    let mut all = vec![
         Background::Solid(Rgba::new(1, 2, 3, 255)),
         Background::Gradient {
             stops: vec![
@@ -48,7 +48,21 @@ fn theme_json_round_trips_every_background() {
         Background::Video {
             path: "/x.mp4".into(),
         },
-    ] {
+    ];
+    for kind in SceneKind::all() {
+        all.push(Background::Scene {
+            kind,
+            colors: [
+                Rgba::new(1, 2, 3, 255),
+                Rgba::new(4, 5, 6, 255),
+                Rgba::new(7, 8, 9, 255),
+                Rgba::new(10, 11, 12, 255),
+            ],
+            speed: 0.8,
+            intensity: 0.6,
+        });
+    }
+    for bg in all {
         let t = Theme {
             background: bg,
             ..Theme::default()
@@ -198,4 +212,52 @@ fn scene_kinds_list_and_color_counts() {
         let json = serde_json::to_string(&k).unwrap();
         assert_eq!(serde_json::from_str::<SceneKind>(&json).unwrap(), k);
     }
+}
+
+fn silk(speed: f32, intensity: f32) -> Background {
+    Background::Scene {
+        kind: SceneKind::Silk,
+        colors: [Rgba::new(1, 2, 3, 255); 4],
+        speed,
+        intensity,
+    }
+}
+
+#[test]
+fn a_scene_is_animated_only_when_it_has_speed() {
+    assert!(!silk(0.0, 0.5).is_animated());
+    assert!(silk(0.1, 0.5).is_animated());
+    assert_eq!(silk(1.0, 0.5).kind_label(), "Scene");
+}
+
+#[test]
+fn cache_key_changes_with_every_scene_field() {
+    let key = |background: Background| {
+        Theme {
+            background,
+            ..Theme::default()
+        }
+        .cache_key()
+    };
+    let base = key(silk(1.0, 0.5));
+    assert_ne!(base, key(silk(0.9, 0.5)));
+    assert_ne!(base, key(silk(1.0, 0.4)));
+    let mut other_kind = silk(1.0, 0.5);
+    if let Background::Scene { kind, .. } = &mut other_kind {
+        *kind = SceneKind::Rays;
+    }
+    assert_ne!(base, key(other_kind));
+    let mut other_color = silk(1.0, 0.5);
+    if let Background::Scene { colors, .. } = &mut other_color {
+        colors[3] = Rgba::new(9, 9, 9, 255);
+    }
+    assert_ne!(base, key(other_color));
+}
+
+#[test]
+fn a_font_label_is_the_name_people_see() {
+    assert_eq!(Font::Bundled(BundledFont::Jost).label(), "Jost");
+    assert_eq!(Font::Bundled(BundledFont::Jost).family(), "Jost*");
+    assert_eq!(Font::Bundled(BundledFont::Lora).label(), "Lora");
+    assert_eq!(Font::System("Georgia".into()).label(), "Georgia");
 }

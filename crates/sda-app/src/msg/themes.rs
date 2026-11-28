@@ -1,6 +1,6 @@
 //! Themes tab messages. Owned by the Themes tab task.
 
-use sda_core::theme::{Easing, Font, HAlign, Rgba, TransitionKind, VAlign};
+use sda_core::theme::{Easing, Font, HAlign, Rgba, SceneKind, TransitionKind, VAlign};
 use std::path::PathBuf;
 
 /// Which background shape the segmented control picked.
@@ -11,6 +11,7 @@ pub enum BgKind {
     Particles,
     Image,
     Video,
+    Scene,
 }
 
 /// What the preview plays.
@@ -33,6 +34,8 @@ pub enum ColorField {
     BgSolid,
     BgStop(usize),
     BgParticleColor,
+    /// One color slot of a scene background.
+    BgScene(usize),
 }
 
 impl ColorField {
@@ -48,6 +51,7 @@ impl ColorField {
             ColorField::BgSolid => DraftEdit::BgSolid(c),
             ColorField::BgStop(i) => DraftEdit::BgStop(i, c),
             ColorField::BgParticleColor => DraftEdit::BgParticleColor(c),
+            ColorField::BgScene(i) => DraftEdit::BgSceneColor(i, c),
         }
     }
 }
@@ -87,6 +91,10 @@ pub enum DraftEdit {
     BgParticleColor(Rgba),
     BgParticleCount(u32),
     BgParticleSpeed(f32),
+    BgSceneKind(SceneKind),
+    BgSceneColor(usize, Rgba),
+    BgSceneSpeed(f32),
+    BgSceneIntensity(f32),
     BgOpacity(f32),
     TransitionKind(TransitionKind),
     Duration(u32),

@@ -485,6 +485,17 @@ impl LiveState {
                 count: *count,
                 speed: *speed,
             },
+            Background::Scene {
+                kind,
+                colors,
+                speed,
+                intensity,
+            } => BackgroundState::Scene {
+                kind: *kind,
+                colors: *colors,
+                speed: *speed,
+                intensity: *intensity,
+            },
             Background::Image(path) => self
                 .bitmaps
                 .get(path)

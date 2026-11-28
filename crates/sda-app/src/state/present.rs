@@ -358,6 +358,17 @@ fn background(theme: &Theme, bitmaps: &HashMap<PathBuf, Arc<image::RgbaImage>>) 
             count: *count,
             speed: *speed,
         },
+        Background::Scene {
+            kind,
+            colors,
+            speed,
+            intensity,
+        } => BackgroundState::Scene {
+            kind: *kind,
+            colors: *colors,
+            speed: *speed,
+            intensity: *intensity,
+        },
         Background::Image(path) => bitmaps
             .get(path)
             .map(|b| BackgroundState::Image(b.clone()))
