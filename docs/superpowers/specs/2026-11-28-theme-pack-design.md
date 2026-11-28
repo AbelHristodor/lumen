@@ -179,13 +179,13 @@ on for every text style. Reference text is regular weight.
 
 | Theme | Scene | Colors | Speed | Intensity |
 |---|---|---|---|---|
-| Glory | Rays | `1A1206` `F2C879` | 1.0 | 0.6 |
+| Glory | Rays | `1A1206` `F2C879` | 1.0 | 0.55 |
 | Nave | Rays | `0A1224` `BFD4FF` | 0.8 | 0.5 |
 | Vespers | Bokeh | `1B0F1F` `FFB870` `E88BA0` | 0.7 | 0.5 |
 | Advent | Bokeh | `070B1A` `C9D6FF` `8FA8FF` | 0.6 | 0.45 |
 | Grace | Silk | `F6EFE4` `E9C9B8` `D9B56A` `FBF7F0` | 0.8 | 0.6 |
 | Covenant | Silk | `0B1437` `0E4B5A` `3A2E7A` `071022` | 1.0 | 0.7 |
-| Northern Lights | Aurora | `05080F` `3DDBB4` `B45CD6` | 0.8 | 0.6 |
+| Northern Lights | Aurora | `05080F` `3DDBB4` `B45CD6` | 0.8 | 0.5 |
 | Still Waters | Water | `04252B` `8FE3E8` | 0.7 | 0.4 |
 | Morning Mist | Mist | `1C2530` `C9D3DC` `E8C9A8` | 0.6 | 0.5 |
 | Firmament | Stars | `060A1E` `FFFFFF` `F2D9A0` | 0.5 | 0.7 |

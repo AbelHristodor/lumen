@@ -62,10 +62,10 @@ fn bundled_seed_writes_the_suite_once_and_keeps_user_edits() {
     let themes = dir.path().join("themes");
     bundled::seed(&themes);
     let listed = store::list_themes(&themes);
-    // Default plus the fourteen bundled ones.
+    // Default plus the twenty four bundled ones.
     assert_eq!(
         listed.len(),
-        15,
+        25,
         "{:?}",
         listed.iter().map(|t| &t.name).collect::<Vec<_>>()
     );
@@ -100,4 +100,42 @@ fn bundled_themes_round_trip_through_json() {
         assert_eq!(back, t, "{}", t.name);
         assert!(!t.is_builtin_default());
     }
+}
+
+#[test]
+fn bundled_names_are_unique_and_ten_are_scenes() {
+    let all = bundled::all(std::path::Path::new("/photos"));
+    assert_eq!(all.len(), 24);
+    let names: std::collections::HashSet<&str> = all.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names.len(), 24);
+    let scenes = all
+        .iter()
+        .filter(|t| matches!(t.background, Background::Scene { .. }))
+        .count();
+    assert_eq!(scenes, 10);
+}
+
+#[test]
+fn seeding_an_older_dir_adds_new_themes_and_keeps_a_user_theme() {
+    let dir = tempfile::tempdir().unwrap();
+    let themes = dir.path().join("themes");
+    std::fs::create_dir_all(&themes).unwrap();
+    // A dir seeded by version 2 that also holds a user theme named Glory.
+    std::fs::write(themes.join(".bundled"), "2").unwrap();
+    let mine = Theme {
+        name: "Glory".into(),
+        footer: false,
+        ..Theme::default()
+    };
+    store::save_theme(&themes, &mine).unwrap();
+    bundled::seed(&themes);
+    assert_eq!(store::load_theme(&themes, "Glory").unwrap(), mine);
+    assert!(matches!(
+        store::load_theme(&themes, "Nave").unwrap().background,
+        Background::Scene { .. }
+    ));
+    assert_eq!(
+        std::fs::read_to_string(themes.join(".bundled")).unwrap(),
+        "3"
+    );
 }

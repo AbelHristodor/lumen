@@ -2,7 +2,7 @@
 //! GPU, so nothing here compares against a golden image.
 
 use image::RgbaImage;
-use sda_core::theme::{Rgba, SceneKind, Transition};
+use sda_core::theme::{Background, Prop, Rgba, SceneKind, Transition, bundled};
 use sda_render::{BackgroundState, Scene, headless};
 
 const BASE: Rgba = Rgba::new(0x0B, 0x14, 0x37, 255);
@@ -96,4 +96,87 @@ fn intensity_zero_is_the_base_color() {
         };
         assert_eq!(off_base(&img, 2), 0, "{kind:?}");
     }
+}
+
+fn linear(c: u8) -> f32 {
+    let v = c as f32 / 255.0;
+    if v <= 0.04045 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// WCAG relative luminance of an encoded sRGB color.
+fn luminance(r: u8, g: u8, b: u8) -> f32 {
+    0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+}
+
+/// WCAG contrast ratio of two luminances.
+fn contrast(a: f32, b: f32) -> f32 {
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// Every bundled scene theme keeps its text at 4.5 to 1 against the
+/// background pixels nearest the text tone. With `SCENE_FRAMES` set the
+/// frames are also saved to `target/scene-frames` for a look.
+#[test]
+fn bundled_scene_themes_keep_text_readable() {
+    let save = std::env::var("SCENE_FRAMES").is_ok();
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/scene-frames");
+    let mut checked = 0;
+    for theme in bundled::all(std::path::Path::new("/photos")) {
+        let Background::Scene {
+            kind,
+            colors,
+            speed,
+            intensity,
+        } = &theme.background
+        else {
+            continue;
+        };
+        let Prop::Set(ink) = theme.text.color else {
+            panic!("{} sets no text color", theme.name);
+        };
+        let ink = luminance(ink.r, ink.g, ink.b);
+        for now in [0.0, 7.0, 20.0] {
+            let mut s = scene(*kind, *speed, *intensity, now);
+            s.background = BackgroundState::Scene {
+                kind: *kind,
+                colors: *colors,
+                speed: *speed,
+                intensity: *intensity,
+            };
+            s.background_opacity = theme.background_opacity;
+            let Some(img) = headless::render_to_image(&s) else {
+                eprintln!("no GPU adapter, skipping");
+                return;
+            };
+            if save {
+                s.size = (1280, 720);
+                if let Some(big) = headless::render_to_image(&s) {
+                    std::fs::create_dir_all(&dir).unwrap();
+                    big.save(dir.join(format!("{}-{now:02.0}.png", theme.name)))
+                        .unwrap();
+                }
+            }
+            let mut l: Vec<f32> = img.pixels().map(|p| luminance(p[0], p[1], p[2])).collect();
+            l.sort_by(f32::total_cmp);
+            // The pixels that hurt the text most are the ones nearest its
+            // tone: the brightest for light text, the darkest for dark.
+            let worst = if ink > l[l.len() / 2] {
+                l[l.len() * 99 / 100]
+            } else {
+                l[l.len() / 100]
+            };
+            let ratio = contrast(ink, worst);
+            assert!(
+                ratio >= 4.5,
+                "{} at {now} s: contrast {ratio:.2}",
+                theme.name
+            );
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 10);
 }

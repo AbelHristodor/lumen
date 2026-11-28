@@ -3,14 +3,14 @@
 //! any of them. Photos are CC0, see `assets/backgrounds/CREDITS.md`.
 
 use super::{
-    Background, BundledFont, Easing, Font, HAlign, Prop, Rgba, Shadow, TextSize, TextStyle, Theme,
-    Transition, TransitionKind, VAlign, VerseLayout,
+    Background, BundledFont, Direction, Easing, Font, HAlign, Prop, Rgba, SceneKind, Shadow,
+    TextSize, TextStyle, Theme, Transition, TransitionKind, VAlign, VerseLayout,
 };
 use std::path::{Path, PathBuf};
 
 /// Bump when the suite changes in a way existing users should receive.
 /// Seeding never overwrites a file that exists, so edits survive.
-const VERSION: &str = "2";
+const VERSION: &str = "3";
 const MARKER: &str = ".bundled";
 /// Photos live under the themes dir so one path covers the whole suite.
 const BACKGROUNDS: &str = "backgrounds";
@@ -55,6 +55,16 @@ pub fn all(photos: &Path) -> Vec<Theme> {
         candlelight(),
         sanctuary(photos),
         glass(photos),
+        glory(),
+        nave(),
+        vespers(),
+        advent(),
+        grace(),
+        covenant(),
+        northern_lights(),
+        still_waters(),
+        morning_mist(),
+        firmament(),
     ]
 }
 
@@ -393,5 +403,190 @@ fn glass(photos: &Path) -> Theme {
         photo(photos, "glass.jpg"),
         0.4,
         fade(500),
+    )
+}
+
+/// A scene background. Slots past `colors` repeat the base.
+fn scene(kind: SceneKind, colors: &[u32], speed: f32, intensity: f32) -> Background {
+    let mut slots = [rgb(colors[0]); 4];
+    for (slot, hex) in slots.iter_mut().zip(colors) {
+        *slot = rgb(*hex);
+    }
+    Background::Scene {
+        kind,
+        colors: slots,
+        speed,
+        intensity,
+    }
+}
+
+/// The reference line in a font of its own.
+fn reference_in(font: BundledFont, color: u32) -> TextStyle {
+    let mut r = reference(Some(rgb(color)));
+    r.font = Prop::Set(Font::Bundled(font));
+    r
+}
+
+fn eased(kind: TransitionKind, ms: u32) -> Transition {
+    Transition {
+        kind,
+        duration_ms: ms,
+        easing: Easing::EaseOut,
+    }
+}
+
+/// Golden shafts of light on deep umber. Playfair for scripture, the
+/// reference in Cinzel capitals.
+fn glory() -> Theme {
+    let mut t = text(BundledFont::PlayfairDisplay, rgb(0xFFF4DC), true);
+    t.shadow = shadow(120);
+    theme(
+        "Glory",
+        t,
+        reference_in(BundledFont::Cinzel, 0xD9B56A),
+        scene(SceneKind::Rays, &[0x1A1206, 0xF2C879], 1.0, 0.55),
+        1.0,
+        blur(700),
+    )
+}
+
+/// Cool light through a high window on navy. Literata, quiet and clear.
+fn nave() -> Theme {
+    let mut t = text(BundledFont::Literata, Rgba::WHITE, true);
+    t.shadow = shadow(140);
+    theme(
+        "Nave",
+        t,
+        reference_in(BundledFont::Cinzel, 0xAFC3EE),
+        scene(SceneKind::Rays, &[0x0A1224, 0xBFD4FF], 0.8, 0.5),
+        1.0,
+        fade(500),
+    )
+}
+
+/// Amber and rose bokeh on plum, like candles out of focus.
+fn vespers() -> Theme {
+    let mut t = text(BundledFont::Literata, rgb(0xFFF1E0), true);
+    t.shadow = shadow(120);
+    theme(
+        "Vespers",
+        t,
+        reference(Some(rgb(0xE0B48A))),
+        scene(SceneKind::Bokeh, &[0x1B0F1F, 0xFFB870, 0xE88BA0], 0.7, 0.5),
+        1.0,
+        fade(700),
+    )
+}
+
+/// Silver bokeh on midnight blue. Jost, modern and calm.
+fn advent() -> Theme {
+    theme(
+        "Advent",
+        text(BundledFont::Jost, Rgba::WHITE, true),
+        reference(Some(rgb(0xB8C4EE))),
+        scene(SceneKind::Bokeh, &[0x070B1A, 0xC9D6FF, 0x8FA8FF], 0.6, 0.45),
+        1.0,
+        eased(TransitionKind::Scale, 500),
+    )
+}
+
+/// Ivory, blush and gold silk with dark ink. The light theme, for bright
+/// rooms.
+fn grace() -> Theme {
+    theme(
+        "Grace",
+        text(BundledFont::PlayfairDisplay, rgb(0x2A2320), true),
+        reference_in(BundledFont::Cinzel, 0x8A6A3A),
+        scene(
+            SceneKind::Silk,
+            &[0xF6EFE4, 0xE9C9B8, 0xD9B56A, 0xFBF7F0],
+            0.8,
+            0.6,
+        ),
+        1.0,
+        fade(400),
+    )
+}
+
+/// Navy, teal and violet silk. Left aligned Jost with the reference in
+/// the top right.
+fn covenant() -> Theme {
+    let mut t = text(BundledFont::Jost, rgb(0xF2F4F8), true);
+    t.h_align = Prop::Set(HAlign::Left);
+    t.shadow = shadow(120);
+    let mut r = reference(Some(rgb(0xA9B8DD)));
+    r.h_align = Prop::Set(HAlign::Right);
+    r.v_align = VAlign::Top;
+    theme(
+        "Covenant",
+        t,
+        r,
+        scene(
+            SceneKind::Silk,
+            &[0x0B1437, 0x0E4B5A, 0x3A2E7A, 0x071022],
+            1.0,
+            0.7,
+        ),
+        1.0,
+        eased(TransitionKind::Slide(Direction::Up), 450),
+    )
+}
+
+/// Teal and magenta curtains on a near black sky. Nunito Sans with open
+/// line spacing.
+fn northern_lights() -> Theme {
+    let mut t = text(BundledFont::NunitoSans, Rgba::WHITE, true);
+    t.shadow = shadow(140);
+    t.line_spacing = Prop::Set(1.35);
+    theme(
+        "Northern Lights",
+        t,
+        reference(Some(rgb(0xBFEFE3))),
+        scene(SceneKind::Aurora, &[0x05080F, 0x3DDBB4, 0xB45CD6], 0.8, 0.5),
+        1.0,
+        fade(600),
+    )
+}
+
+/// Light playing on deep teal water. Verse numbers are off for a clean
+/// psalm.
+fn still_waters() -> Theme {
+    let mut t = text(BundledFont::NunitoSans, Rgba::WHITE, true);
+    t.shadow = shadow(120);
+    let mut th = theme(
+        "Still Waters",
+        t,
+        reference_in(BundledFont::Cinzel, 0xA9DDE6),
+        scene(SceneKind::Water, &[0x04252B, 0x8FE3E8], 0.7, 0.4),
+        1.0,
+        fade(500),
+    );
+    th.verses.show_numbers = false;
+    th
+}
+
+/// Pearl fog over slate with a warm glow. Literata.
+fn morning_mist() -> Theme {
+    let mut t = text(BundledFont::Literata, rgb(0xF4F1EA), true);
+    t.shadow = shadow(120);
+    theme(
+        "Morning Mist",
+        t,
+        reference(Some(rgb(0xC9D3DC))),
+        scene(SceneKind::Mist, &[0x1C2530, 0xC9D3DC, 0xE8C9A8], 0.6, 0.5),
+        1.0,
+        blur(700),
+    )
+}
+
+/// A slow night sky on indigo with a long fade between slides.
+fn firmament() -> Theme {
+    theme(
+        "Firmament",
+        text(BundledFont::Jost, Rgba::WHITE, true),
+        reference_in(BundledFont::Cinzel, 0xF2D9A0),
+        scene(SceneKind::Stars, &[0x060A1E, 0xFFFFFF, 0xF2D9A0], 0.5, 0.7),
+        1.0,
+        fade(800),
     )
 }
