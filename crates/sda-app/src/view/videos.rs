@@ -23,6 +23,15 @@ use sda_media::State;
 const DECK_W: f32 = 300.0;
 /// Every deck row has this height, so a drag over rows never jumps.
 const ROW_H: f32 = 52.0;
+/// Width one character of a slide number takes at size 12.
+const NUM_CHAR_W: f32 = 7.5;
+/// Width left in a row for the number and the name: the deck card without
+/// its padding, the scroll bar gap, the remove button, the row padding,
+/// the thumbnail and the gaps between them.
+const TEXT_ROOM: f32 = DECK_W - 24.0 - 10.0 - 4.0 - 26.0 - 12.0 - 64.0 - 12.0;
+// ponytail: an average glyph width, not a measured one. Wide names are
+// still clipped by the row. Measure with cosmic-text if names look cut.
+const NAME_CHAR_W: f32 = 7.2;
 const SIDE_W: f32 = 340.0;
 
 pub fn show(app: &App) -> Element<'_, Msg> {
@@ -44,6 +53,26 @@ pub fn slide_label(range: std::ops::Range<usize>) -> String {
         1 => (range.start + 1).to_string(),
         _ => format!("{}-{}", range.start + 1, range.end),
     }
+}
+
+/// `name` cut to `max` characters with an ellipsis in the middle. A short
+/// extension stays, so the file type is still readable.
+pub fn short_name(name: &str, max: usize) -> String {
+    let chars: Vec<char> = name.chars().collect();
+    if chars.len() <= max {
+        return name.to_string();
+    }
+    let ext = chars
+        .iter()
+        .rposition(|c| *c == '.')
+        .map(|dot| chars.len() - dot);
+    let tail = ext
+        .filter(|n| (2..=6).contains(n) && *n < chars.len())
+        .unwrap_or(0);
+    let head = max.saturating_sub(tail + 1).max(1);
+    let start: String = chars[..head].iter().collect();
+    let end: String = chars[chars.len() - tail..].iter().collect();
+    format!("{start}…{end}")
 }
 
 fn kind_icon(kind: Kind) -> Icon {
@@ -87,8 +116,23 @@ fn deck(app: &App) -> Element<'_, Msg> {
     } else {
         let mut rows = column![].spacing(4);
         let live = videos::live_item(app);
-        for (i, item) in v.deck.items().iter().enumerate() {
-            rows = rows.push(deck_row(app, i, item, live));
+        let mut start = 0;
+        let labels: Vec<String> = v
+            .deck
+            .items()
+            .iter()
+            .map(|item| {
+                let range = start..start + item.slides.len();
+                start = range.end;
+                slide_label(range)
+            })
+            .collect();
+        // The number column is as wide as the longest number, so the
+        // thumbnails line up and sit close to it.
+        let longest = labels.iter().map(|l| l.chars().count()).max().unwrap_or(1);
+        let num_w = longest.max(1) as f32 * NUM_CHAR_W;
+        for (i, (item, label)) in v.deck.items().iter().zip(labels).enumerate() {
+            rows = rows.push(deck_row(app, i, item, live, label, num_w));
         }
         scrollable(container(rows).padding(iced::Padding::ZERO.right(10)))
             .height(Fill)
@@ -108,7 +152,14 @@ fn deck(app: &App) -> Element<'_, Msg> {
 }
 
 /// One deck row: slide number, thumbnail, name, then the remove button.
-fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item, live: Option<usize>) -> Element<'a, Msg> {
+fn deck_row<'a>(
+    app: &'a App,
+    i: usize,
+    item: &'a Item,
+    live: Option<usize>,
+    label: String,
+    num_w: f32,
+) -> Element<'a, Msg> {
     let s = &app.core.strings;
     let v = &app.videos;
     let muted = ui_theme::palette().muted;
@@ -119,7 +170,9 @@ fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item, live: Option<usize>) -> 
             .center()
             .into(),
     };
-    let mut meta = column![text(item.name()).size(13).wrapping(text::Wrapping::None)]
+    let name_chars = ((TEXT_ROOM - num_w) / NAME_CHAR_W) as usize;
+    let name = short_name(&item.name(), name_chars);
+    let mut meta = column![text(name).size(13).wrapping(text::Wrapping::None)]
         .spacing(2)
         .width(Fill)
         .clip(true);
@@ -148,11 +201,11 @@ fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item, live: Option<usize>) -> 
         );
     }
     let line = row![
-        text(slide_label(v.deck.slide_range(i)))
+        text(label)
             .size(12)
             .color(muted)
             .wrapping(text::Wrapping::None)
-            .width(48),
+            .width(num_w),
         container(thumb)
             .width(64)
             .height(36)
@@ -533,6 +586,20 @@ mod tests {
         assert_eq!(ymd(0), "1970-01-01");
         assert_eq!(ymd(951_782_400), "2000-02-29");
         assert_eq!(ymd(1_760_745_600), "2025-10-18");
+    }
+
+    #[test]
+    fn short_name_cuts_the_middle_and_keeps_the_extension() {
+        use super::short_name;
+        assert_eq!(short_name("PanoramaV2.jpg", 19), "PanoramaV2.jpg");
+        let cut = short_name("Panorama-Architecture.jpg", 19);
+        assert_eq!(cut, "Panorama-Archi….jpg");
+        assert_eq!(cut.chars().count(), 19);
+        assert_eq!(short_name("averyveryverylongname", 10), "averyvery…");
+        assert_eq!(short_name("Învățătură-și-har.pptx", 12), "Învăță….pptx");
+        // A dot far from the end is not an extension.
+        assert_eq!(short_name("v1.final-cut-of-the-film", 8), "v1.fina…");
+        assert_eq!(short_name("abcdef", 0), "a…");
     }
 
     #[test]
