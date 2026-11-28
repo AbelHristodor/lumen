@@ -219,11 +219,11 @@ fn merge_versions_joins_with_a_symbol() {
     let c = vs(&[(16, "c1"), (17, "c2")]);
     assert_eq!(
         merge_versions(&a, std::slice::from_ref(&b), "~"),
-        vs(&[(16, "a1 ~ b1"), (17, "a2 ~ b2")])
+        vs(&[(16, "a1\n~ b1"), (17, "a2\n~ b2")])
     );
     assert_eq!(
         merge_versions(&a, &[b, c], "~"),
-        vs(&[(16, "a1 ~ b1 ~ c1"), (17, "a2 ~ b2 ~ c2")])
+        vs(&[(16, "a1\n~ b1\n~ c1"), (17, "a2\n~ b2\n~ c2")])
     );
 }
 
@@ -244,7 +244,7 @@ fn merge_versions_leaves_out_a_missing_verse() {
     let c = vs(&[(16, "c1"), (17, "c2")]);
     assert_eq!(
         merge_versions(&a, &[b, c], "/"),
-        vs(&[(16, "a1 / c1"), (17, "a2 / b2 / c2")])
+        vs(&[(16, "a1\n/ c1"), (17, "a2\n/ b2\n/ c2")])
     );
 }
 
@@ -260,7 +260,7 @@ fn merge_versions_follows_the_primary_order() {
     let b = vs(&[(18, "b3"), (16, "b1"), (17, "b2"), (99, "x")]);
     assert_eq!(
         merge_versions(&a, &[b], "|"),
-        vs(&[(16, "a1 | b1"), (17, "a2 | b2"), (18, "a3 | b3")])
+        vs(&[(16, "a1\n| b1"), (17, "a2\n| b2"), (18, "a3\n| b3")])
     );
 }
 

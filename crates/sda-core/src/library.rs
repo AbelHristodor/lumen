@@ -502,6 +502,13 @@ mod tests {
     }
 
     #[test]
+    fn fresh_config_separates_versions_by_a_new_line() {
+        let cfg = Config::default();
+        assert!(cfg.bible_extra.is_empty());
+        assert_eq!(cfg.bible_separator, None);
+    }
+
+    #[test]
     fn config_without_bible_extras_parses() {
         let cfg = Config::from_toml("libraries = []\nbible_version = \"kjv\"\n").unwrap();
         assert!(cfg.bible_extra.is_empty());

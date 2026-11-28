@@ -46,7 +46,8 @@ folders of slides too.
   search the text. Present one verse or a range, themed like a hymn. Download
   Bible versions in many languages and switch between them.
 - **Several Bible versions.** Show the same verses in up to three versions on
-  one slide. Each version starts on a new line or after a symbol like `~`.
+  one slide. Each version starts on its own line. A symbol like `~` can lead
+  the line of each following version.
 - **Built-in projector.** The app draws the slides itself on a second display
   with a GPU renderer. It needs no PowerPoint and works the same on every OS.
 - **Preview and Live.** Check every slide in the Present tab, then go live.

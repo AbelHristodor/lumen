@@ -481,6 +481,20 @@ fn stacked_verses_start_their_own_lines() {
 }
 
 #[test]
+fn a_separator_symbol_leads_its_own_line() {
+    let content = SlideContent::Verses {
+        reference: "John 3:16".into(),
+        verses: vec![(16, "a\n~ b".into())],
+        stacked: true,
+    };
+    let r = resolve(&Theme::default(), &content, None).unwrap();
+    assert_eq!(
+        line_texts(&r.boxes[0]),
+        [vec!["16", "\u{a0}a"], vec!["~ b"]]
+    );
+}
+
+#[test]
 fn stacked_verses_without_numbers() {
     let mut t = Theme::default();
     t.verses.show_numbers = false;

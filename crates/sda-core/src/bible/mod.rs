@@ -226,9 +226,10 @@ pub const SEPARATOR_LINE: &str = "\n";
 pub const SEPARATOR_SYMBOLS: [&str; 4] = ["~", "/", "|", "•"];
 
 /// Join the text of each verse in `primary` with the text of the same
-/// verse number in each of `others`. `separator` is `SEPARATOR_LINE` or a
-/// symbol, which is set between spaces. A version that lacks a verse is
-/// left out for that verse. The verse numbers and their order come from
+/// verse number in each of `others`. Each version starts on a new line.
+/// `separator` is `SEPARATOR_LINE` or a symbol. A symbol and one space lead
+/// the line of each following version. A version that lacks a verse is left
+/// out for that verse. The verse numbers and their order come from
 /// `primary`.
 pub fn merge_versions(
     primary: &[(u32, String)],
@@ -238,7 +239,7 @@ pub fn merge_versions(
     let join = if separator == SEPARATOR_LINE {
         SEPARATOR_LINE.to_string()
     } else {
-        format!(" {separator} ")
+        format!("{SEPARATOR_LINE}{separator} ")
     };
     primary
         .iter()

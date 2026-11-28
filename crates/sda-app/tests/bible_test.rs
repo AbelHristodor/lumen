@@ -528,7 +528,7 @@ fn a_symbol_separator_joins_the_versions() {
     assert_eq!(app.core.cfg.bible_separator.as_deref(), Some("~"));
     assert_eq!(
         first_verse(&app),
-        (true, format!("{JOHN_3_16} ~ {JOHN_3_16}"))
+        (true, format!("{JOHN_3_16}\n~ {JOHN_3_16}"))
     );
     let _ = app.update(Msg::Bible(BibleMsg::Separator(None)));
     assert_eq!(app.core.cfg.bible_separator, None);

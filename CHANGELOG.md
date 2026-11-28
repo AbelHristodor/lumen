@@ -15,7 +15,7 @@
 ### Bible
 
 - Show the same verses in up to three versions on one slide. Add a version next to the main picker and remove it with its X.
-- Pick what joins the versions of a verse: a new line or a symbol like `~`. Each verse starts on its own line.
+- Each verse starts on its own line and so does each version. Pick a symbol like `~` to lead the line of each following version.
 - The Live strip names every version shown.
 
 ### App

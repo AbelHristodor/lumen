@@ -318,10 +318,12 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
 - Up to `MAX_VERSIONS` versions share one slide. The main version drives the
   books, the search, and the history. `Config.bible_extra` lists the extra
   codes in order and `BibleState.extra` holds the loaded ones.
-  `merge_versions` joins each verse with the same verse of every extra. The
-  join is `Config.bible_separator` or a new line when it is `None`. Merged
-  slides set `stacked` on `SlideContent::Verses`. Then `fits_heuristic`
-  counts each forced line break as a line of its own.
+  `merge_versions` joins each verse with the same verse of every extra. Each
+  version starts on its own line. `Config.bible_separator` is `None` for a
+  plain new line. A chosen symbol leads the line of each following version.
+  Merged slides set `stacked` on `SlideContent::Verses`. Then
+  `fits_heuristic` counts each forced line break as a line of its own. The
+  symbol counts as text of its line.
 
 ### As-is pipeline
 
