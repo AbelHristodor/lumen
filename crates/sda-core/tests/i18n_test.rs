@@ -88,3 +88,10 @@ fn romanian_uses_comma_below_not_cedilla() {
         }
     }
 }
+
+#[test]
+fn the_up_to_date_chip_has_no_full_stop() {
+    for lang in [Language::En, Language::It, Language::Ro] {
+        assert!(!Strings::for_language(lang).update_up_to_date.ends_with('.'));
+    }
+}

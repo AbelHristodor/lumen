@@ -167,7 +167,11 @@ fn status_chips(app: &App) -> Element<'_, Msg> {
     );
     let full = st.library_detail.as_deref().unwrap_or(&st.library);
     let library = with_tooltip(library, full, truncated || st.library_detail.is_some());
-    let mut chips = row![library].spacing(ui_theme::SPACING / 2.0);
+    let mut chips = row![].spacing(ui_theme::SPACING / 2.0);
+    // A healthy idle library needs no chip. Settings still shows its state.
+    if st.library_error || st.sync_busy {
+        chips = chips.push(library);
+    }
     if let Some(notice) = &st.notice {
         let short = shorten(notice, CHIP_CHARS);
         let cut = short != *notice;

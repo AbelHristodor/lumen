@@ -572,6 +572,14 @@ fn sync_error_chip_shows_a_short_reason_and_keeps_the_full_error() {
 }
 
 #[test]
+fn a_healthy_idle_library_shows_no_chip_in_the_top_bar() {
+    let app = app();
+    assert!(!app.status.library_error && !app.status.sync_busy);
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(&*app.status.library).is_err());
+}
+
+#[test]
 fn sync_error_marks_the_chip_and_hides_the_update_chip() {
     let mut app = app();
     let up_to_date = app.core.strings.update_up_to_date.clone();
