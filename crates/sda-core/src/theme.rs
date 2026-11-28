@@ -84,22 +84,35 @@ pub enum BundledFont {
     NotoSerif,
     Lora,
     RobotoSlab,
+    PlayfairDisplay,
+    Literata,
+    Jost,
+    NunitoSans,
+    Cinzel,
 }
 
 impl BundledFont {
     /// Every bundled font in display order.
-    pub fn all() -> [BundledFont; 4] {
+    pub fn all() -> [BundledFont; 9] {
         [
             BundledFont::Inter,
             BundledFont::NotoSerif,
             BundledFont::Lora,
             BundledFont::RobotoSlab,
+            BundledFont::PlayfairDisplay,
+            BundledFont::Literata,
+            BundledFont::Jost,
+            BundledFont::NunitoSans,
+            BundledFont::Cinzel,
         ]
     }
 
-    /// Human readable font name.
+    /// The name shown to people.
     pub fn label(self) -> &'static str {
-        self.family()
+        match self {
+            BundledFont::Jost => "Jost",
+            _ => self.family(),
+        }
     }
 
     /// Family name as registered with the text engine.
@@ -109,6 +122,12 @@ impl BundledFont {
             BundledFont::NotoSerif => "Noto Serif",
             BundledFont::Lora => "Lora",
             BundledFont::RobotoSlab => "Roboto Slab",
+            BundledFont::PlayfairDisplay => "Playfair Display",
+            BundledFont::Literata => "Literata",
+            // The foundry files name the family with an asterisk.
+            BundledFont::Jost => "Jost*",
+            BundledFont::NunitoSans => "Nunito Sans",
+            BundledFont::Cinzel => "Cinzel",
         }
     }
 }

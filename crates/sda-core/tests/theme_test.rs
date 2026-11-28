@@ -115,12 +115,18 @@ fn background_animation_and_labels() {
 
 #[test]
 fn font_families_and_labels() {
-    assert_eq!(BundledFont::all().len(), 4);
+    assert_eq!(BundledFont::all().len(), 9);
     assert_eq!(BundledFont::NotoSerif.label(), "Noto Serif");
     assert_eq!(
         Font::Bundled(BundledFont::RobotoSlab).family(),
         "Roboto Slab"
     );
+    assert_eq!(BundledFont::PlayfairDisplay.family(), "Playfair Display");
+    assert_eq!(BundledFont::Literata.family(), "Literata");
+    assert_eq!(BundledFont::Jost.family(), "Jost*");
+    assert_eq!(BundledFont::Jost.label(), "Jost");
+    assert_eq!(BundledFont::NunitoSans.family(), "Nunito Sans");
+    assert_eq!(BundledFont::Cinzel.family(), "Cinzel");
     assert_eq!(Font::System("Georgia".into()).family(), "Georgia");
 }
 
