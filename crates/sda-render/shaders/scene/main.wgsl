@@ -10,11 +10,17 @@ fn fs_main(in: Vertex) -> @location(0) vec4<f32> {
         case 0u: {
             c = scene_rays(p, u.time);
         }
+        case 1u: {
+            c = scene_bokeh(p, u.time);
+        }
         case 2u: {
             c = scene_silk(in.uv, u.time);
         }
         case 5u: {
             c = scene_water(p, u.time);
+        }
+        case 6u: {
+            c = scene_stars(p, u.time);
         }
         default: {
         }
