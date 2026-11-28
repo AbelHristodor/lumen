@@ -209,8 +209,8 @@ cost nothing.
   Left and Right change the slide. Every deck edit goes through
   `videos::edit_deck`, which keeps a live deck on the same slide. Deck files
   load one at a time through `load_next`. Pptx renders run one at a time
-  through `render_next`, so two rows of one file never write the same cache
-  folder together. The deck lives in memory only.
+  through `render_next`. Two rows of one file then never write the same
+  cache folder together. The deck lives in memory only.
 
 ### Keyboard
 
