@@ -529,7 +529,8 @@ fn covenant() -> Theme {
         scene(
             SceneKind::Silk,
             &[0x0B1437, 0x0E4B5A, 0x3A2E7A, 0x071022],
-            1.0,
+            // Its four colors differ a lot. A slow speed keeps their motion calm.
+            0.6,
             0.7,
         ),
         1.0,
@@ -547,7 +548,12 @@ fn northern_lights() -> Theme {
         "Northern Lights",
         t,
         reference(Some(rgb(0xBFEFE3))),
-        scene(SceneKind::Aurora, &[0x05080F, 0x3DDBB4, 0xB45CD6], 0.8, 0.45),
+        scene(
+            SceneKind::Aurora,
+            &[0x05080F, 0x3DDBB4, 0xB45CD6],
+            0.8,
+            0.45,
+        ),
         1.0,
         fade(600),
     )

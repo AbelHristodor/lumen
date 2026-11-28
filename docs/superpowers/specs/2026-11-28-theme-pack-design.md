@@ -116,11 +116,11 @@ struct SceneUniform {
 | Scene | Technique | Reference |
 |---|---|---|
 | Rays | Two layers of polar value noise from a point above the top edge | Paper god rays |
-| Bokeh | Five grid layers with one hashed soft disc per cell | iq cell loop |
+| Bokeh | Five grid layers with at most one hashed soft disc per cell | iq cell loop |
 | Silk | Two sine warps of uv then inverse distance blend of four moving points | Paper mesh gradient |
-| Aurora | Two gaussian curtains around a sine plus fbm line | own code |
+| Aurora | Two curtains above a sine plus fbm line with broad folds and fine strands | own code |
 | Mist | Three octave fbm with one warp level | iq fbm and warp articles |
-| Water | Six rotated sine steps then squared | Paper water |
+| Water | Six rotated sine steps, light where their sum crosses zero | Paper water |
 | Stars | One star per hashed cell with a sine twinkle | iq cell loop |
 
 Rules for every scene:
@@ -184,7 +184,7 @@ on for every text style. Reference text is regular weight.
 | Vespers | Bokeh | `1B0F1F` `FFB870` `E88BA0` | 0.7 | 0.5 |
 | Advent | Bokeh | `070B1A` `C9D6FF` `8FA8FF` | 0.6 | 0.45 |
 | Grace | Silk | `F6EFE4` `E9C9B8` `D9B56A` `FBF7F0` | 0.8 | 0.6 |
-| Covenant | Silk | `0B1437` `0E4B5A` `3A2E7A` `071022` | 1.0 | 0.7 |
+| Covenant | Silk | `0B1437` `0E4B5A` `3A2E7A` `071022` | 0.6 | 0.7 |
 | Northern Lights | Aurora | `05080F` `3DDBB4` `B45CD6` | 0.8 | 0.45 |
 | Still Waters | Water | `04252B` `8FE3E8` | 0.7 | 0.35 |
 | Morning Mist | Mist | `1C2530` `C9D3DC` `E8C9A8` | 0.6 | 0.5 |

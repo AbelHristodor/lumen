@@ -1,5 +1,6 @@
-// Stars. Three layers of a night sky with a slow twinkle. Each grid cell
-// holds at most one star. Technique: https://iquilezles.org/articles/voronoilines
+// Stars. Three layers of a night sky with a slow twinkle. Every grid cell
+// holds exactly one star and most are faint. Technique:
+// https://iquilezles.org/articles/voronoilines
 
 // One layer. Returns the light of the first and of the second star color.
 fn star_layer(p: vec2<f32>, scale: f32, seed: f32, t: f32) -> vec2<f32> {

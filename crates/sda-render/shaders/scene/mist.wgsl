@@ -1,5 +1,5 @@
-// Mist. Slow fog built from fbm with one warp level, plus a warm glow
-// from the upper left like a low sun behind the fog. Nine noise samples.
+// Mist. Slow fog built from fbm with one warp level, plus a glow from the
+// upper left like a low sun behind the fog. Nine noise samples.
 // Technique: https://iquilezles.org/articles/warp
 fn scene_mist(p: vec2<f32>, t: f32) -> vec3<f32> {
     let q = p * 1.4;
