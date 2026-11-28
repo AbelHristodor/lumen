@@ -19,7 +19,8 @@ fn scene_water(p: vec2<f32>, t: f32) -> vec3<f32> {
         acc = acc + (cos(w.x) + cos(w.y)) / scale;
         scale = scale * 1.2;
     }
-    // One at a zero crossing of the sum, zero half a unit away from it.
+    // One at a zero crossing of the sum. It falls to zero where the sum is
+    // about 1.7 away from zero.
     let ridge = 1.0 - min(abs(acc) * 0.6, 1.0);
     let lines = ridge * ridge * ridge * ridge;
     // A faint swell under the net keeps the cells from being flat.
