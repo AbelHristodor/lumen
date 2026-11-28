@@ -356,7 +356,7 @@ fn verses_pane(app: &App) -> Element<'_, Msg> {
     let mut header = row![text(title).size(16).font(ui_theme::BOLD), chip(abbr)]
         .spacing(ui_theme::SPACING)
         .align_y(Alignment::Center);
-    for (code, _) in st.extras(&app.core.cfg.bible_extra) {
+    for (code, _) in crate::state::bible::shown_extras(app) {
         header = header.push(chip(st.abbreviation(code)));
     }
     // Long abbreviations flow to a second line in a narrow window.

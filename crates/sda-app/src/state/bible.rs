@@ -6,7 +6,8 @@ use crate::msg::{BibleMsg, Msg};
 use iced::Task;
 use sda_core::bible::{
     self, Bible, MAX_VERSIONS, Reference, SEPARATOR_LINE, VersionInfo, fits_heuristic,
-    format_reference, merge_versions, pack_verses, parse_reference, verse_slides,
+    format_reference, merge_versions, pack_verses, parse_reference, same_chapter_shape,
+    verse_slides,
 };
 use sda_core::history::{self, VerseHistoryEntry};
 use sda_core::i18n::Language;
@@ -406,12 +407,7 @@ fn present(app: &mut App) {
     let reference = format_reference(&app.bible.reference(), app.bible.language());
     let version = app.bible.version.clone().unwrap_or_else(|| b.code.clone());
     let subtitle = std::iter::once(version.as_str())
-        .chain(
-            app.bible
-                .extras(&app.core.cfg.bible_extra)
-                .into_iter()
-                .map(|(c, _)| c.as_str()),
-        )
+        .chain(shown_extras(app).into_iter().map(|(c, _)| c.as_str()))
         .map(|c| app.bible.abbreviation(c))
         .collect::<Vec<_>>()
         .join(" · ");
@@ -442,6 +438,20 @@ fn present(app: &mut App) {
     });
 }
 
+/// The loaded extras that fit the current chapter, in config order. An
+/// extra with other books or another verse split is left out.
+pub fn shown_extras(app: &App) -> Vec<&(String, Arc<Bible>)> {
+    let Some(main) = &app.bible.bible else {
+        return Vec::new();
+    };
+    let r = app.bible.reference();
+    app.bible
+        .extras(&app.core.cfg.bible_extra)
+        .into_iter()
+        .filter(|(_, e)| same_chapter_shape(main, e, &r))
+        .collect()
+}
+
 /// The packed slides the preview pane shows: the selection, or the whole
 /// chapter when nothing is selected. Resolved under the live theme.
 pub fn preview_slides(app: &App) -> Vec<SlideContent> {
@@ -453,9 +463,7 @@ pub fn preview_slides(app: &App) -> Vec<SlideContent> {
         .into_iter()
         .filter(|(n, _)| app.bible.selected.is_empty() || app.bible.selected.contains(n))
         .collect();
-    let others: Vec<Vec<(u32, String)>> = app
-        .bible
-        .extras(&app.core.cfg.bible_extra)
+    let others: Vec<Vec<(u32, String)>> = shown_extras(app)
         .into_iter()
         .map(|(_, e)| bible::verses(e, &r))
         .collect();

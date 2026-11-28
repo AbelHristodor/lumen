@@ -314,3 +314,28 @@ fn verse_slides_carry_the_stacked_flag() {
         }
     }
 }
+
+#[test]
+fn same_chapter_shape_needs_equal_books_and_verse_counts() {
+    let main = mini();
+    let john_3 = Reference {
+        book: 42,
+        chapter: 3,
+        verses: Some((16, 16)),
+    };
+    assert!(same_chapter_shape(&main, &mini(), &john_3));
+
+    let mut short_book = mini();
+    short_book.books.pop();
+    assert!(!same_chapter_shape(&main, &short_book, &john_3));
+
+    let mut short_chapter = mini();
+    short_chapter.books[42].chapters[2].pop();
+    assert!(!same_chapter_shape(&main, &short_chapter, &john_3));
+    let genesis_1 = Reference {
+        book: 0,
+        chapter: 1,
+        verses: None,
+    };
+    assert!(same_chapter_shape(&main, &short_chapter, &genesis_1));
+}

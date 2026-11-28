@@ -478,14 +478,16 @@ fn version(code: &str) -> Arc<Bible> {
 
 /// Install `code`, add it as an extra version and finish its load.
 fn add_extra(app: &mut App, code: &str) {
+    add_extra_bible(app, code, version(code));
+}
+
+/// Like `add_extra` with a Bible of its own shape.
+fn add_extra_bible(app: &mut App, code: &str, bible: Arc<Bible>) {
     if !app.bible.installed.iter().any(|c| c == code) {
         app.bible.installed.push(code.into());
     }
     let _ = app.update(Msg::Bible(BibleMsg::AddVersion(code.into())));
-    let _ = app.update(Msg::Bible(BibleMsg::ExtraLoaded(
-        code.into(),
-        Ok(version(code)),
-    )));
+    let _ = app.update(Msg::Bible(BibleMsg::ExtraLoaded(code.into(), Ok(bible))));
 }
 
 /// John 3:16 selected.
@@ -679,4 +681,46 @@ fn opening_the_tab_drops_extras_that_are_not_installed() {
     app.core.cfg.bible_extra = vec!["en_gone".into(), "en_two".into()];
     let _ = app.update(Msg::Tab(Tab::Bible));
     assert_eq!(app.core.cfg.bible_extra, vec!["en_two".to_string()]);
+}
+
+/// Present John 3:16, then Genesis 1:1, and return what each showed.
+fn present_both(app: &mut App) -> [(bool, Option<String>); 2] {
+    let mut shown = |app: &mut App| {
+        let _ = app.update(Msg::Bible(BibleMsg::Present));
+        let stacked = first_verse(app).0;
+        (stacked, app.live.present.subtitle.clone())
+    };
+    at_john_3_16(app);
+    let john = shown(app);
+    app.bible.book = 0;
+    app.bible.chapter = 1;
+    app.bible.selected = BTreeSet::from([1]);
+    [john, shown(app)]
+}
+
+#[test]
+fn an_extra_with_another_verse_split_is_left_out_of_that_chapter() {
+    let mut app = app();
+    let mut short = (*version("en_short")).clone();
+    short.books[42].chapters[2].pop();
+    add_extra_bible(&mut app, "en_short", Arc::new(short));
+    assert_eq!(
+        present_both(&mut app),
+        [
+            (false, Some("MINI".into())),
+            (true, Some("MINI · SHORT".into())),
+        ]
+    );
+}
+
+#[test]
+fn an_extra_with_fewer_books_is_left_out() {
+    let mut app = app();
+    let mut fewer = (*version("en_fewer")).clone();
+    fewer.books.pop();
+    add_extra_bible(&mut app, "en_fewer", Arc::new(fewer));
+    assert_eq!(
+        present_both(&mut app),
+        [(false, Some("MINI".into())), (false, Some("MINI".into()))]
+    );
 }

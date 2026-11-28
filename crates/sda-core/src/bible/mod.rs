@@ -1,7 +1,8 @@
 //! Bible loader, localized references, verse search, and verse slides.
 //!
 //! Bibles are the JSON files of the thiagobodruk/bible repository pinned at
-//! [`PIN`]. Each file is a 66 element array of books in canon order.
+//! [`PIN`]. Most files hold 66 books in canon order. An extra version with
+//! another shape is left out of a slide, see [`same_chapter_shape`].
 
 mod names;
 mod reference;
@@ -224,6 +225,20 @@ pub const SEPARATOR_LINE: &str = "\n";
 
 /// The symbols the operator can pick as a separator.
 pub const SEPARATOR_SYMBOLS: [&str; 4] = ["~", "/", "|", "•"];
+
+/// True when `other` can stand next to `main` for the chapter of `r`. Both
+/// need the same number of books and the same number of verses in that
+/// chapter. A version with other books or another verse split would pair
+/// the wrong text by index.
+pub fn same_chapter_shape(main: &Bible, other: &Bible, r: &Reference) -> bool {
+    let count = |b: &Bible| {
+        b.books
+            .get(r.book)
+            .and_then(|book| book.chapters.get(r.chapter.checked_sub(1)? as usize))
+            .map(Vec::len)
+    };
+    main.books.len() == other.books.len() && count(main) == count(other)
+}
 
 /// Join the text of each verse in `primary` with the text of the same
 /// verse number in each of `others`. Each version starts on a new line.
