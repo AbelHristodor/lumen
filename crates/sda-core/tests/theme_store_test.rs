@@ -139,3 +139,37 @@ fn seeding_an_older_dir_adds_new_themes_and_keeps_a_user_theme() {
         "3"
     );
 }
+
+#[test]
+fn seeding_a_version_2_dir_does_not_bring_back_a_deleted_theme() {
+    let dir = tempfile::tempdir().unwrap();
+    let themes = dir.path().join("themes");
+    bundled::seed(&themes);
+    // Turn the fresh dir into a version 2 dir: no new themes, marker 2,
+    // and the user has deleted Aurora.
+    for name in [
+        "Glory",
+        "Nave",
+        "Vespers",
+        "Advent",
+        "Grace",
+        "Covenant",
+        "Northern Lights",
+        "Still Waters",
+        "Morning Mist",
+        "Firmament",
+        "Aurora",
+    ] {
+        store::delete_theme(&themes, name).unwrap();
+    }
+    std::fs::write(themes.join(".bundled"), "2").unwrap();
+    bundled::seed(&themes);
+    let names: Vec<String> = store::list_themes(&themes)
+        .into_iter()
+        .map(|t| t.name)
+        .collect();
+    assert!(!names.iter().any(|n| n == "Aurora"), "{names:?}");
+    assert!(names.iter().any(|n| n == "Glory"), "{names:?}");
+    // Default, thirteen old themes and ten new ones.
+    assert_eq!(names.len(), 24, "{names:?}");
+}

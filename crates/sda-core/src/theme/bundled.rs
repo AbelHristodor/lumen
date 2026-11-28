@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 /// Seeding never overwrites a file that exists, so edits survive.
 const VERSION: &str = "3";
 const MARKER: &str = ".bundled";
+/// How many themes at the front of `all` version 2 already shipped.
+const V2_THEMES: usize = 14;
 /// Photos live under the themes dir so one path covers the whole suite.
 const BACKGROUNDS: &str = "backgrounds";
 
@@ -72,9 +74,12 @@ pub fn all(photos: &Path) -> Vec<Theme> {
 /// Existing files are never replaced. Errors are logged, never fatal.
 pub fn seed(themes_dir: &Path) {
     let marker = themes_dir.join(MARKER);
-    if std::fs::read_to_string(&marker).is_ok_and(|v| v.trim() == VERSION) {
+    let seeded = std::fs::read_to_string(&marker).unwrap_or_default();
+    if seeded.trim() == VERSION {
         return;
     }
+    // A version 2 dir only gets the new themes, so deleted ones stay gone.
+    let skip = if seeded.trim() == "2" { V2_THEMES } else { 0 };
     let photos = themes_dir.join(BACKGROUNDS);
     if let Err(e) = std::fs::create_dir_all(&photos) {
         log::warn!("bundled themes: {}: {e}", photos.display());
@@ -89,7 +94,7 @@ pub fn seed(themes_dir: &Path) {
             log::warn!("bundled themes: {}: {e}", p.display());
         }
     }
-    for t in all(&photos) {
+    for t in all(&photos).into_iter().skip(skip) {
         let p = themes_dir.join(format!("{}.json", t.name));
         if p.exists() {
             continue;
@@ -444,7 +449,7 @@ fn glory() -> Theme {
         "Glory",
         t,
         reference_in(BundledFont::Cinzel, 0xD9B56A),
-        scene(SceneKind::Rays, &[0x1A1206, 0xF2C879], 1.0, 0.55),
+        scene(SceneKind::Rays, &[0x1A1206, 0xF2C879], 1.0, 0.5),
         1.0,
         blur(700),
     )
@@ -542,7 +547,7 @@ fn northern_lights() -> Theme {
         "Northern Lights",
         t,
         reference(Some(rgb(0xBFEFE3))),
-        scene(SceneKind::Aurora, &[0x05080F, 0x3DDBB4, 0xB45CD6], 0.8, 0.5),
+        scene(SceneKind::Aurora, &[0x05080F, 0x3DDBB4, 0xB45CD6], 0.8, 0.45),
         1.0,
         fade(600),
     )
@@ -557,7 +562,7 @@ fn still_waters() -> Theme {
         "Still Waters",
         t,
         reference_in(BundledFont::Cinzel, 0xA9DDE6),
-        scene(SceneKind::Water, &[0x04252B, 0x8FE3E8], 0.7, 0.4),
+        scene(SceneKind::Water, &[0x04252B, 0x8FE3E8], 0.7, 0.35),
         1.0,
         fade(500),
     );

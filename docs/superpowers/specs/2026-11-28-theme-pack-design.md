@@ -179,14 +179,14 @@ on for every text style. Reference text is regular weight.
 
 | Theme | Scene | Colors | Speed | Intensity |
 |---|---|---|---|---|
-| Glory | Rays | `1A1206` `F2C879` | 1.0 | 0.55 |
+| Glory | Rays | `1A1206` `F2C879` | 1.0 | 0.5 |
 | Nave | Rays | `0A1224` `BFD4FF` | 0.8 | 0.5 |
 | Vespers | Bokeh | `1B0F1F` `FFB870` `E88BA0` | 0.7 | 0.5 |
 | Advent | Bokeh | `070B1A` `C9D6FF` `8FA8FF` | 0.6 | 0.45 |
 | Grace | Silk | `F6EFE4` `E9C9B8` `D9B56A` `FBF7F0` | 0.8 | 0.6 |
 | Covenant | Silk | `0B1437` `0E4B5A` `3A2E7A` `071022` | 1.0 | 0.7 |
-| Northern Lights | Aurora | `05080F` `3DDBB4` `B45CD6` | 0.8 | 0.5 |
-| Still Waters | Water | `04252B` `8FE3E8` | 0.7 | 0.4 |
+| Northern Lights | Aurora | `05080F` `3DDBB4` `B45CD6` | 0.8 | 0.45 |
+| Still Waters | Water | `04252B` `8FE3E8` | 0.7 | 0.35 |
 | Morning Mist | Mist | `1C2530` `C9D3DC` `E8C9A8` | 0.6 | 0.5 |
 | Firmament | Stars | `060A1E` `FFFFFF` `F2D9A0` | 0.5 | 0.7 |
 
@@ -203,8 +203,9 @@ on for every text style. Reference text is regular weight.
 | Morning Mist | Literata `F4F1EA` shadow | Literata `C9D3DC` | Blur 700 ease out | |
 | Firmament | Jost `FFFFFF` | Cinzel `F2D9A0` | Fade 800 | |
 
-- `bundled::VERSION` goes to "3". Old installs get the ten new files on the
-  next start. Existing files are untouched.
+- `bundled::VERSION` goes to "3". A dir seeded by version 2 gets only the
+  ten new files on the next start, so a bundled theme the user deleted
+  stays deleted. Existing files are untouched.
 - A user theme with one of the ten names wins. The bundled one is skipped.
 
 ## Tests
