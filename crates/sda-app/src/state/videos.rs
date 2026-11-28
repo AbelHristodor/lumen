@@ -76,6 +76,10 @@ pub struct VideosState {
     queue: VecDeque<u64>,
     /// True while one loader runs.
     loading: bool,
+    /// Pptx item ids waiting for their render.
+    render_queue: VecDeque<u64>,
+    /// True while one pptx render runs.
+    rendering: bool,
     /// Files of the last add that are not media.
     pub skipped: usize,
     /// Clear was pressed once and waits for the second press.
@@ -119,6 +123,8 @@ impl Default for VideosState {
             durations: HashMap::new(),
             queue: VecDeque::new(),
             loading: false,
+            render_queue: VecDeque::new(),
+            rendering: false,
             skipped: 0,
             confirm_clear: false,
             drag: None,
@@ -159,6 +165,11 @@ pub fn tick(app: &App) {
     if let Some(p) = &app.videos.player {
         p.tick();
     }
+}
+
+/// Whether a pptx render runs and how many wait behind it.
+pub fn renders(app: &App) -> (bool, usize) {
+    (app.videos.rendering, app.videos.render_queue.len())
 }
 
 /// True while the media deck is what is live.
@@ -377,16 +388,34 @@ fn load_next(app: &mut App) -> Task<Msg> {
     Task::none()
 }
 
-/// Render the pages of pptx item `id` when a converter exists.
-fn render_pptx(app: &App, id: u64) -> Task<Msg> {
+/// Start the render of the next queued pptx. One render runs at a time,
+/// so two copies of one file never write the same cache folder together.
+/// The second copy then finds the finished cache and only decodes it.
+fn render_next(app: &mut App) -> Task<Msg> {
+    if app.videos.rendering {
+        return Task::none();
+    }
     let Some(conv) = app.core.converter.clone() else {
+        app.videos.render_queue.clear();
         return Task::none();
     };
-    let Some(i) = app.videos.deck.index_of(id) else {
-        return Task::none();
-    };
-    let path = app.videos.deck.items()[i].path.clone();
-    crate::workers::deck_pptx_render(id, conv, path, app.core.paths.asis_cache.clone())
+    let cache = app.core.paths.asis_cache.clone();
+    let v = &mut app.videos;
+    while let Some(id) = v.render_queue.pop_front() {
+        let Some(i) = v.deck.index_of(id) else {
+            continue;
+        };
+        let path = v.deck.items()[i].path.clone();
+        v.rendering = true;
+        return crate::workers::deck_pptx_render(id, conv, path, cache);
+    }
+    Task::none()
+}
+
+/// The row thumbnail of a rendered page, inside `THUMB` with its aspect.
+fn page_thumb(page: &RgbaImage) -> RgbaImage {
+    let (w, h) = sda_media::decode::fit_size(page.dimensions(), crate::workers::THUMB);
+    ::image::imageops::thumbnail(page, w, h)
 }
 
 /// Select row `i` and get its preview ready. A video opens a preview
@@ -425,6 +454,17 @@ fn select(app: &mut App, i: usize) -> Task<Msg> {
     crate::workers::open_video(path, max)
 }
 
+/// True when a row has `path` as its file or as one of its pages.
+fn in_use(deck: &Deck, path: &Path) -> bool {
+    deck.items().iter().any(|item| {
+        item.path == path
+            || item
+                .slides
+                .iter()
+                .any(|s| matches!(s, SlideContent::Bitmap(p) if p == path))
+    })
+}
+
 /// Remove row `i`. The live item stays.
 fn remove(app: &mut App, i: usize) -> Task<Msg> {
     if live_item(app) == Some(i) {
@@ -439,12 +479,13 @@ fn remove(app: &mut App, i: usize) -> Task<Msg> {
     v.confirm_clear = false;
     v.thumbs.remove(&item.id);
     v.durations.remove(&item.id);
-    if !v.deck.items().iter().any(|other| other.path == item.path) {
-        v.images.remove(&item.path);
-        for slide in &item.slides {
-            if let SlideContent::Bitmap(page) = slide {
-                v.images.remove(page);
-            }
+    let pages = item.slides.iter().filter_map(|s| match s {
+        SlideContent::Bitmap(page) => Some(page),
+        _ => None,
+    });
+    for path in std::iter::once(&item.path).chain(pages) {
+        if !in_use(&v.deck, path) {
+            v.images.remove(path);
         }
     }
     let Some(sel) = v.selected else {
@@ -703,6 +744,7 @@ pub fn update(app: &mut App, msg: VideosMsg) -> Task<Msg> {
             v.thumbs.clear();
             v.durations.clear();
             v.queue.clear();
+            v.render_queue.clear();
             v.skipped = 0;
             v.confirm_clear = false;
             v.drag = None;
@@ -746,7 +788,8 @@ pub fn update(app: &mut App, msg: VideosMsg) -> Task<Msg> {
                             item.slides = slides.into_iter().map(SlideContent::Styled).collect();
                         }
                     });
-                    render_pptx(app, id)
+                    app.videos.render_queue.push_back(id);
+                    render_next(app)
                 }
                 Err(e) => {
                     fail(app, id, e);
@@ -756,31 +799,32 @@ pub fn update(app: &mut App, msg: VideosMsg) -> Task<Msg> {
             // The render can take long. The next file loads beside it.
             return Task::batch([render, load_next(app)]);
         }
-        VideosMsg::PptxRendered(id, result) => match result {
-            Ok(pages) => {
-                if v.deck.index_of(id).is_none() {
-                    return Task::none();
-                }
-                if let Some((_, first)) = pages.first() {
-                    let (w, h) = crate::workers::THUMB;
-                    let small = ::image::imageops::thumbnail(&**first, w, h);
-                    v.thumbs.insert(id, thumb_handle(&small));
-                }
-                let pngs: Vec<PathBuf> = pages.iter().map(|(p, _)| p.clone()).collect();
-                v.images.extend(pages);
-                edit_deck(app, |deck| {
-                    if let Some(item) = deck.item_mut(id) {
-                        item.slides = pngs.into_iter().map(SlideContent::Bitmap).collect();
+        VideosMsg::PptxRendered(id, result) => {
+            v.rendering = false;
+            match result {
+                Ok(pages) if v.deck.index_of(id).is_some() => {
+                    if let Some((_, first)) = pages.first() {
+                        v.thumbs.insert(id, thumb_handle(&page_thumb(first)));
                     }
-                });
-            }
-            Err(e) => {
-                log::warn!("pptx render failed: {e}");
-                if let Some(item) = v.deck.item_mut(id) {
-                    item.note = Some(e);
+                    let pngs: Vec<PathBuf> = pages.iter().map(|(p, _)| p.clone()).collect();
+                    v.images.extend(pages);
+                    edit_deck(app, |deck| {
+                        if let Some(item) = deck.item_mut(id) {
+                            item.slides = pngs.into_iter().map(SlideContent::Bitmap).collect();
+                        }
+                    });
+                }
+                // The row is gone. Its pages are not kept.
+                Ok(_) => {}
+                Err(e) => {
+                    log::warn!("pptx render failed: {e}");
+                    if let Some(item) = v.deck.item_mut(id) {
+                        item.note = Some(e);
+                    }
                 }
             }
-        },
+            return render_next(app);
+        }
         // A result for an older selection is dropped. The newer one is
         // still opening.
         VideosMsg::Opened(Ok(player)) => {
@@ -914,4 +958,15 @@ fn download(url: String, format_id: Option<String>, dir: PathBuf) -> Task<Msg> {
         .map(|ev| Msg::Videos(VideosMsg::Event(ev)))
         .chain(stream::once(async { Msg::Videos(VideosMsg::Ended) }));
     Task::run(events, |m| m)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_thumb_keeps_the_page_aspect() {
+        let page = RgbaImage::new(1920, 1440);
+        assert_eq!(page_thumb(&page).dimensions(), (120, 90));
+    }
 }

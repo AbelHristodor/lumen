@@ -576,3 +576,54 @@ fn a_pptx_page_has_a_preview_scene() {
     let scene = sda_app::state::videos::preview_scene(&app).expect("a parsed page previews");
     assert!(matches!(scene.current, Some(sda_render::Layer::Text(_))));
 }
+
+#[test]
+fn pptx_renders_run_one_at_a_time() {
+    use sda_app::state::videos::renders;
+    let mut app = app();
+    // A converter that is never run. Tests drop every task.
+    app.core.converter = Some(sda_core::asis::Converter::LibreOffice(PathBuf::from(
+        "/no/soffice",
+    )));
+    let _ = app.update(v(VideosMsg::FilesChosen(vec![pptx(), pptx()])));
+    let ids = app.videos.deck.ids();
+    let slides = sda_core::pptx::extract(&pptx()).unwrap().slides;
+    let _ = app.update(v(VideosMsg::PptxParsed(ids[0], Ok(slides.clone()))));
+    let _ = app.update(v(VideosMsg::PptxParsed(ids[1], Ok(slides))));
+    assert_eq!(renders(&app), (true, 1), "the second copy waits");
+    let _ = app.update(v(VideosMsg::PptxRendered(ids[0], Err("x".into()))));
+    assert_eq!(renders(&app), (true, 0), "the second copy runs now");
+    let _ = app.update(v(VideosMsg::PptxRendered(ids[1], Err("x".into()))));
+    assert_eq!(renders(&app), (false, 0));
+}
+
+#[test]
+fn a_render_for_a_removed_row_is_dropped_and_remove_frees_the_pages() {
+    let (mut app, id, pages) = with_pptx();
+    let _ = app.update(v(VideosMsg::PptxRendered(id, Ok(rendered(pages)))));
+    assert!(app.videos.images.contains_key(Path::new("/cache/0.png")));
+    let _ = app.update(v(VideosMsg::Remove(1)));
+    assert!(!app.videos.images.contains_key(Path::new("/cache/0.png")));
+    assert!(!app.videos.thumbs.contains_key(&id));
+    // A late result for the row that is gone stores nothing.
+    let _ = app.update(v(VideosMsg::PptxRendered(id, Ok(rendered(pages)))));
+    assert!(!app.videos.images.contains_key(Path::new("/cache/0.png")));
+    assert!(!app.videos.thumbs.contains_key(&id));
+}
+
+#[test]
+fn two_rows_of_one_file_share_their_pages_until_both_are_gone() {
+    let mut app = app();
+    let _ = app.update(v(VideosMsg::FilesChosen(vec![pptx(), pptx()])));
+    let ids = app.videos.deck.ids();
+    let slides = sda_core::pptx::extract(&pptx()).unwrap().slides;
+    let pages = slides.len();
+    for id in &ids {
+        let _ = app.update(v(VideosMsg::PptxParsed(*id, Ok(slides.clone()))));
+        let _ = app.update(v(VideosMsg::PptxRendered(*id, Ok(rendered(pages)))));
+    }
+    let _ = app.update(v(VideosMsg::Remove(0)));
+    assert!(app.videos.images.contains_key(Path::new("/cache/0.png")));
+    let _ = app.update(v(VideosMsg::Remove(0)));
+    assert!(!app.videos.images.contains_key(Path::new("/cache/0.png")));
+}
