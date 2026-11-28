@@ -285,7 +285,8 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   the as-is flag per path.
 - Config paths are unchanged from 1.x. Config is TOML in the OS config dir.
   `Config` has `hymns_url`, `libraries`, `download_dir`, `language`,
-  `active_theme`, `output_display`, and `bible_version`.
+  `active_theme`, `output_display`, `bible_version`, `bible_extra`, and
+  `bible_separator`.
 - `i18n.rs` has a `Strings` struct per language, En, It, and Ro. A new UI
   string fails to compile until all three languages have it.
 - `downloader.rs` finds `yt-dlp` and `ffmpeg` on `PATH` or in the data
@@ -314,6 +315,13 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   `ResolvedLine` whose box has `wrap` set, numbers as `superscript` runs.
   Hymn boxes keep `wrap` off so the author's line breaks hold. The verse box
   carries `max_pt`, `VERSE_MAX_PT` at 40, the ceiling for an auto size.
+- Up to `MAX_VERSIONS` versions share one slide. The main version drives the
+  books, the search, and the history. `Config.bible_extra` lists the extra
+  codes in order and `BibleState.extra` holds the loaded ones.
+  `merge_versions` joins each verse with the same verse of every extra. The
+  join is `Config.bible_separator` or a new line when it is `None`. Merged
+  slides set `stacked` on `SlideContent::Verses`. Then `fits_heuristic`
+  counts each forced line break as a line of its own.
 
 ### As-is pipeline
 

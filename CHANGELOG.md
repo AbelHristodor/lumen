@@ -12,6 +12,12 @@
 - A selected video shows its first frame in the preview before Play is pressed.
 - Long file names in the deck are cut in the middle with an ellipsis and keep their extension.
 
+### Bible
+
+- Show the same verses in up to three versions on one slide. Add a version next to the main picker and remove it with its X.
+- Pick what joins the versions of a verse: a new line or a symbol like `~`. Each verse starts on its own line.
+- The Live strip names every version shown.
+
 ### App
 
 - The Lumen wordmark uses Inter, the same font as the rest of the window.
