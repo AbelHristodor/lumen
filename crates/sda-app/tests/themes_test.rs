@@ -3,7 +3,7 @@ use iced::{Settings, Size};
 use iced_test::Simulator;
 use sda_app::msg::themes::Sample;
 use sda_app::msg::themes::{BgKind, ColorField, DraftEdit, ThemesMsg};
-use sda_app::state::themes::{COLOR_INHERIT_ID, SCENE_COLOR_IDS, sorted_themes};
+use sda_app::state::themes::{COLOR_INHERIT_ID, PICKER_SURFACE_ID, SCENE_COLOR_IDS, sorted_themes};
 use sda_app::{App, Msg, Tab};
 use sda_core::theme::VAlign;
 use sda_core::theme::{Background, Prop, Rgba, SceneKind, Theme, TransitionKind};
@@ -598,4 +598,96 @@ fn a_saved_scene_theme_loads_back_equal() {
             ..
         }
     ));
+}
+
+#[test]
+fn a_click_on_a_swatch_opens_the_picker() {
+    let mut app = themes_app();
+    assert!(app.themes.picker.is_none());
+    {
+        let mut ui = tall(&app);
+        ui.click(Id::from(ColorField::BgSolid.swatch_id())).unwrap();
+        for m in ui.into_messages() {
+            let _ = app.update(m);
+        }
+    }
+    let p = app.themes.picker.as_ref().expect("the picker is open");
+    assert_eq!(p.field, ColorField::BgSolid);
+    assert_eq!(p.before, Rgba::BLACK);
+    // The card draws and Escape closes it.
+    let close = app.core.strings.close.clone();
+    assert!(tall(&app).find(&*close).is_ok());
+    let _ = app.update(Msg::Clear);
+    assert!(app.themes.picker.is_none());
+}
+
+#[test]
+fn a_picker_change_reaches_a_scene_slot() {
+    let mut app = themes_app();
+    send(&mut app, ThemesMsg::Draft(DraftEdit::BgKind(BgKind::Scene)));
+    let slot = ColorField::BgScene(2);
+    send(&mut app, ThemesMsg::PickerOpen(slot, Rgba::BLACK));
+    send(&mut app, ThemesMsg::PickerHsv(120.0, 1.0, 1.0));
+    assert!(matches!(
+        &app.themes.draft.background,
+        Background::Scene { colors, .. } if colors[2] == Rgba::new(0, 255, 0, 255)
+    ));
+    assert_eq!(app.themes.preview.theme, app.themes.draft);
+    // A typed hex moves the picker too.
+    send(&mut app, ThemesMsg::Hex(slot, "#0000FF".into()));
+    assert_eq!(app.themes.picker.as_ref().unwrap().hsv, (240.0, 1.0, 1.0));
+    // Black has no hue of its own, so the picker keeps the one it had.
+    send(&mut app, ThemesMsg::PickerSet(Rgba::BLACK));
+    assert_eq!(app.themes.picker.as_ref().unwrap().hsv.0, 240.0);
+    send(&mut app, ThemesMsg::PickerClose);
+    assert!(app.themes.picker.is_none());
+}
+
+#[test]
+fn the_picker_keeps_the_alpha_of_a_shadow() {
+    let mut app = themes_app();
+    send(&mut app, ThemesMsg::Draft(DraftEdit::ShadowOn(true)));
+    send(
+        &mut app,
+        ThemesMsg::Draft(DraftEdit::ShadowColor(Rgba::new(0, 0, 0, 140))),
+    );
+    send(
+        &mut app,
+        ThemesMsg::PickerOpen(ColorField::Shadow, Rgba::new(0, 0, 0, 140)),
+    );
+    send(&mut app, ThemesMsg::PickerHsv(0.0, 1.0, 1.0));
+    assert_eq!(
+        app.themes.draft.text.shadow.unwrap().color,
+        Rgba::new(255, 0, 0, 140)
+    );
+}
+
+#[test]
+fn a_press_on_the_picker_surface_picks_that_color() {
+    let mut app = themes_app();
+    send(
+        &mut app,
+        ThemesMsg::PickerOpen(ColorField::BgSolid, Rgba::new(255, 0, 0, 255)),
+    );
+    let picked = {
+        let mut ui = tall(&app);
+        let b = ui.find(Id::new(PICKER_SURFACE_ID)).unwrap().bounds();
+        // Three quarters across and a quarter down the square, which is
+        // 150 tall at the top of the surface.
+        ui.point_at(iced::Point::new(b.x + b.width * 0.75, b.y + 37.5));
+        ui.simulate(iced_test::simulator::click());
+        ui.into_messages().collect::<Vec<_>>()
+    };
+    let hsv = picked.iter().find_map(|m| match m {
+        Msg::Themes(ThemesMsg::PickerHsv(h, s, v)) => Some((*h, *s, *v)),
+        _ => None,
+    });
+    assert_eq!(hsv, Some((0.0, 0.75, 0.75)), "{picked:?}");
+    for m in picked {
+        let _ = app.update(m);
+    }
+    assert_eq!(
+        app.themes.draft.background,
+        Background::Solid(Rgba::from_hsv(0.0, 0.75, 0.75))
+    );
 }

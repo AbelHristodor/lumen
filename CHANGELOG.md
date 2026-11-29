@@ -23,6 +23,7 @@
 - New Scene backgrounds, drawn live: Light rays, Bokeh, Silk, Aurora, Mist, Water and Stars. Each has its own colors, speed and intensity in the theme editor.
 - Ten new themes use them: Glory, Nave, Vespers, Advent, Grace, Covenant, Northern Lights, Still Waters, Morning Mist and Firmament.
 - Five new fonts: Playfair Display, Literata, Jost, Nunito Sans and Cinzel.
+- Click the color square next to any color in the theme editor to open a color picker. Drag in it and the preview follows. It also offers the colors the theme already uses.
 
 ### App
 

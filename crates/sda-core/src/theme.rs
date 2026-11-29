@@ -43,6 +43,48 @@ impl Rgba {
         let b = u8::from_str_radix(&h[4..6], 16).ok()?;
         Some(Rgba::new(r, g, b, 255))
     }
+
+    /// Hue in degrees from 0 to 360, saturation and value from 0 to 1.
+    /// Alpha is dropped. A grey has hue 0.
+    pub fn to_hsv(&self) -> (f32, f32, f32) {
+        let (r, g, b) = (
+            self.r as f32 / 255.0,
+            self.g as f32 / 255.0,
+            self.b as f32 / 255.0,
+        );
+        let max = r.max(g).max(b);
+        let d = max - r.min(g).min(b);
+        let h = if d == 0.0 {
+            0.0
+        } else if max == r {
+            60.0 * ((g - b) / d).rem_euclid(6.0)
+        } else if max == g {
+            60.0 * ((b - r) / d + 2.0)
+        } else {
+            60.0 * ((r - g) / d + 4.0)
+        };
+        let s = if max == 0.0 { 0.0 } else { d / max };
+        (h, s, max)
+    }
+
+    /// The opaque color of a hue in degrees and a saturation and value from
+    /// 0 to 1. The hue wraps and the other two are clamped.
+    pub fn from_hsv(h: f32, s: f32, v: f32) -> Rgba {
+        let h = h.rem_euclid(360.0) / 60.0;
+        let (s, v) = (s.clamp(0.0, 1.0), v.clamp(0.0, 1.0));
+        let c = v * s;
+        let x = c * (1.0 - (h.rem_euclid(2.0) - 1.0).abs());
+        let (r, g, b) = match h as u32 {
+            0 => (c, x, 0.0),
+            1 => (x, c, 0.0),
+            2 => (0.0, c, x),
+            3 => (0.0, x, c),
+            4 => (x, 0.0, c),
+            _ => (c, 0.0, x),
+        };
+        let byte = |f: f32| ((f + v - c) * 255.0).round() as u8;
+        Rgba::new(byte(r), byte(g), byte(b), 255)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

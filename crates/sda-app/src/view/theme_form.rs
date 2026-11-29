@@ -12,7 +12,8 @@ use crate::view::themes::to_color;
 use crate::widgets::card::card;
 use crate::widgets::segmented::segmented;
 use iced::widget::{
-    Column, Row, checkbox, column, container, pick_list, row, slider, space, text, text_input,
+    Column, Row, TextInput, button, checkbox, column, container, pick_list, row, slider, space,
+    text, text_input,
 };
 use iced::{Alignment, Border, Element, Fill};
 use sda_core::i18n::Strings;
@@ -172,30 +173,54 @@ fn slide<'a>(
     .into()
 }
 
-fn color_field<'a>(app: &'a App, which: ColorField, current: Rgba) -> Element<'a, Msg> {
+/// A square of `color`. With a `msg` it is a button that sends it, and its
+/// edge lights up under the pointer. Without one it only shows the color.
+pub fn swatch<'a>(color: Rgba, size: f32, msg: Option<Msg>) -> Element<'a, Msg> {
+    let fill = to_color(Rgba { a: 255, ..color });
+    button(space::horizontal())
+        .width(size)
+        .height(size)
+        .padding(0)
+        .style(move |_, status| {
+            let p = ui_theme::palette();
+            let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: Some(fill.into()),
+                border: Border {
+                    color: if hot { p.accent } else { p.muted },
+                    width: if hot { 2.0 } else { 1.0 },
+                    radius: 4.0.into(),
+                },
+                ..button::Style::default()
+            }
+        })
+        .on_press_maybe(msg)
+        .into()
+}
+
+/// The hex text field of one color. Half typed text stays as typed.
+pub fn hex_input<'a>(app: &'a App, which: ColorField, current: Rgba) -> TextInput<'a, Msg> {
     let value = match &app.themes.hex_edit {
         Some((f, t)) if *f == which => t.clone(),
         _ => current.to_hex(),
     };
-    let color = to_color(current);
-    let swatch = container(space::horizontal())
-        .width(24)
-        .height(24)
-        .style(move |_| container::Style {
-            background: Some(color.into()),
-            border: Border {
-                color: ui_theme::palette().muted,
-                width: 1.0,
-                radius: 4.0.into(),
-            },
-            ..container::Style::default()
-        });
-    let mut hex = text_input("#RRGGBB", &value)
+    text_input("#RRGGBB", &value)
         .on_input(move |t| Msg::Themes(ThemesMsg::Hex(which, t)))
         .style(ui_theme::input)
         .size(13)
         .padding(6)
-        .width(100);
+        .width(100)
+}
+
+fn color_field<'a>(app: &'a App, which: ColorField, current: Rgba) -> Element<'a, Msg> {
+    // A click on the swatch opens the color picker on this field.
+    let swatch = container(swatch(
+        current,
+        24.0,
+        Some(Msg::Themes(ThemesMsg::PickerOpen(which, current))),
+    ))
+    .id(iced::widget::Id::from(which.swatch_id()));
+    let mut hex = hex_input(app, which, current);
     // Scene slots carry an id so a test can count them.
     if let ColorField::BgScene(i) = which
         && let Some(id) = SCENE_COLOR_IDS.get(i)

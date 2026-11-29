@@ -24,6 +24,8 @@ use std::time::{Duration, Instant};
 
 /// Widget id of the Inherit checkbox next to the text color control.
 pub const COLOR_INHERIT_ID: &str = "theme-inherit-color";
+/// Widget id of the drag surface of the color picker.
+pub const PICKER_SURFACE_ID: &str = "theme-picker-surface";
 /// Widget ids of the hex inputs of the four scene color slots.
 pub const SCENE_COLOR_IDS: [&str; 4] = [
     "theme-scene-color-0",
@@ -50,6 +52,34 @@ pub struct InheritStash {
     pub margin: Option<f32>,
 }
 
+/// The open color picker. It keeps hue, saturation and value itself, so
+/// the hue holds while a drag passes through grey or black.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Picker {
+    pub field: ColorField,
+    pub hsv: (f32, f32, f32),
+    /// The color the field had when the picker opened.
+    pub before: Rgba,
+}
+
+impl Picker {
+    /// The picked color with the alpha the field had.
+    pub fn color(&self) -> Rgba {
+        let (h, s, v) = self.hsv;
+        Rgba {
+            a: self.before.a,
+            ..Rgba::from_hsv(h, s, v)
+        }
+    }
+
+    /// Show `c`. A grey or a black has no hue, so the old one stays.
+    fn adopt(&mut self, c: Rgba) {
+        let (h, s, v) = c.to_hsv();
+        let h = if s == 0.0 || v == 0.0 { self.hsv.0 } else { h };
+        self.hsv = (h, s, v);
+    }
+}
+
 pub struct ThemesState {
     pub draft: Theme,
     /// Position of the draft in `sorted_themes`.
@@ -70,6 +100,8 @@ pub struct ThemesState {
     pub preview: LiveState,
     /// The color field being typed into and its raw text.
     pub hex_edit: Option<(ColorField, String)>,
+    /// The color picker, while it is open.
+    pub picker: Option<Picker>,
     /// True while the Tick chain runs.
     pub ticking: bool,
     /// Last store error, shown under the toolbar.
@@ -105,6 +137,7 @@ impl Default for ThemesState {
             sample: Sample::Hymn,
             preview,
             hex_edit: None,
+            picker: None,
             ticking: false,
             error: None,
             thumbs: HashMap::new(),
@@ -606,6 +639,7 @@ fn tick_later() -> Task<Msg> {
 /// The Themes tab was shown. Catches the preview up with the hymn picked in
 /// Present and starts the preview loop.
 pub fn opened(app: &mut App) -> Task<Msg> {
+    app.themes.picker = None;
     let preview = sync_preview(app);
     Task::batch([preview, ensure_ticking(app)])
 }
@@ -844,10 +878,48 @@ pub fn update(app: &mut App, msg: ThemesMsg) -> Task<Msg> {
             Task::none()
         }
         ThemesMsg::Hex(field, text) => {
-            if let Some(c) = Rgba::from_hex(text.trim()) {
+            if let Some(mut c) = Rgba::from_hex(text.trim()) {
+                // An open picker on this field follows the typed color and
+                // keeps the alpha the field had.
+                if let Some(p) = app.themes.picker.as_mut().filter(|p| p.field == field) {
+                    c.a = p.before.a;
+                    p.adopt(c);
+                }
                 apply(&mut app.themes, field.edit(c));
             }
             app.themes.hex_edit = Some((field, text));
+            Task::none()
+        }
+        ThemesMsg::PickerOpen(field, current) => {
+            app.themes.hex_edit = None;
+            app.themes.picker = Some(Picker {
+                field,
+                hsv: current.to_hsv(),
+                before: current,
+            });
+            Task::none()
+        }
+        ThemesMsg::PickerHsv(h, s, v) => {
+            if let Some(p) = &mut app.themes.picker {
+                p.hsv = (h, s, v);
+                let edit = p.field.edit(p.color());
+                app.themes.hex_edit = None;
+                apply(&mut app.themes, edit);
+            }
+            Task::none()
+        }
+        ThemesMsg::PickerSet(c) => {
+            if let Some(p) = &mut app.themes.picker {
+                let c = Rgba { a: p.before.a, ..c };
+                p.adopt(c);
+                let edit = p.field.edit(c);
+                app.themes.hex_edit = None;
+                apply(&mut app.themes, edit);
+            }
+            Task::none()
+        }
+        ThemesMsg::PickerClose => {
+            app.themes.picker = None;
             Task::none()
         }
         ThemesMsg::PickImage => {

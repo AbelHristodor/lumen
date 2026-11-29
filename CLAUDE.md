@@ -121,7 +121,7 @@ state/           core.rs, live.rs, present.rs, bible.rs, videos.rs,
 view/            shell.rs, live_strip.rs, present.rs, bible.rs, videos.rs,
                  themes.rs, theme_form.rs, settings.rs, screen_picker.rs,
                  projector.rs, placeholder.rs
-widgets/         scene_view.rs, card.rs, segmented.rs
+widgets/         scene_view.rs, card.rs, segmented.rs, color_picker.rs
 ui_theme.rs      palette, container and button styles
 shortcuts.rs     event filter
 displays.rs      display-info wrapper
@@ -202,6 +202,14 @@ cost nothing.
 - `i18n::Strings` has every UI string. Tabs take their label from it.
 - The Themes editor shows a Hymn or Bible sample. Verse and reference edits
   switch it to Bible.
+- Every color in the Themes editor is drawn by `color_field` in
+  `theme_form.rs`: a hex field and a swatch. A click on the swatch opens the
+  color picker, a card over the tab built by `picker_card` in
+  `view/themes.rs`. `ThemesState.picker` holds the field and its hue,
+  saturation and value. `widgets/color_picker.rs` is the canvas with the
+  square and the hue strip. It keeps no color and sends each drag as
+  `ThemesMsg::PickerHsv`. The picker keeps the alpha the field had. Escape
+  or a click outside closes it.
 - The Media tab holds a deck, `sda_core::deck::Deck`, of images, videos and
   pptx files. It flattens into one `Presentation` with `Source::Deck`. An
   image is `SlideContent::Image`, drawn contained on black. A video is

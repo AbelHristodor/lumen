@@ -261,3 +261,26 @@ fn a_font_label_is_the_name_people_see() {
     assert_eq!(Font::Bundled(BundledFont::Lora).label(), "Lora");
     assert_eq!(Font::System("Georgia".into()).label(), "Georgia");
 }
+
+#[test]
+fn hsv_round_trips_and_names_the_primaries() {
+    assert_eq!(Rgba::new(255, 0, 0, 255).to_hsv(), (0.0, 1.0, 1.0));
+    assert_eq!(Rgba::new(0, 255, 0, 255).to_hsv(), (120.0, 1.0, 1.0));
+    assert_eq!(Rgba::new(0, 0, 255, 255).to_hsv(), (240.0, 1.0, 1.0));
+    assert_eq!(Rgba::WHITE.to_hsv(), (0.0, 0.0, 1.0));
+    assert_eq!(Rgba::BLACK.to_hsv(), (0.0, 0.0, 0.0));
+    assert_eq!(Rgba::from_hsv(120.0, 1.0, 1.0), Rgba::new(0, 255, 0, 255));
+    // A hue of a full turn is red again and out of range values are clamped.
+    assert_eq!(Rgba::from_hsv(360.0, 1.0, 1.0), Rgba::new(255, 0, 0, 255));
+    assert_eq!(Rgba::from_hsv(0.0, 2.0, -1.0), Rgba::BLACK);
+    // Every color on a coarse grid survives the trip there and back.
+    for r in (0..=255u8).step_by(17) {
+        for g in (0..=255u8).step_by(17) {
+            for b in (0..=255u8).step_by(17) {
+                let c = Rgba::new(r, g, b, 255);
+                let (h, s, v) = c.to_hsv();
+                assert_eq!(Rgba::from_hsv(h, s, v), c, "{h} {s} {v}");
+            }
+        }
+    }
+}

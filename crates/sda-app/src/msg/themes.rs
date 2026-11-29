@@ -39,6 +39,11 @@ pub enum ColorField {
 }
 
 impl ColorField {
+    /// Widget id of the swatch button of this field.
+    pub fn swatch_id(self) -> String {
+        format!("color-swatch-{self:?}")
+    }
+
     /// The draft edit that applies a parsed color to this field.
     pub fn edit(self, c: Rgba) -> DraftEdit {
         match self {
@@ -129,4 +134,12 @@ pub enum ThemesMsg {
     Tick,
     /// Pick what the preview plays.
     Sample(Sample),
+    /// Open the color picker on a field that shows this color.
+    PickerOpen(ColorField, Rgba),
+    /// The picker surface was pressed or dragged to this hue, saturation
+    /// and value.
+    PickerHsv(f32, f32, f32),
+    /// A swatch in the picker was clicked.
+    PickerSet(Rgba),
+    PickerClose,
 }
