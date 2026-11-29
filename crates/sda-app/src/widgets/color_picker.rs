@@ -11,7 +11,7 @@ pub const WIDTH: f32 = 240.0;
 const SV_H: f32 = 150.0;
 const GAP: f32 = 10.0;
 const HUE_H: f32 = 14.0;
-pub const HEIGHT: f32 = SV_H + GAP + HUE_H;
+const HEIGHT: f32 = SV_H + GAP + HUE_H;
 const RADIUS: f32 = 4.0;
 
 /// Hue in degrees from 0 to 360, saturation and value from 0 to 1.
@@ -19,7 +19,7 @@ pub type Hsv = (f32, f32, f32);
 
 /// Which part a held mouse button is dragging.
 #[derive(Default, Clone, Copy, PartialEq)]
-pub enum Drag {
+enum Drag {
     #[default]
     None,
     Square,
@@ -49,6 +49,9 @@ impl<M> canvas::Program<M> for Surface<'_, M> {
     ) -> Option<canvas::Action<M>> {
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                // A new press ends any drag whose release was lost, for
+                // example when the window lost focus with the button held.
+                *drag = Drag::None;
                 let p = cursor.position_in(bounds)?;
                 *drag = if p.y <= SV_H {
                     Drag::Square

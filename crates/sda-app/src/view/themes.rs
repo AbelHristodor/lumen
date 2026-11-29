@@ -116,19 +116,15 @@ fn picker_card<'a>(app: &'a App, p: &'a Picker) -> Element<'a, Msg> {
     ]
     .spacing(ui_theme::SPACING)
     .width(color_picker::WIDTH);
-    // A light dim. The preview behind it must stay easy to judge.
-    let dim = |_: &iced::Theme| container::Style {
-        background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.25).into()),
-        ..container::Style::default()
-    };
+    // No dim behind the card. The preview must show the picked color as
+    // it will look on the wall.
     mouse_area(
         container(opaque(card(body)))
             .width(Fill)
             .height(Fill)
             .align_x(Alignment::End)
             .align_y(Alignment::Center)
-            .padding(ui_theme::SPACING * 2.0)
-            .style(dim),
+            .padding(ui_theme::SPACING * 2.0),
     )
     .on_press(Msg::Themes(ThemesMsg::PickerClose))
     .into()

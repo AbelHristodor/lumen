@@ -691,3 +691,37 @@ fn a_press_on_the_picker_surface_picks_that_color() {
         Background::Solid(Rgba::from_hsv(0.0, 0.75, 0.75))
     );
 }
+
+#[test]
+fn a_click_outside_the_picker_closes_it_and_the_gap_does_not() {
+    let mut app = themes_app();
+    send(
+        &mut app,
+        ThemesMsg::PickerOpen(ColorField::BgSolid, Rgba::new(255, 0, 0, 255)),
+    );
+    let press = |app: &App, at: fn(iced::Rectangle) -> iced::Point| {
+        let mut ui = tall(app);
+        let b = ui.find(Id::new(PICKER_SURFACE_ID)).unwrap().bounds();
+        ui.point_at(at(b));
+        ui.simulate(iced_test::simulator::click());
+        ui.into_messages().collect::<Vec<_>>()
+    };
+    // The gap between the square and the hue strip picks nothing and
+    // keeps the card open.
+    let gap = press(&app, |b| iced::Point::new(b.x + 20.0, b.y + 155.0));
+    assert!(
+        !gap.iter().any(|m| matches!(
+            m,
+            Msg::Themes(ThemesMsg::PickerClose | ThemesMsg::PickerHsv(..))
+        )),
+        "{gap:?}"
+    );
+    // A point on the tab well left of the card.
+    let outside = press(&app, |b| iced::Point::new(b.x - 400.0, b.y));
+    assert!(
+        outside
+            .iter()
+            .any(|m| matches!(m, Msg::Themes(ThemesMsg::PickerClose))),
+        "{outside:?}"
+    );
+}
