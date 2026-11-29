@@ -48,7 +48,7 @@ edition 2024 and let chains.
 - Releases are built by `.github/workflows/release.yml` by manual trigger only.
   It takes a `version` input like `v2.0.1` and a `publish` flag. Off means a
   dry run that keeps the packages as workflow artifacts. A `test` job runs
-  `cargo test --workspace` and clippy on `macos-14`, `windows-latest`, and
+  `cargo test --workspace` and clippy on `macos-15`, `windows-latest`, and
   `ubuntu-latest`, and fails when the tag is not the Cargo version. Release
   builds use fat LTO and opt-level "s" for size. Packaging jobs:
   - `macos`: builds both Apple targets, then `packaging/macos/package.sh`
