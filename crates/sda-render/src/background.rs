@@ -1,11 +1,11 @@
-//! Background pipelines: solid color, drifting gradient, and floating
-//! particles. All three are vertex buffer free passes that share one uniform
-//! block layout, so `UniformPass` holds the wgpu plumbing and each pipeline
-//! only fills its uniform. The uniform buffer itself lives in a `UniformSlot`
+//! Background pipelines: solid color, drifting gradient, floating
+//! particles, and shader scenes. All four are vertex buffer free passes that
+//! share one uniform block layout, so `UniformPass` holds the wgpu plumbing
+//! and each pipeline only fills its uniform. The uniform buffer itself lives in a `UniformSlot`
 //! owned by the caller, so many scenes can be prepared before any draws.
 
 use crate::{UniformSlot, srgb_constant};
-use sda_core::theme::Rgba;
+use sda_core::theme::{Rgba, SceneKind};
 
 /// Most stops a gradient can carry. Matches the array in `gradient.wgsl`.
 pub const MAX_STOPS: usize = 8;
@@ -279,5 +279,102 @@ impl ParticlesPipeline {
         if count > 0 {
             self.0.draw(pass, slot, count * 6);
         }
+    }
+}
+
+/// Uniform block for the scene shader. Colors are encoded sRGB and their
+/// alpha is unused. `kind` picks the scene in `main.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct SceneUniform {
+    colors: [[f32; 4]; 4],
+    viewport: [f32; 2],
+    time: f32,
+    intensity: f32,
+    opacity: f32,
+    kind: u32,
+    _pad: [f32; 2],
+}
+
+/// Seconds added to the scene clock so the still at time 0, which every
+/// thumbnail shows, is a good frame.
+fn time_offset(kind: SceneKind) -> f32 {
+    match kind {
+        SceneKind::Rays => 12.0,
+        SceneKind::Bokeh => 30.0,
+        SceneKind::Silk => 47.0,
+        SceneKind::Aurora => 21.0,
+        SceneKind::Mist => 60.0,
+        SceneKind::Water => 9.0,
+        SceneKind::Stars => 5.0,
+    }
+}
+
+/// Every shader scene. One pipeline draws them all and the uniform says
+/// which one.
+pub struct ScenePipeline(UniformPass);
+
+impl ScenePipeline {
+    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+        let source = concat!(
+            include_str!("../shaders/scene/common.wgsl"),
+            include_str!("../shaders/scene/silk.wgsl"),
+            include_str!("../shaders/scene/rays.wgsl"),
+            include_str!("../shaders/scene/water.wgsl"),
+            include_str!("../shaders/scene/bokeh.wgsl"),
+            include_str!("../shaders/scene/stars.wgsl"),
+            include_str!("../shaders/scene/aurora.wgsl"),
+            include_str!("../shaders/scene/mist.wgsl"),
+            include_str!("../shaders/scene/main.wgsl"),
+        );
+        ScenePipeline(UniformPass::new(
+            device,
+            format,
+            "scene",
+            source,
+            size_of::<SceneUniform>() as u64,
+            None,
+        ))
+    }
+
+    pub fn slot(&self, device: &wgpu::Device) -> UniformSlot {
+        self.0.slot(device)
+    }
+
+    /// `now_secs` is the scene clock. `size` is the scene size in pixels
+    /// and gives the aspect ratio.
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare(
+        &self,
+        queue: &wgpu::Queue,
+        slot: &UniformSlot,
+        kind: SceneKind,
+        colors: &[Rgba; 4],
+        speed: f32,
+        intensity: f32,
+        now_secs: f32,
+        size: (u32, u32),
+        opacity: f32,
+    ) {
+        self.0.write(
+            queue,
+            slot,
+            &SceneUniform {
+                colors: colors.map(|c| encoded(c, 1.0)),
+                viewport: [size.0 as f32, size.1 as f32],
+                // ponytail: f32 seconds lose precision after days of uptime
+                // and a speed change makes the scene jump. Keep a phase per
+                // scene in f64 if either ever shows.
+                time: speed * now_secs + time_offset(kind),
+                intensity: intensity.clamp(0.0, 1.0),
+                opacity: opacity.clamp(0.0, 1.0),
+                kind: kind as u32,
+                _pad: [0.0; 2],
+            },
+        );
+    }
+
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, slot: &UniformSlot) {
+        self.0.draw(pass, slot, 3);
     }
 }

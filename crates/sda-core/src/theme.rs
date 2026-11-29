@@ -43,6 +43,48 @@ impl Rgba {
         let b = u8::from_str_radix(&h[4..6], 16).ok()?;
         Some(Rgba::new(r, g, b, 255))
     }
+
+    /// Hue in degrees from 0 to 360, saturation and value from 0 to 1.
+    /// Alpha is dropped. A grey has hue 0.
+    pub fn to_hsv(&self) -> (f32, f32, f32) {
+        let (r, g, b) = (
+            self.r as f32 / 255.0,
+            self.g as f32 / 255.0,
+            self.b as f32 / 255.0,
+        );
+        let max = r.max(g).max(b);
+        let d = max - r.min(g).min(b);
+        let h = if d == 0.0 {
+            0.0
+        } else if max == r {
+            60.0 * ((g - b) / d).rem_euclid(6.0)
+        } else if max == g {
+            60.0 * ((b - r) / d + 2.0)
+        } else {
+            60.0 * ((r - g) / d + 4.0)
+        };
+        let s = if max == 0.0 { 0.0 } else { d / max };
+        (h, s, max)
+    }
+
+    /// The opaque color of a hue in degrees and a saturation and value from
+    /// 0 to 1. The hue wraps and the other two are clamped.
+    pub fn from_hsv(h: f32, s: f32, v: f32) -> Rgba {
+        let h = h.rem_euclid(360.0) / 60.0;
+        let (s, v) = (s.clamp(0.0, 1.0), v.clamp(0.0, 1.0));
+        let c = v * s;
+        let x = c * (1.0 - (h.rem_euclid(2.0) - 1.0).abs());
+        let (r, g, b) = match h as u32 {
+            0 => (c, x, 0.0),
+            1 => (x, c, 0.0),
+            2 => (0.0, c, x),
+            3 => (0.0, x, c),
+            4 => (x, 0.0, c),
+            _ => (c, 0.0, x),
+        };
+        let byte = |f: f32| ((f + v - c) * 255.0).round() as u8;
+        Rgba::new(byte(r), byte(g), byte(b), 255)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -84,22 +126,35 @@ pub enum BundledFont {
     NotoSerif,
     Lora,
     RobotoSlab,
+    PlayfairDisplay,
+    Literata,
+    Jost,
+    NunitoSans,
+    Cinzel,
 }
 
 impl BundledFont {
     /// Every bundled font in display order.
-    pub fn all() -> [BundledFont; 4] {
+    pub fn all() -> [BundledFont; 9] {
         [
             BundledFont::Inter,
             BundledFont::NotoSerif,
             BundledFont::Lora,
             BundledFont::RobotoSlab,
+            BundledFont::PlayfairDisplay,
+            BundledFont::Literata,
+            BundledFont::Jost,
+            BundledFont::NunitoSans,
+            BundledFont::Cinzel,
         ]
     }
 
-    /// Human readable font name.
+    /// The name shown to people.
     pub fn label(self) -> &'static str {
-        self.family()
+        match self {
+            BundledFont::Jost => "Jost",
+            _ => self.family(),
+        }
     }
 
     /// Family name as registered with the text engine.
@@ -109,6 +164,12 @@ impl BundledFont {
             BundledFont::NotoSerif => "Noto Serif",
             BundledFont::Lora => "Lora",
             BundledFont::RobotoSlab => "Roboto Slab",
+            BundledFont::PlayfairDisplay => "Playfair Display",
+            BundledFont::Literata => "Literata",
+            // The foundry files name the family with an asterisk.
+            BundledFont::Jost => "Jost*",
+            BundledFont::NunitoSans => "Nunito Sans",
+            BundledFont::Cinzel => "Cinzel",
         }
     }
 }
@@ -124,6 +185,15 @@ impl Font {
     pub fn family(&self) -> &str {
         match self {
             Font::Bundled(f) => f.family(),
+            Font::System(s) => s,
+        }
+    }
+
+    /// The name shown to people. Differs from `family` only for a bundled
+    /// font whose files carry another name.
+    pub fn label(&self) -> &str {
+        match self {
+            Font::Bundled(f) => f.label(),
             Font::System(s) => s,
         }
     }
@@ -240,6 +310,43 @@ impl Hash for TextStyle {
     }
 }
 
+/// A procedural animated background. The order is the `kind` index in
+/// `shaders/scene/main.wgsl`, so new kinds go at the end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SceneKind {
+    Rays,
+    Bokeh,
+    Silk,
+    Aurora,
+    Mist,
+    Water,
+    Stars,
+}
+
+impl SceneKind {
+    /// Every scene in display order.
+    pub fn all() -> [SceneKind; 7] {
+        [
+            SceneKind::Rays,
+            SceneKind::Bokeh,
+            SceneKind::Silk,
+            SceneKind::Aurora,
+            SceneKind::Mist,
+            SceneKind::Water,
+            SceneKind::Stars,
+        ]
+    }
+
+    /// How many of the four color slots the scene reads. Slot 0 is the base.
+    pub fn color_count(self) -> usize {
+        match self {
+            SceneKind::Rays | SceneKind::Water => 2,
+            SceneKind::Bokeh | SceneKind::Aurora | SceneKind::Mist | SceneKind::Stars => 3,
+            SceneKind::Silk => 4,
+        }
+    }
+}
+
 /// What is drawn behind the text.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Background {
@@ -259,6 +366,14 @@ pub enum Background {
     Video {
         path: PathBuf,
     },
+    /// A shader scene. Slot 0 of `colors` is the base. The scene reads only
+    /// the first `color_count` slots of its kind.
+    Scene {
+        kind: SceneKind,
+        colors: [Rgba; 4],
+        speed: f32,
+        intensity: f32,
+    },
 }
 
 impl Background {
@@ -269,6 +384,7 @@ impl Background {
             Background::Particles { .. } => "Particles",
             Background::Image(_) => "Image",
             Background::Video { .. } => "Video",
+            Background::Scene { .. } => "Scene",
         }
     }
 
@@ -277,6 +393,7 @@ impl Background {
         match self {
             Background::Gradient { drift, .. } => *drift > 0.0,
             Background::Particles { .. } | Background::Video { .. } => true,
+            Background::Scene { speed, .. } => *speed > 0.0,
             Background::Solid(_) | Background::Image(_) => false,
         }
     }
@@ -321,6 +438,18 @@ impl Hash for Background {
             Background::Video { path } => {
                 4u8.hash(h);
                 path.hash(h);
+            }
+            Background::Scene {
+                kind,
+                colors,
+                speed,
+                intensity,
+            } => {
+                5u8.hash(h);
+                kind.hash(h);
+                colors.hash(h);
+                speed.to_bits().hash(h);
+                intensity.to_bits().hash(h);
             }
         }
     }

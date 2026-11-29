@@ -68,11 +68,13 @@ search box. Type `plecati`, press Enter, and *Plecaţi-vă* is on the wall.
 
 ### Themes
 
-- Fourteen themes come with the app.
-- Make your own with a solid color, a gradient, particles, a photo or a
-  looping video behind the text.
-- Pick one of four bundled fonts or any font on your computer. Set the size,
+- Twenty four themes come with the app. Ten of them have a moving scene
+  behind the text: light rays, bokeh, silk, aurora, mist, water or stars.
+- Make your own with a solid color, a gradient, particles, a scene, a photo
+  or a looping video behind the text.
+- Pick one of nine bundled fonts or any font on your computer. Set the size,
   alignment, spacing, shadow and outline.
+- Click a color square to pick the color by eye.
 - A theme can keep the look of the original slide or replace it.
 - Move between slides with a fade, slide, scale or blur.
 - The operator window has four color themes of its own. One of them is light.
@@ -206,5 +208,7 @@ written there with a backtrace.
 
 ### Fonts
 
-Inter, Noto Serif, and Lora use the SIL Open Font License. Roboto Slab uses the
-Apache 2.0 license.
+Inter, Noto Serif, Lora, Playfair Display, Literata, Jost, Nunito Sans, and Cinzel
+use the SIL Open Font License. Roboto Slab uses the Apache 2.0 license.
+
+The Silk and Water scenes follow math from Paper Shaders, Apache 2.0.

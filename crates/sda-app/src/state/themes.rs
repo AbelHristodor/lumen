@@ -14,8 +14,8 @@ use sda_core::model::{Paragraph, Run, Slide, TextBox};
 use sda_core::present::{Presentation, Source};
 use sda_core::resolve::{ResolvedSlide, SlideContent, resolve};
 use sda_core::theme::{
-    Background, BundledFont, Font, HAlign, Outline, Prop, Rgba, Shadow, TextSize, TextStyle, Theme,
-    store,
+    Background, BundledFont, Font, HAlign, Outline, Prop, Rgba, SceneKind, Shadow, TextSize,
+    TextStyle, Theme, store,
 };
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -24,6 +24,15 @@ use std::time::{Duration, Instant};
 
 /// Widget id of the Inherit checkbox next to the text color control.
 pub const COLOR_INHERIT_ID: &str = "theme-inherit-color";
+/// Widget id of the drag surface of the color picker.
+pub const PICKER_SURFACE_ID: &str = "theme-picker-surface";
+/// Widget ids of the hex inputs of the four scene color slots.
+pub const SCENE_COLOR_IDS: [&str; 4] = [
+    "theme-scene-color-0",
+    "theme-scene-color-1",
+    "theme-scene-color-2",
+    "theme-scene-color-3",
+];
 /// Sample line shown as the current preview slide.
 pub const PREVIEW_SAMPLE: &str = "Cerul, pământul se vor topi!";
 /// How often the preview swaps its two sample slides.
@@ -41,6 +50,34 @@ pub struct InheritStash {
     pub h_align: Option<HAlign>,
     pub line_spacing: Option<f32>,
     pub margin: Option<f32>,
+}
+
+/// The open color picker. It keeps hue, saturation and value itself, so
+/// the hue holds while a drag passes through grey or black.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Picker {
+    pub field: ColorField,
+    pub hsv: (f32, f32, f32),
+    /// The color the field had when the picker opened.
+    pub before: Rgba,
+}
+
+impl Picker {
+    /// The picked color with the alpha the field had.
+    pub fn color(&self) -> Rgba {
+        let (h, s, v) = self.hsv;
+        Rgba {
+            a: self.before.a,
+            ..Rgba::from_hsv(h, s, v)
+        }
+    }
+
+    /// Show `c`. A grey or a black has no hue, so the old one stays.
+    fn adopt(&mut self, c: Rgba) {
+        let (h, s, v) = c.to_hsv();
+        let h = if s == 0.0 || v == 0.0 { self.hsv.0 } else { h };
+        self.hsv = (h, s, v);
+    }
 }
 
 pub struct ThemesState {
@@ -63,6 +100,8 @@ pub struct ThemesState {
     pub preview: LiveState,
     /// The color field being typed into and its raw text.
     pub hex_edit: Option<(ColorField, String)>,
+    /// The color picker, while it is open.
+    pub picker: Option<Picker>,
     /// True while the Tick chain runs.
     pub ticking: bool,
     /// Last store error, shown under the toolbar.
@@ -98,6 +137,7 @@ impl Default for ThemesState {
             sample: Sample::Hymn,
             preview,
             hex_edit: None,
+            picker: None,
             ticking: false,
             error: None,
             thumbs: HashMap::new(),
@@ -269,6 +309,7 @@ fn base_color(bg: &Background) -> Rgba {
         Background::Solid(c) => *c,
         Background::Gradient { stops, .. } => stops.first().map_or(Rgba::BLACK, |s| s.1),
         Background::Particles { base, .. } => *base,
+        Background::Scene { colors, .. } => colors[0],
         Background::Image(_) | Background::Video { .. } => Rgba::BLACK,
     }
 }
@@ -294,6 +335,19 @@ fn background_of_kind(kind: BgKind, current: &Background) -> Background {
         },
         BgKind::Image => Background::Image(path),
         BgKind::Video => Background::Video { path },
+        // A calm Silk on the old base color. The other three slots are the
+        // teal, violet and navy of the Covenant theme.
+        BgKind::Scene => Background::Scene {
+            kind: SceneKind::Silk,
+            colors: [
+                base,
+                Rgba::new(0x0E, 0x4B, 0x5A, 255),
+                Rgba::new(0x3A, 0x2E, 0x7A, 255),
+                Rgba::new(0x07, 0x10, 0x22, 255),
+            ],
+            speed: 1.0,
+            intensity: 0.7,
+        },
     }
 }
 
@@ -304,6 +358,7 @@ pub fn bg_kind(bg: &Background) -> BgKind {
         Background::Particles { .. } => BgKind::Particles,
         Background::Image(_) => BgKind::Image,
         Background::Video { .. } => BgKind::Video,
+        Background::Scene { .. } => BgKind::Scene,
     }
 }
 
@@ -465,6 +520,29 @@ pub fn apply(st: &mut ThemesState, e: DraftEdit) {
                 *speed = v;
             }
         }
+        DraftEdit::BgSceneKind(k) => {
+            if let Background::Scene { kind, .. } = &mut d.background {
+                *kind = k;
+                st.hex_edit = None;
+            }
+        }
+        DraftEdit::BgSceneColor(i, c) => {
+            if let Background::Scene { colors, .. } = &mut d.background
+                && let Some(slot) = colors.get_mut(i)
+            {
+                *slot = c;
+            }
+        }
+        DraftEdit::BgSceneSpeed(v) => {
+            if let Background::Scene { speed, .. } = &mut d.background {
+                *speed = v;
+            }
+        }
+        DraftEdit::BgSceneIntensity(v) => {
+            if let Background::Scene { intensity, .. } = &mut d.background {
+                *intensity = v;
+            }
+        }
         DraftEdit::BgOpacity(v) => d.background_opacity = v,
         DraftEdit::TransitionKind(k) => d.transition.kind = k,
         DraftEdit::Duration(ms) => d.transition.duration_ms = ms,
@@ -561,6 +639,7 @@ fn tick_later() -> Task<Msg> {
 /// The Themes tab was shown. Catches the preview up with the hymn picked in
 /// Present and starts the preview loop.
 pub fn opened(app: &mut App) -> Task<Msg> {
+    app.themes.picker = None;
     let preview = sync_preview(app);
     Task::batch([preview, ensure_ticking(app)])
 }
@@ -799,10 +878,48 @@ pub fn update(app: &mut App, msg: ThemesMsg) -> Task<Msg> {
             Task::none()
         }
         ThemesMsg::Hex(field, text) => {
-            if let Some(c) = Rgba::from_hex(text.trim()) {
+            if let Some(mut c) = Rgba::from_hex(text.trim()) {
+                // An open picker on this field follows the typed color and
+                // keeps the alpha the field had.
+                if let Some(p) = app.themes.picker.as_mut().filter(|p| p.field == field) {
+                    c.a = p.before.a;
+                    p.adopt(c);
+                }
                 apply(&mut app.themes, field.edit(c));
             }
             app.themes.hex_edit = Some((field, text));
+            Task::none()
+        }
+        ThemesMsg::PickerOpen(field, current) => {
+            app.themes.hex_edit = None;
+            app.themes.picker = Some(Picker {
+                field,
+                hsv: current.to_hsv(),
+                before: current,
+            });
+            Task::none()
+        }
+        ThemesMsg::PickerHsv(h, s, v) => {
+            if let Some(p) = &mut app.themes.picker {
+                p.hsv = (h, s, v);
+                let edit = p.field.edit(p.color());
+                app.themes.hex_edit = None;
+                apply(&mut app.themes, edit);
+            }
+            Task::none()
+        }
+        ThemesMsg::PickerSet(c) => {
+            if let Some(p) = &mut app.themes.picker {
+                let c = Rgba { a: p.before.a, ..c };
+                p.adopt(c);
+                let edit = p.field.edit(c);
+                app.themes.hex_edit = None;
+                apply(&mut app.themes, edit);
+            }
+            Task::none()
+        }
+        ThemesMsg::PickerClose => {
+            app.themes.picker = None;
             Task::none()
         }
         ThemesMsg::PickImage => {

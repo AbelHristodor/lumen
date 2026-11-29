@@ -6,19 +6,20 @@ use crate::app::App;
 use crate::msg::Msg;
 use crate::msg::themes::{BgKind, ColorField, DraftEdit, ThemesMsg};
 use crate::state::present::selected_hymn;
-use crate::state::themes::{COLOR_INHERIT_ID, bg_kind};
+use crate::state::themes::{COLOR_INHERIT_ID, SCENE_COLOR_IDS, bg_kind};
 use crate::ui_theme;
 use crate::view::themes::to_color;
 use crate::widgets::card::card;
 use crate::widgets::segmented::segmented;
 use iced::widget::{
-    Column, Row, checkbox, column, container, pick_list, row, slider, space, text, text_input,
+    Column, Row, TextInput, button, checkbox, column, container, pick_list, row, slider, space,
+    text, text_input,
 };
 use iced::{Alignment, Border, Element, Fill};
 use sda_core::i18n::Strings;
 use sda_core::theme::{
-    Background, BundledFont, Direction, Easing, Font, HAlign, Prop, Rgba, TextSize, TextStyle,
-    Theme, TransitionKind, VAlign,
+    Background, BundledFont, Direction, Easing, Font, HAlign, Prop, Rgba, SceneKind, TextSize,
+    TextStyle, Theme, TransitionKind, VAlign,
 };
 use std::fmt;
 
@@ -172,36 +173,64 @@ fn slide<'a>(
     .into()
 }
 
-fn color_field<'a>(app: &'a App, which: ColorField, current: Rgba) -> Element<'a, Msg> {
+/// A square of `color`. With a `msg` it is a button that sends it, and its
+/// edge lights up under the pointer. Without one it only shows the color.
+pub fn swatch<'a>(color: Rgba, size: f32, msg: Option<Msg>) -> Element<'a, Msg> {
+    let fill = to_color(Rgba { a: 255, ..color });
+    button(space::horizontal())
+        .width(size)
+        .height(size)
+        .padding(0)
+        .style(move |_, status| {
+            let p = ui_theme::palette();
+            let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: Some(fill.into()),
+                border: Border {
+                    color: if hot { p.accent } else { p.muted },
+                    width: if hot { 2.0 } else { 1.0 },
+                    radius: 4.0.into(),
+                },
+                ..button::Style::default()
+            }
+        })
+        .on_press_maybe(msg)
+        .into()
+}
+
+/// The hex text field of one color. Half typed text stays as typed.
+pub fn hex_input<'a>(app: &'a App, which: ColorField, current: Rgba) -> TextInput<'a, Msg> {
     let value = match &app.themes.hex_edit {
         Some((f, t)) if *f == which => t.clone(),
         _ => current.to_hex(),
     };
-    let color = to_color(current);
-    let swatch = container(space::horizontal())
-        .width(24)
-        .height(24)
-        .style(move |_| container::Style {
-            background: Some(color.into()),
-            border: Border {
-                color: ui_theme::palette().muted,
-                width: 1.0,
-                radius: 4.0.into(),
-            },
-            ..container::Style::default()
-        });
-    row![
-        text_input("#RRGGBB", &value)
-            .on_input(move |t| Msg::Themes(ThemesMsg::Hex(which, t)))
-            .style(ui_theme::input)
-            .size(13)
-            .padding(6)
-            .width(100),
-        swatch,
-    ]
-    .spacing(ui_theme::SPACING / 2.0)
-    .align_y(Alignment::Center)
-    .into()
+    text_input("#RRGGBB", &value)
+        .on_input(move |t| Msg::Themes(ThemesMsg::Hex(which, t)))
+        .style(ui_theme::input)
+        .size(13)
+        .padding(6)
+        .width(100)
+}
+
+fn color_field<'a>(app: &'a App, which: ColorField, current: Rgba) -> Element<'a, Msg> {
+    // A click on the swatch opens the color picker on this field.
+    let swatch = container(swatch(
+        current,
+        24.0,
+        Some(Msg::Themes(ThemesMsg::PickerOpen(which, current))),
+    ))
+    .id(iced::widget::Id::from(which.swatch_id()));
+    let mut hex = hex_input(app, which, current);
+    // Scene slots carry an id so a test can count them.
+    if let ColorField::BgScene(i) = which
+        && let Some(id) = SCENE_COLOR_IDS.get(i)
+    {
+        hex = hex.id(iced::widget::Id::new(id));
+    }
+    row![hex, swatch]
+        .spacing(ui_theme::SPACING / 2.0)
+        .align_y(Alignment::Center)
+        .into()
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -209,7 +238,7 @@ struct FontChoice(Font);
 
 impl fmt::Display for FontChoice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.0.family())
+        f.write_str(self.0.label())
     }
 }
 
@@ -529,7 +558,7 @@ fn reference_section<'a>(app: &'a App, d: &'a Theme) -> Element<'a, Msg> {
         font: Some(
             r.font
                 .resolve(None, Font::Bundled(BundledFont::Inter))
-                .family()
+                .label()
                 .to_string(),
         ),
         size: Some(match r.size.resolve(None, TextSize::Auto) {
@@ -571,17 +600,31 @@ fn bg_kind_label(s: &Strings, kind: BgKind) -> &str {
         BgKind::Particles => &s.theme_bg_particles,
         BgKind::Image => &s.theme_bg_image,
         BgKind::Video => &s.theme_bg_video,
+        BgKind::Scene => &s.theme_bg_scene,
+    }
+}
+
+fn scene_label(s: &Strings, kind: SceneKind) -> &str {
+    match kind {
+        SceneKind::Rays => &s.scene_rays,
+        SceneKind::Bokeh => &s.scene_bokeh,
+        SceneKind::Silk => &s.scene_silk,
+        SceneKind::Aurora => &s.scene_aurora,
+        SceneKind::Mist => &s.scene_mist,
+        SceneKind::Water => &s.scene_water,
+        SceneKind::Stars => &s.scene_stars,
     }
 }
 
 fn background_section<'a>(app: &'a App, d: &'a Theme) -> Element<'a, Msg> {
     let s = &app.core.strings;
-    // A pick list like the transition kind below it. Five labels in a
+    // A pick list like the transition kind below it. Six labels in a
     // segmented row overflow the form column.
     let kinds: Vec<Choice<BgKind>> = [
         BgKind::Solid,
         BgKind::Gradient,
         BgKind::Particles,
+        BgKind::Scene,
         BgKind::Image,
         BgKind::Video,
     ]
@@ -680,6 +723,61 @@ fn background_section<'a>(app: &'a App, d: &'a Theme) -> Element<'a, Msg> {
                     *speed,
                     format!("{speed:.1} x"),
                     DraftEdit::BgParticleSpeed,
+                ),
+            ));
+        }
+        Background::Scene {
+            kind,
+            colors,
+            speed,
+            intensity,
+        } => {
+            let scenes: Vec<Choice<SceneKind>> = SceneKind::all()
+                .into_iter()
+                .map(|k| choice(k, scene_label(s, k)))
+                .collect();
+            let scene = pick_list(scenes, Some(choice(*kind, scene_label(s, *kind))), |k| {
+                edit(DraftEdit::BgSceneKind(k.value))
+            })
+            .style(ui_theme::picker)
+            .text_size(13)
+            .padding([4, 8]);
+            rows.push(field(&s.theme_bg_scene, scene));
+            // Two color fields per row. Four in one row overflow the form
+            // column.
+            let used = &colors[..kind.color_count()];
+            for (r, pair) in used.chunks(2).enumerate() {
+                let mut fields = Row::new()
+                    .spacing(ui_theme::SPACING)
+                    .align_y(Alignment::Center);
+                for (i, c) in pair.iter().enumerate() {
+                    fields = fields.push(color_field(app, ColorField::BgScene(r * 2 + i), *c));
+                }
+                let title = if r == 0 {
+                    s.theme_bg_color_label.as_str()
+                } else {
+                    ""
+                };
+                rows.push(field(title, fields));
+            }
+            rows.push(field(
+                &s.speed,
+                slide(
+                    0.0..=2.0,
+                    0.05,
+                    *speed,
+                    format!("{speed:.2} x"),
+                    DraftEdit::BgSceneSpeed,
+                ),
+            ));
+            rows.push(field(
+                &s.intensity,
+                slide(
+                    0.0..=1.0,
+                    0.05,
+                    *intensity,
+                    format!("{:.0} %", intensity * 100.0),
+                    DraftEdit::BgSceneIntensity,
                 ),
             ));
         }

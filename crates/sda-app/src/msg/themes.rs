@@ -1,6 +1,6 @@
 //! Themes tab messages. Owned by the Themes tab task.
 
-use sda_core::theme::{Easing, Font, HAlign, Rgba, TransitionKind, VAlign};
+use sda_core::theme::{Easing, Font, HAlign, Rgba, SceneKind, TransitionKind, VAlign};
 use std::path::PathBuf;
 
 /// Which background shape the segmented control picked.
@@ -11,6 +11,7 @@ pub enum BgKind {
     Particles,
     Image,
     Video,
+    Scene,
 }
 
 /// What the preview plays.
@@ -33,9 +34,16 @@ pub enum ColorField {
     BgSolid,
     BgStop(usize),
     BgParticleColor,
+    /// One color slot of a scene background.
+    BgScene(usize),
 }
 
 impl ColorField {
+    /// Widget id of the swatch button of this field.
+    pub fn swatch_id(self) -> String {
+        format!("color-swatch-{self:?}")
+    }
+
     /// The draft edit that applies a parsed color to this field.
     pub fn edit(self, c: Rgba) -> DraftEdit {
         match self {
@@ -48,6 +56,7 @@ impl ColorField {
             ColorField::BgSolid => DraftEdit::BgSolid(c),
             ColorField::BgStop(i) => DraftEdit::BgStop(i, c),
             ColorField::BgParticleColor => DraftEdit::BgParticleColor(c),
+            ColorField::BgScene(i) => DraftEdit::BgSceneColor(i, c),
         }
     }
 }
@@ -87,6 +96,10 @@ pub enum DraftEdit {
     BgParticleColor(Rgba),
     BgParticleCount(u32),
     BgParticleSpeed(f32),
+    BgSceneKind(SceneKind),
+    BgSceneColor(usize, Rgba),
+    BgSceneSpeed(f32),
+    BgSceneIntensity(f32),
     BgOpacity(f32),
     TransitionKind(TransitionKind),
     Duration(u32),
@@ -121,4 +134,12 @@ pub enum ThemesMsg {
     Tick,
     /// Pick what the preview plays.
     Sample(Sample),
+    /// Open the color picker on a field that shows this color.
+    PickerOpen(ColorField, Rgba),
+    /// The picker surface was pressed or dragged to this hue, saturation
+    /// and value.
+    PickerHsv(f32, f32, f32),
+    /// A swatch in the picker was clicked.
+    PickerSet(Rgba),
+    PickerClose,
 }

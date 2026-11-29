@@ -95,6 +95,9 @@ The app stays thin.
   one scene under a caller chosen key and `render` draws it into a viewport
   with a scissor. `trim` runs at the end of every frame and drops scenes not
   prepared for two frames.
+  Scene backgrounds are one pipeline. `shaders/scene/common.wgsl`, one file
+  per scene and `main.wgsl` are joined into one shader and the `kind` field
+  of the uniform picks the scene.
 - **`crates/sda-media`**: video playback for presenting. `Player` runs two
   `ffmpeg` children per file, raw RGBA frames and f32 PCM, both from the
   same `-ss`. Frames are paced against the audio clock, a `SampleClock`
@@ -118,7 +121,7 @@ state/           core.rs, live.rs, present.rs, bible.rs, videos.rs,
 view/            shell.rs, live_strip.rs, present.rs, bible.rs, videos.rs,
                  themes.rs, theme_form.rs, settings.rs, screen_picker.rs,
                  projector.rs, placeholder.rs
-widgets/         scene_view.rs, card.rs, segmented.rs
+widgets/         scene_view.rs, card.rs, segmented.rs, color_picker.rs
 ui_theme.rs      palette, container and button styles
 shortcuts.rs     event filter
 displays.rs      display-info wrapper
@@ -199,6 +202,14 @@ cost nothing.
 - `i18n::Strings` has every UI string. Tabs take their label from it.
 - The Themes editor shows a Hymn or Bible sample. Verse and reference edits
   switch it to Bible.
+- Every color in the Themes editor is drawn by `color_field` in
+  `theme_form.rs`: a hex field and a swatch. A click on the swatch opens the
+  color picker, a card over the tab built by `picker_card` in
+  `view/themes.rs`. `ThemesState.picker` holds the field and its hue,
+  saturation and value. `widgets/color_picker.rs` is the canvas with the
+  square and the hue strip. It keeps no color and sends each drag as
+  `ThemesMsg::PickerHsv`. The picker keeps the alpha the field had. Escape
+  or a click outside closes it.
 - The Media tab holds a deck, `sda_core::deck::Deck`, of images, videos and
   pptx files. It flattens into one `Presentation` with `Source::Deck`. An
   image is `SlideContent::Image`, drawn contained on black. A video is
@@ -268,10 +279,18 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
 - Themes in `theme.rs` are JSON files in the themes dir. A theme has a name,
   `TextStyle`, `Background`, `background_opacity`, `Transition`, `footer`,
   `VerseLayout`, a second `TextStyle` for the Bible reference, and `favorite`. Backgrounds are `Solid`, `Gradient`,
-  `Particles`, `Image`, or `Video`. Transitions are `None`, `Fade`, `Slide`,
-  `Scale`, or `Blur` with an easing. Fonts are Inter, Noto Serif, Lora, and
-  Roboto Slab. Roboto Slab is Apache 2.0 and the others are OFL. A theme can
-  also name a system font. `theme::bundled` holds the fourteen shipped themes and
+  `Particles`, `Scene`, `Image`, or `Video`. A `Scene` is one of seven
+  shader scenes in `SceneKind`: Rays, Bokeh, Silk, Aurora, Mist, Water,
+  Stars. It has four color slots, a speed and an intensity. Transitions are `None`, `Fade`, `Slide`,
+  `Scale`, or `Blur` with an easing. Fonts are Inter, Noto Serif, Lora,
+  Roboto Slab, Playfair Display, Literata, Jost, Nunito Sans, and Cinzel.
+  Roboto Slab is Apache 2.0 and the others are OFL. Literata, Jost and
+  Nunito Sans ship a SemiBold as their bold face. The Jost files name their
+  family `Jost*`. `BundledFont::family` returns that name for the text
+  engine and `label` returns `Jost` for people. A dir seeded by version 2
+  gets only the themes new in version 3, so a bundled theme the user
+  deleted stays deleted. A theme can also name a system font.
+  `theme::bundled` holds the twenty four shipped themes and
   `seed` writes them plus the photos under `themes/backgrounds/` once, guarded
   by a `themes/.bundled` marker with a version. Existing files are never
   overwritten, so edits and deletions stick. Bump `VERSION` to seed again.
@@ -359,6 +378,12 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   `no GPU adapter, skipping` and returns, so Linux and Windows CI pass without
   a GPU. `UPDATE_GOLDENS=1` rewrites the PNGs. A missing PNG is written on
   first run.
+- `crates/sda-render/tests/scene_test.rs` checks properties of each scene,
+  not pixels, because sine and noise differ per GPU. It also holds every
+  bundled scene theme to a 4.5 to 1 text contrast. `SCENE_FRAMES=1` saves
+  the frames to `target/scene-frames`. `fonts_test.rs` checks that a bold
+  request finds the heavy face of each new family and that Romanian
+  letters do not fall back.
 - App tests live in `crates/sda-app/tests/` and use the `iced_test`
   `Simulator` on `App::for_test()`. They click and type into views, collect
   the messages, and feed them back through `App::update`. Shortcuts are tested

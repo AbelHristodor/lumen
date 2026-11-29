@@ -4,13 +4,17 @@
 use crate::app::App;
 use crate::msg::themes::Sample;
 use crate::msg::{Msg, ThemesMsg};
-use crate::state::themes::{PREVIEW_SAMPLE, sorted_themes, thumb_for};
+use crate::shortcuts::Action;
+use crate::state::themes::{PICKER_SURFACE_ID, PREVIEW_SAMPLE, Picker, sorted_themes, thumb_for};
 use crate::ui_theme;
 use crate::widgets::card::card;
+use crate::widgets::color_picker;
+use crate::widgets::hint;
 use crate::widgets::scene_view::{key, scene_view};
 use crate::widgets::segmented::segmented;
 use iced::widget::{
-    Column, button, checkbox, column, container, responsive, row, scrollable, space, stack, text,
+    Column, Row, button, checkbox, column, container, mouse_area, opaque, responsive, row,
+    scrollable, space, stack, text,
 };
 use iced::{Alignment, Border, Color, Element, Fill};
 use sda_core::resolve::ResolvedSlide;
@@ -32,11 +36,98 @@ const PREVIEW_MAX_H: f32 = 540.0;
 const SCROLL_GUTTER: f32 = 10.0;
 
 pub fn show(app: &App) -> Element<'_, Msg> {
-    row![theme_list(app), editor(app)]
+    let page: Element<'_, Msg> = row![theme_list(app), editor(app)]
         .spacing(ui_theme::SPACING)
         .padding([0, ui_theme::SPACING as u16])
         .height(Fill)
-        .into()
+        .into();
+    match &app.themes.picker {
+        Some(p) => stack![page, opaque(picker_card(app, p))].into(),
+        None => page,
+    }
+}
+
+/// Most quick colors the picker offers.
+const PICKER_SWATCHES: usize = 9;
+
+/// The colors the draft already uses, each once, for quick reuse.
+fn theme_colors(t: &Theme) -> Vec<Rgba> {
+    let mut all: Vec<Rgba> = Vec::new();
+    for p in [t.text.color, t.reference.color] {
+        if let sda_core::theme::Prop::Set(c) = p {
+            all.push(c);
+        }
+    }
+    match &t.background {
+        Background::Solid(c) => all.push(*c),
+        Background::Gradient { stops, .. } => all.extend(stops.iter().map(|s| s.1)),
+        Background::Particles { base, color, .. } => all.extend([*base, *color]),
+        Background::Scene { kind, colors, .. } => {
+            all.extend(&colors[..kind.color_count()]);
+        }
+        Background::Image(_) | Background::Video { .. } => {}
+    }
+    let mut out: Vec<Rgba> = Vec::new();
+    for c in all {
+        let c = Rgba { a: 255, ..c };
+        if !out.contains(&c) {
+            out.push(c);
+        }
+    }
+    out.truncate(PICKER_SWATCHES);
+    out
+}
+
+/// The color picker over the tab. It sits at the right so the preview on
+/// the left stays in view and shows every change as it is made. A click
+/// outside the card closes it.
+fn picker_card<'a>(app: &'a App, p: &'a Picker) -> Element<'a, Msg> {
+    let s = &app.core.strings;
+    let set = |c: Rgba| Msg::Themes(ThemesMsg::PickerSet(c));
+    let surface = container(color_picker::surface(p.hsv, |(h, s, v)| {
+        Msg::Themes(ThemesMsg::PickerHsv(h, s, v))
+    }))
+    .id(iced::widget::Id::new(PICKER_SURFACE_ID));
+    // The color the field had, then the color it has now. A click on the
+    // first one goes back to it.
+    let compare = row![
+        theme_form::swatch(p.before, 28.0, Some(set(p.before))),
+        theme_form::swatch(p.color(), 28.0, None),
+        space::horizontal(),
+        theme_form::hex_input(app, p.field, p.color()),
+    ]
+    .spacing(ui_theme::SPACING / 2.0)
+    .align_y(Alignment::Center);
+    let used = Row::with_children(
+        theme_colors(&app.themes.draft)
+            .into_iter()
+            .map(|c| theme_form::swatch(c, 20.0, Some(set(c)))),
+    )
+    .spacing(6);
+    let close = button(hint::labeled(None, &s.close, 13.0, Some(Action::Clear)))
+        .padding([4, 10])
+        .style(ui_theme::ghost_button)
+        .on_press(Msg::Themes(ThemesMsg::PickerClose));
+    let body = column![
+        surface,
+        compare,
+        used,
+        row![space::horizontal(), close].align_y(Alignment::Center),
+    ]
+    .spacing(ui_theme::SPACING)
+    .width(color_picker::WIDTH);
+    // No dim behind the card. The preview must show the picked color as
+    // it will look on the wall.
+    mouse_area(
+        container(opaque(card(body)))
+            .width(Fill)
+            .height(Fill)
+            .align_x(Alignment::End)
+            .align_y(Alignment::Center)
+            .padding(ui_theme::SPACING * 2.0),
+    )
+    .on_press(Msg::Themes(ThemesMsg::PickerClose))
+    .into()
 }
 
 pub fn to_color(c: Rgba) -> Color {
@@ -67,6 +158,17 @@ fn background_state(bg: &Background) -> BackgroundState {
             color: *color,
             count: *count,
             speed: *speed,
+        },
+        Background::Scene {
+            kind,
+            colors,
+            speed,
+            intensity,
+        } => BackgroundState::Scene {
+            kind: *kind,
+            colors: *colors,
+            speed: *speed,
+            intensity: *intensity,
         },
         Background::Image(_) | Background::Video { .. } => BackgroundState::Solid(Rgba::BLACK),
     }
@@ -136,6 +238,7 @@ fn swatch_color(bg: &Background) -> Color {
     match bg {
         Background::Solid(c) | Background::Particles { base: c, .. } => to_color(*c),
         Background::Gradient { stops, .. } => stops.first().map_or(Color::BLACK, |s| to_color(s.1)),
+        Background::Scene { colors, .. } => to_color(colors[0]),
         Background::Image(_) | Background::Video { .. } => Color::BLACK,
     }
 }

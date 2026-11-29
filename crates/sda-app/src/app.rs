@@ -358,6 +358,8 @@ impl App {
             Msg::Clear => {
                 if self.show_shortcuts {
                     self.show_shortcuts = false;
+                } else if self.tab == Tab::Themes && self.themes.picker.is_some() {
+                    self.themes.picker = None;
                 } else {
                     match self.tab {
                         Tab::Present => {

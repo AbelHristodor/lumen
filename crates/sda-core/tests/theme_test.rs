@@ -28,7 +28,7 @@ fn v2_flat_theme_json_loads_as_set_values() {
 
 #[test]
 fn theme_json_round_trips_every_background() {
-    for bg in [
+    let mut all = vec![
         Background::Solid(Rgba::new(1, 2, 3, 255)),
         Background::Gradient {
             stops: vec![
@@ -48,7 +48,21 @@ fn theme_json_round_trips_every_background() {
         Background::Video {
             path: "/x.mp4".into(),
         },
-    ] {
+    ];
+    for kind in SceneKind::all() {
+        all.push(Background::Scene {
+            kind,
+            colors: [
+                Rgba::new(1, 2, 3, 255),
+                Rgba::new(4, 5, 6, 255),
+                Rgba::new(7, 8, 9, 255),
+                Rgba::new(10, 11, 12, 255),
+            ],
+            speed: 0.8,
+            intensity: 0.6,
+        });
+    }
+    for bg in all {
         let t = Theme {
             background: bg,
             ..Theme::default()
@@ -115,12 +129,18 @@ fn background_animation_and_labels() {
 
 #[test]
 fn font_families_and_labels() {
-    assert_eq!(BundledFont::all().len(), 4);
+    assert_eq!(BundledFont::all().len(), 9);
     assert_eq!(BundledFont::NotoSerif.label(), "Noto Serif");
     assert_eq!(
         Font::Bundled(BundledFont::RobotoSlab).family(),
         "Roboto Slab"
     );
+    assert_eq!(BundledFont::PlayfairDisplay.family(), "Playfair Display");
+    assert_eq!(BundledFont::Literata.family(), "Literata");
+    assert_eq!(BundledFont::Jost.family(), "Jost*");
+    assert_eq!(BundledFont::Jost.label(), "Jost");
+    assert_eq!(BundledFont::NunitoSans.family(), "Nunito Sans");
+    assert_eq!(BundledFont::Cinzel.family(), "Cinzel");
     assert_eq!(Font::System("Georgia".into()).family(), "Georgia");
 }
 
@@ -173,4 +193,94 @@ fn cache_key_changes_with_reference_and_min_size() {
     let mut c = a.clone();
     c.verses.min_size = 40.0;
     assert_ne!(a.cache_key(), c.cache_key());
+}
+
+#[test]
+fn scene_kinds_list_and_color_counts() {
+    assert_eq!(SceneKind::all().len(), 7);
+    assert_eq!(SceneKind::Rays as u32, 0);
+    assert_eq!(SceneKind::Silk as u32, 2);
+    assert_eq!(SceneKind::Stars as u32, 6);
+    assert_eq!(SceneKind::Rays.color_count(), 2);
+    assert_eq!(SceneKind::Water.color_count(), 2);
+    assert_eq!(SceneKind::Bokeh.color_count(), 3);
+    assert_eq!(SceneKind::Aurora.color_count(), 3);
+    assert_eq!(SceneKind::Mist.color_count(), 3);
+    assert_eq!(SceneKind::Stars.color_count(), 3);
+    assert_eq!(SceneKind::Silk.color_count(), 4);
+    for k in SceneKind::all() {
+        let json = serde_json::to_string(&k).unwrap();
+        assert_eq!(serde_json::from_str::<SceneKind>(&json).unwrap(), k);
+    }
+}
+
+fn silk(speed: f32, intensity: f32) -> Background {
+    Background::Scene {
+        kind: SceneKind::Silk,
+        colors: [Rgba::new(1, 2, 3, 255); 4],
+        speed,
+        intensity,
+    }
+}
+
+#[test]
+fn a_scene_is_animated_only_when_it_has_speed() {
+    assert!(!silk(0.0, 0.5).is_animated());
+    assert!(silk(0.1, 0.5).is_animated());
+    assert_eq!(silk(1.0, 0.5).kind_label(), "Scene");
+}
+
+#[test]
+fn cache_key_changes_with_every_scene_field() {
+    let key = |background: Background| {
+        Theme {
+            background,
+            ..Theme::default()
+        }
+        .cache_key()
+    };
+    let base = key(silk(1.0, 0.5));
+    assert_ne!(base, key(silk(0.9, 0.5)));
+    assert_ne!(base, key(silk(1.0, 0.4)));
+    let mut other_kind = silk(1.0, 0.5);
+    if let Background::Scene { kind, .. } = &mut other_kind {
+        *kind = SceneKind::Rays;
+    }
+    assert_ne!(base, key(other_kind));
+    let mut other_color = silk(1.0, 0.5);
+    if let Background::Scene { colors, .. } = &mut other_color {
+        colors[3] = Rgba::new(9, 9, 9, 255);
+    }
+    assert_ne!(base, key(other_color));
+}
+
+#[test]
+fn a_font_label_is_the_name_people_see() {
+    assert_eq!(Font::Bundled(BundledFont::Jost).label(), "Jost");
+    assert_eq!(Font::Bundled(BundledFont::Jost).family(), "Jost*");
+    assert_eq!(Font::Bundled(BundledFont::Lora).label(), "Lora");
+    assert_eq!(Font::System("Georgia".into()).label(), "Georgia");
+}
+
+#[test]
+fn hsv_round_trips_and_names_the_primaries() {
+    assert_eq!(Rgba::new(255, 0, 0, 255).to_hsv(), (0.0, 1.0, 1.0));
+    assert_eq!(Rgba::new(0, 255, 0, 255).to_hsv(), (120.0, 1.0, 1.0));
+    assert_eq!(Rgba::new(0, 0, 255, 255).to_hsv(), (240.0, 1.0, 1.0));
+    assert_eq!(Rgba::WHITE.to_hsv(), (0.0, 0.0, 1.0));
+    assert_eq!(Rgba::BLACK.to_hsv(), (0.0, 0.0, 0.0));
+    assert_eq!(Rgba::from_hsv(120.0, 1.0, 1.0), Rgba::new(0, 255, 0, 255));
+    // A hue of a full turn is red again and out of range values are clamped.
+    assert_eq!(Rgba::from_hsv(360.0, 1.0, 1.0), Rgba::new(255, 0, 0, 255));
+    assert_eq!(Rgba::from_hsv(0.0, 2.0, -1.0), Rgba::BLACK);
+    // Every color on a coarse grid survives the trip there and back.
+    for r in (0..=255u8).step_by(17) {
+        for g in (0..=255u8).step_by(17) {
+            for b in (0..=255u8).step_by(17) {
+                let c = Rgba::new(r, g, b, 255);
+                let (h, s, v) = c.to_hsv();
+                assert_eq!(Rgba::from_hsv(h, s, v), c, "{h} {s} {v}");
+            }
+        }
+    }
 }
