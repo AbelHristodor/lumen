@@ -2,7 +2,7 @@
 //! GPU, so nothing here compares against a golden image.
 
 use image::RgbaImage;
-use sda_core::theme::{Background, Prop, Rgba, SceneKind, Transition, bundled};
+use sda_core::theme::{Background, Prop, Rgba, SceneKind, Transition, VAlign, bundled};
 use sda_render::{BackgroundState, Scene, headless};
 
 const BASE: Rgba = Rgba::new(0x0B, 0x14, 0x37, 255);
@@ -173,6 +173,72 @@ fn bundled_scene_themes_keep_text_readable() {
             assert!(
                 ratio >= 4.5,
                 "{} at {now} s: contrast {ratio:.2}",
+                theme.name
+            );
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 10);
+}
+
+/// The reference line of every bundled scene theme stays readable where it
+/// sits. Each pixel of that band is compared with the reference ink blended
+/// over it at the line's opacity. The worst one percent must reach 3 to 1,
+/// the bar for large text.
+#[test]
+fn bundled_scene_themes_keep_the_reference_readable() {
+    let mut checked = 0;
+    for theme in bundled::all(std::path::Path::new("/photos")) {
+        let Background::Scene {
+            kind,
+            colors,
+            speed,
+            intensity,
+        } = &theme.background
+        else {
+            continue;
+        };
+        let Prop::Set(ink) = theme.reference.color else {
+            panic!("{} sets no reference color", theme.name);
+        };
+        let alpha = theme.reference.opacity.clamp(0.0, 1.0);
+        for now in [0.0, 7.0, 20.0] {
+            let mut s = scene(*kind, *speed, *intensity, now);
+            s.background = BackgroundState::Scene {
+                kind: *kind,
+                colors: *colors,
+                speed: *speed,
+                intensity: *intensity,
+            };
+            s.background_opacity = theme.background_opacity;
+            let Some(img) = headless::render_to_image(&s) else {
+                eprintln!("no GPU adapter, skipping");
+                return;
+            };
+            // The quarter of the frame the reference line sits in.
+            let h = img.height();
+            let rows = match theme.reference.v_align {
+                VAlign::Top => 0..h / 4,
+                VAlign::Middle => h * 3 / 8..h * 5 / 8,
+                VAlign::Bottom => h * 3 / 4..h,
+            };
+            let mut ratios: Vec<f32> = Vec::new();
+            for y in rows {
+                for x in 0..img.width() {
+                    let p = img.get_pixel(x, y);
+                    // The ink as it lands on this pixel at the line's opacity.
+                    let mix = |ink: u8, bg: u8| {
+                        (ink as f32 * alpha + bg as f32 * (1.0 - alpha)).round() as u8
+                    };
+                    let shown = luminance(mix(ink.r, p[0]), mix(ink.g, p[1]), mix(ink.b, p[2]));
+                    ratios.push(contrast(shown, luminance(p[0], p[1], p[2])));
+                }
+            }
+            ratios.sort_by(f32::total_cmp);
+            let worst = ratios[ratios.len() / 100];
+            assert!(
+                worst >= 3.0,
+                "{} reference at {now} s: contrast {worst:.2}",
                 theme.name
             );
         }

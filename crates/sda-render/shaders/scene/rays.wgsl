@@ -1,6 +1,7 @@
 // Rays. Shafts of light fan down from a point above the top edge. Each
 // shaft is a streak of value noise along the angle around that point, so
-// shafts widen with distance like real ones.
+// shafts widen with distance like real ones. The code is our own and
+// follows no other shader.
 fn scene_rays(p: vec2<f32>, t: f32) -> vec3<f32> {
     let o = p - vec2<f32>(-0.25, -0.85);
     let r = length(o);

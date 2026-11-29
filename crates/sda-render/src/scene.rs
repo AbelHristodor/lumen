@@ -54,7 +54,7 @@ pub enum BackgroundState {
         count: u32,
         speed: f32,
     },
-    /// A shader scene. Only the first `kind.color_count()` colors are read.
+    /// A shader scene. Only the first `color_count` colors of its kind are read.
     Scene {
         kind: SceneKind,
         colors: [Rgba; 4],

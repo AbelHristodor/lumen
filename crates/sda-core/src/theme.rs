@@ -325,7 +325,7 @@ pub enum Background {
         path: PathBuf,
     },
     /// A shader scene. Slot 0 of `colors` is the base. The scene reads only
-    /// its first `kind.color_count()` slots.
+    /// the first `color_count` slots of its kind.
     Scene {
         kind: SceneKind,
         colors: [Rgba; 4],

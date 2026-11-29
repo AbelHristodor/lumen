@@ -501,7 +501,7 @@ fn grace() -> Theme {
     theme(
         "Grace",
         text(BundledFont::PlayfairDisplay, rgb(0x2A2320), true),
-        reference_in(BundledFont::Cinzel, 0x8A6A3A),
+        reference_in(BundledFont::Cinzel, 0x644E30),
         scene(
             SceneKind::Silk,
             &[0xF6EFE4, 0xE9C9B8, 0xD9B56A, 0xFBF7F0],
@@ -567,7 +567,7 @@ fn still_waters() -> Theme {
     let mut th = theme(
         "Still Waters",
         t,
-        reference_in(BundledFont::Cinzel, 0xA9DDE6),
+        reference_in(BundledFont::Cinzel, 0xDDF1F5),
         scene(SceneKind::Water, &[0x04252B, 0x8FE3E8], 0.7, 0.35),
         1.0,
         fade(500),

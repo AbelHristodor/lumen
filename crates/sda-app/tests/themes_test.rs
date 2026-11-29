@@ -3,7 +3,7 @@ use iced::{Settings, Size};
 use iced_test::Simulator;
 use sda_app::msg::themes::Sample;
 use sda_app::msg::themes::{BgKind, ColorField, DraftEdit, ThemesMsg};
-use sda_app::state::themes::{COLOR_INHERIT_ID, sorted_themes};
+use sda_app::state::themes::{COLOR_INHERIT_ID, SCENE_COLOR_IDS, sorted_themes};
 use sda_app::{App, Msg, Tab};
 use sda_core::theme::VAlign;
 use sda_core::theme::{Background, Prop, Rgba, SceneKind, Theme, TransitionKind};
@@ -563,6 +563,14 @@ fn the_scene_form_builds_for_every_kind() {
         send(&mut app, ThemesMsg::Draft(DraftEdit::BgSceneKind(kind)));
         let mut ui = tall(&app);
         assert!(ui.find(&*intensity).is_ok(), "{kind:?}");
+        // One hex input per color slot the scene reads and none past it.
+        for (i, id) in SCENE_COLOR_IDS.into_iter().enumerate() {
+            assert_eq!(
+                ui.find(Id::new(id)).is_ok(),
+                i < kind.color_count(),
+                "{kind:?} slot {i}"
+            );
+        }
     }
 }
 

@@ -6,7 +6,7 @@ use crate::app::App;
 use crate::msg::Msg;
 use crate::msg::themes::{BgKind, ColorField, DraftEdit, ThemesMsg};
 use crate::state::present::selected_hymn;
-use crate::state::themes::{COLOR_INHERIT_ID, bg_kind};
+use crate::state::themes::{COLOR_INHERIT_ID, SCENE_COLOR_IDS, bg_kind};
 use crate::ui_theme;
 use crate::view::themes::to_color;
 use crate::widgets::card::card;
@@ -190,18 +190,22 @@ fn color_field<'a>(app: &'a App, which: ColorField, current: Rgba) -> Element<'a
             },
             ..container::Style::default()
         });
-    row![
-        text_input("#RRGGBB", &value)
-            .on_input(move |t| Msg::Themes(ThemesMsg::Hex(which, t)))
-            .style(ui_theme::input)
-            .size(13)
-            .padding(6)
-            .width(100),
-        swatch,
-    ]
-    .spacing(ui_theme::SPACING / 2.0)
-    .align_y(Alignment::Center)
-    .into()
+    let mut hex = text_input("#RRGGBB", &value)
+        .on_input(move |t| Msg::Themes(ThemesMsg::Hex(which, t)))
+        .style(ui_theme::input)
+        .size(13)
+        .padding(6)
+        .width(100);
+    // Scene slots carry an id so a test can count them.
+    if let ColorField::BgScene(i) = which
+        && let Some(id) = SCENE_COLOR_IDS.get(i)
+    {
+        hex = hex.id(iced::widget::Id::new(id));
+    }
+    row![hex, swatch]
+        .spacing(ui_theme::SPACING / 2.0)
+        .align_y(Alignment::Center)
+        .into()
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -589,7 +593,7 @@ fn scene_label(s: &Strings, kind: SceneKind) -> &str {
 
 fn background_section<'a>(app: &'a App, d: &'a Theme) -> Element<'a, Msg> {
     let s = &app.core.strings;
-    // A pick list like the transition kind below it. Five labels in a
+    // A pick list like the transition kind below it. Six labels in a
     // segmented row overflow the form column.
     let kinds: Vec<Choice<BgKind>> = [
         BgKind::Solid,

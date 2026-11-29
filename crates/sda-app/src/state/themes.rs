@@ -24,6 +24,13 @@ use std::time::{Duration, Instant};
 
 /// Widget id of the Inherit checkbox next to the text color control.
 pub const COLOR_INHERIT_ID: &str = "theme-inherit-color";
+/// Widget ids of the hex inputs of the four scene color slots.
+pub const SCENE_COLOR_IDS: [&str; 4] = [
+    "theme-scene-color-0",
+    "theme-scene-color-1",
+    "theme-scene-color-2",
+    "theme-scene-color-3",
+];
 /// Sample line shown as the current preview slide.
 pub const PREVIEW_SAMPLE: &str = "Cerul, pământul se vor topi!";
 /// How often the preview swaps its two sample slides.
@@ -296,7 +303,7 @@ fn background_of_kind(kind: BgKind, current: &Background) -> Background {
         BgKind::Image => Background::Image(path),
         BgKind::Video => Background::Video { path },
         // A calm Silk on the old base color. The other three slots are the
-        // navy, teal and violet of the Covenant theme.
+        // teal, violet and navy of the Covenant theme.
         BgKind::Scene => Background::Scene {
             kind: SceneKind::Silk,
             colors: [

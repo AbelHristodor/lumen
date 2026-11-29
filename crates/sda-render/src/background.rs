@@ -1,7 +1,7 @@
-//! Background pipelines: solid color, drifting gradient, and floating
-//! particles. All three are vertex buffer free passes that share one uniform
-//! block layout, so `UniformPass` holds the wgpu plumbing and each pipeline
-//! only fills its uniform. The uniform buffer itself lives in a `UniformSlot`
+//! Background pipelines: solid color, drifting gradient, floating
+//! particles, and shader scenes. All four are vertex buffer free passes that
+//! share one uniform block layout, so `UniformPass` holds the wgpu plumbing
+//! and each pipeline only fills its uniform. The uniform buffer itself lives in a `UniformSlot`
 //! owned by the caller, so many scenes can be prepared before any draws.
 
 use crate::{UniformSlot, srgb_constant};
@@ -362,6 +362,9 @@ impl ScenePipeline {
             &SceneUniform {
                 colors: colors.map(|c| encoded(c, 1.0)),
                 viewport: [size.0 as f32, size.1 as f32],
+                // ponytail: f32 seconds lose precision after days of uptime
+                // and a speed change makes the scene jump. Keep a phase per
+                // scene in f64 if either ever shows.
                 time: speed * now_secs + time_offset(kind),
                 intensity: intensity.clamp(0.0, 1.0),
                 opacity: opacity.clamp(0.0, 1.0),

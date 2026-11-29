@@ -115,7 +115,7 @@ struct SceneUniform {
 
 | Scene | Technique | Reference |
 |---|---|---|
-| Rays | Two layers of polar value noise from a point above the top edge | Paper god rays |
+| Rays | Two layers of polar value noise from a point above the top edge | own code |
 | Bokeh | Five grid layers with at most one hashed soft disc per cell | iq cell loop |
 | Silk | Two sine warps of uv then inverse distance blend of four moving points | Paper mesh gradient |
 | Aurora | Two curtains above a sine plus fbm line with broad folds and fine strands | own code |
@@ -196,10 +196,10 @@ on for every text style. Reference text is regular weight.
 | Nave | Literata `FFFFFF` shadow | Cinzel `AFC3EE` | Fade 500 | |
 | Vespers | Literata `FFF1E0` shadow | Literata `E0B48A` | Fade 700 | |
 | Advent | Jost `FFFFFF` | Jost `B8C4EE` | Scale 500 ease out | |
-| Grace | Playfair `2A2320` | Cinzel `8A6A3A` | Fade 400 | Light theme for bright rooms |
+| Grace | Playfair `2A2320` | Cinzel `644E30` | Fade 400 | Light theme for bright rooms |
 | Covenant | Jost `F2F4F8` shadow left aligned | Jost `A9B8DD` top right | Slide up 450 ease out | |
 | Northern Lights | Nunito Sans `FFFFFF` shadow | Nunito Sans `BFEFE3` | Fade 600 | Line spacing 1.35 |
-| Still Waters | Nunito Sans `FFFFFF` shadow | Cinzel `A9DDE6` | Fade 500 | Verse numbers off |
+| Still Waters | Nunito Sans `FFFFFF` shadow | Cinzel `DDF1F5` | Fade 500 | Verse numbers off |
 | Morning Mist | Literata `F4F1EA` shadow | Literata `C9D3DC` | Blur 700 ease out | |
 | Firmament | Jost `FFFFFF` | Cinzel `F2D9A0` | Fade 800 | |
 
