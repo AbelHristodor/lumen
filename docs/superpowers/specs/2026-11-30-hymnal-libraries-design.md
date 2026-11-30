@@ -171,7 +171,7 @@ pub abbreviation: Option<String>,
   for it, so the code that tells folders from hymnals keeps working.
 - `library::hymnals_dir()` is `hymnals` in the data dir. A hymnal lives in
   `hymnals/<code>` and its ETag stamp is `hymnals/<code>.etag`. The index
-  is cached as `hymnals/index.json` with `hymnals/index.etag`.
+  is cached as `hymnals/index.json` with `hymnals/index.json.etag`.
 - Library names are unique. `add_user_library` adds ` 2`, ` 3` and so on to
   a folder name that is taken. Everything below identifies a library by
   its name, which is what a `Hymn` carries.

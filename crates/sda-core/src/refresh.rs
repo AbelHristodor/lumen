@@ -159,6 +159,15 @@ pub fn index_with_cache(cfg: &Config, force: bool, cache: Option<&Path>) -> Vec<
     entries
 }
 
+/// The folder of a downloaded hymnal. `None` for a user folder, and for
+/// an entry whose code is not safe or whose path does not end in its
+/// code. Such an entry was edited by hand and is never synced or deleted.
+fn hymnal_dir(lib: &Library) -> Option<&Path> {
+    let code = lib.code.as_deref().filter(|c| hymnal::safe_code(c))?;
+    let dir = Path::new(&lib.path);
+    (dir.file_name()? == code).then_some(dir)
+}
+
 /// The ETag stamp of a hymnal folder sits next to it.
 fn stamp(dir: &Path) -> PathBuf {
     dir.with_extension("etag")
@@ -171,7 +180,7 @@ pub fn fetch_index(base: &str, hymnals_dir: &Path) -> anyhow::Result<Vec<HymnalI
     sync_file(
         &hymnal::index_url(base),
         &dest,
-        &hymnals_dir.join("index.etag"),
+        &hymnals_dir.join("index.json.etag"),
     )?;
     hymnal::parse_index(&std::fs::read_to_string(&dest)?)
 }
@@ -187,11 +196,14 @@ pub fn install(base: &str, info: &HymnalInfo, hymnals_dir: &Path) -> anyhow::Res
 /// Delete the folder and the stamp of a downloaded hymnal. A library with
 /// no code is a user folder and is left alone.
 pub fn remove(lib: &Library) {
-    if lib.code.is_none() {
+    let Some(dir) = hymnal_dir(lib) else {
         return;
+    };
+    if let Err(e) = std::fs::remove_dir_all(dir) {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            warn!("could not remove {}: {e}", dir.display());
+        }
     }
-    let dir = Path::new(&lib.path);
-    let _ = std::fs::remove_dir_all(dir);
     let _ = std::fs::remove_file(stamp(dir));
 }
 
@@ -201,10 +213,10 @@ pub fn sync_installed(cfg: &Config) -> Result<SyncOutcome, String> {
     let mut outcome = SyncOutcome::Unchanged;
     let mut failed = None;
     for lib in &cfg.libraries {
-        let Some(code) = lib.code.as_deref() else {
+        let Some(dir) = hymnal_dir(lib) else {
             continue;
         };
-        let dir = Path::new(&lib.path);
+        let code = lib.code.as_deref().unwrap_or_default();
         match sync_hymns(&hymnal::zip_url(&cfg.hymnals_url, code), dir, &stamp(dir)) {
             Ok(SyncOutcome::Downloaded) => outcome = SyncOutcome::Downloaded,
             Ok(SyncOutcome::Unchanged) => {}
@@ -221,10 +233,21 @@ pub fn sync_installed(cfg: &Config) -> Result<SyncOutcome, String> {
 }
 
 /// What a first run installs: the catalog default for the language code
-/// `lang`, or nothing when there is none. Reading the index creates
-/// `hymnals_dir`, which marks the first run as over. When the index cannot
-/// be read the folder is not created, so the next boot tries again.
+/// `lang`, or nothing when there is none. On success `hymnals_dir` exists,
+/// which marks the first run as over, with or without a default. On any
+/// failure the index files and the empty folder are removed, so the next
+/// boot tries again.
 pub fn first_run(base: &str, lang: &str, hymnals_dir: &Path) -> anyhow::Result<Option<Library>> {
+    let result = first_run_step(base, lang, hymnals_dir);
+    if result.is_err() {
+        let _ = std::fs::remove_file(hymnals_dir.join("index.json"));
+        let _ = std::fs::remove_file(hymnals_dir.join("index.json.etag"));
+        let _ = std::fs::remove_dir(hymnals_dir);
+    }
+    result
+}
+
+fn first_run_step(base: &str, lang: &str, hymnals_dir: &Path) -> anyhow::Result<Option<Library>> {
     let index = fetch_index(base, hymnals_dir)?;
     match hymnal::default_for(&index, lang) {
         Some(info) => install(base, info, hymnals_dir).map(Some),

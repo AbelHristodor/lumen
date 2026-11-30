@@ -185,6 +185,7 @@ fn remove_and_force_clean_never_touch_a_user_folder() {
     };
     force_clean_installed(&cfg, Some(&cache));
     assert!(!dir.join("ro_ic").exists());
+    assert!(!dir.join("ro_ic.etag").exists());
     assert!(!cache.exists());
     assert!(folder.join("1.txt").is_file());
 }
@@ -269,4 +270,61 @@ fn no_enabled_library_gives_no_hymns_even_with_a_cache() {
 
     cfg.libraries.clear();
     assert!(index_with_cache(&cfg, false, Some(&cache)).is_empty());
+}
+
+#[test]
+fn a_hand_edited_hymnal_entry_is_never_deleted_or_replaced() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = tmp.path().join("mine");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("1.txt"), b"mine").unwrap();
+    let edited = Library {
+        name: "edited".into(),
+        path: folder.to_string_lossy().to_string(),
+        enabled: true,
+        managed_by_git: true,
+        code: Some("ro_ic".into()),
+        ..Library::default()
+    };
+    let x = tmp.path().join("x");
+    fs::create_dir_all(&x).unwrap();
+    fs::write(x.join("1.txt"), b"x").unwrap();
+    let unsafe_code = Library {
+        name: "unsafe".into(),
+        path: x.to_string_lossy().to_string(),
+        enabled: true,
+        managed_by_git: true,
+        code: Some("../x".into()),
+        ..Library::default()
+    };
+    let cfg = Config {
+        hymnals_url: catalog(),
+        libraries: vec![edited.clone(), unsafe_code.clone()],
+        ..Config::default()
+    };
+
+    remove(&edited);
+    remove(&unsafe_code);
+    force_clean_installed(&cfg, None);
+    assert_eq!(sync_installed(&cfg), Ok(SyncOutcome::Unchanged));
+    assert_eq!(fs::read(folder.join("1.txt")).unwrap(), b"mine");
+    assert_eq!(fs::read(x.join("1.txt")).unwrap(), b"x");
+}
+
+#[test]
+fn first_run_cleans_up_when_the_default_cannot_be_installed() {
+    let base = serve(vec![("/hymnals.json", INDEX.as_bytes().to_vec())]);
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hymnals");
+    assert!(first_run(&base, "ro", &dir).is_err());
+    assert!(!dir.exists(), "the next boot must try again");
+}
+
+#[test]
+fn first_run_cleans_up_when_the_index_is_not_json() {
+    let base = serve(vec![("/hymnals.json", b"not json".to_vec())]);
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hymnals");
+    assert!(first_run(&base, "ro", &dir).is_err());
+    assert!(!dir.exists(), "the next boot must try again");
 }

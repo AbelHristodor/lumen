@@ -44,7 +44,8 @@ pub fn parse_index(json: &str) -> Result<Vec<HymnalInfo>> {
     Ok(all.into_iter().filter(|h| safe_code(&h.code)).collect())
 }
 
-fn safe_code(code: &str) -> bool {
+/// True when `code` is safe as a folder name: ASCII letters, digits and `_` only.
+pub fn safe_code(code: &str) -> bool {
     !code.is_empty() && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
