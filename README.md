@@ -35,10 +35,13 @@ search box. Type `plecati`, press Enter, and *Plecaţi-vă* is on the wall.
 
 - Search by number, title or any line of the lyrics. Accents do not matter.
   `plecati` finds *Plecaţi-vă*.
-- Lumen downloads the hymnal for your language when there is one and keeps
-  it up to date. Add more hymnals from the Hymnals dialog in the Present tab.
-  The hymnals live in the
-  [lumen-assets](https://github.com/AbelHristodor/lumen-assets) repo.
+- Nine hymnals to download, eight Romanian and one Italian. The first start
+  downloads the hymnal for your language when there is one. Add or remove
+  hymnals in the Hymnals dialog of the Present tab.
+- Pick the hymnal to browse above the search box. Search covers every
+  hymnal, or only the current one.
+- Hymnals keep themselves up to date. Lumen checks them at every start, and
+  a chip tells you when new hymnals are available.
 - Add any folder of `.txt` or `.pptx` songs as a library of your own.
 - Look through every slide before you go live.
 - Show a `.pptx` hymn exactly as the original file looks. This needs
@@ -134,12 +137,14 @@ release page.
 
 ## Using it
 
-1. Open the Present tab and type in the search box. Up and Down move the
-   selection.
-2. Press Enter or click **Go Live**. The slide goes to the Live strip and to
+1. Open the Present tab. The first start downloads the hymnal for your
+   language when there is one. To get another, click the cog above the
+   search box and download it in the Hymnals dialog.
+2. Type in the search box. Up and Down move the selection.
+3. Press Enter or click **Go Live**. The slide goes to the Live strip and to
    the projector.
-3. Press Cmd/Ctrl+O to turn the projector on and pick a display.
-4. For a verse, open the Bible tab. The first time, download a version
+4. Press Cmd/Ctrl+O to turn the projector on and pick a display.
+5. For a verse, open the Bible tab. The first time, download a version
    there. Type a reference like `Ps 23`, select the verses and click
    **Present**.
 
@@ -175,6 +180,9 @@ Cerul, pământul se vor topi!
 
 The format follows the plain text song format that FreeShow and ProPresenter import and export.
 
+The hymnals Lumen downloads use the same format. So does a folder of your
+own songs that you add as a library.
+
 ## Bible versions and copyright
 
 Bible text comes from the
@@ -202,6 +210,31 @@ libgtk-3-dev libasound2-dev` first.
 [CLAUDE.md](CLAUDE.md) describes the architecture, the tests and the release
 workflow.
 
+### Hymnal catalog
+
+The hymnals are not in this repo. They live in
+[lumen-assets](https://github.com/AbelHristodor/lumen-assets), one folder of
+text songs per hymnal plus an index that lists them.
+
+- Every push to `main` of lumen-assets checks the catalog and publishes it.
+  The files go to its release named `catalog`: `hymnals.json` and one
+  `<code>.zip` per hymnal. There are no versions.
+- Lumen reads that release. At every start it checks each downloaded hymnal
+  and downloads it again when its file changed. So a change to a hymn
+  reaches every app at its next start, with no app release.
+- A hymnal that is new in the catalog is not downloaded by itself. A chip
+  tells the user, and they pick it in the Hymnals dialog.
+- To add or fix a hymnal, edit lumen-assets and push. Its README has the
+  steps.
+
+The catalog is checked by a test of this repo. It reads a lumen-assets
+checkout beside this one, or the folder that `LUMEN_ASSETS` names, and skips
+when there is none:
+
+```sh
+cargo test -p sda-core --test hymnal_test
+```
+
 ### Configuration
 
 Config is a TOML file in the OS config directory:
@@ -211,8 +244,9 @@ Config is a TOML file in the OS config directory:
 - Linux: `~/.config/HymnFinder/config.toml`
 
 Point `hymnals_url` at your own hymnal catalog, pick a Bible version, or add
-libraries directly. The catalog address holds `hymnals.json` and one
-`<code>.zip` per hymnal:
+libraries directly. A catalog address holds `hymnals.json` and one
+`<code>.zip` per hymnal. With no `hymnals_url`, Lumen reads the lumen-assets
+catalog:
 
 ```toml
 hymnals_url = "https://example.com/hymnals"
