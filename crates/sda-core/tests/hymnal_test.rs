@@ -102,7 +102,9 @@ fn shipped_hymnals_are_clean_text() {
             let dirty = text.contains(['\t', 'ţ', 'ş', 'Ţ', 'Ş']);
             assert!(!dirty, "{name} has a tab or a cedilla letter");
             for line in song.sections.iter().flat_map(|s| s.slides.iter().flatten()) {
-                let marker = line.starts_with(|c: char| c.is_ascii_digit())
+                // An ordinal such as 1° names who sings. It is not a verse number.
+                let digits = line.trim_start_matches(|c: char| c.is_ascii_digit());
+                let marker = (digits.len() < line.len() && !digits.starts_with('°'))
                     || line.starts_with("R.")
                     || line.starts_with("R:")
                     || line.starts_with("R .")
