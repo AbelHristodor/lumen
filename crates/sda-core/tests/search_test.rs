@@ -134,3 +134,76 @@ fn body_search_uses_plain_text_of_styled_runs() {
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].entry.number.as_deref(), Some("9"));
 }
+
+/// `hymn` placed in the library `library`.
+fn hymn_in(library: &str, number: &str, title: &str, lines: &[&str]) -> Hymn {
+    Hymn {
+        library: library.into(),
+        path: PathBuf::from(format!("/{library}/{number}.txt")),
+        ..hymn(number, title, lines)
+    }
+}
+
+fn two_libraries() -> Searcher {
+    Searcher::new(vec![
+        hymn_in("A", "1", "Alfa", &["unu"]),
+        hymn_in("A", "150", "Doamne mult", &["x"]),
+        hymn_in("B", "1", "Beta", &["one"]),
+        hymn_in("B", "150", "Domnul", &["y"]),
+    ])
+}
+
+fn libraries(hits: &[sda_core::model::SearchHit<'_>]) -> Vec<String> {
+    hits.iter().map(|h| h.entry.library.clone()).collect()
+}
+
+#[test]
+fn empty_query_lists_the_current_library_only() {
+    let mut s = two_libraries();
+    let hits = s.search_in("", Some("B"), false);
+    assert_eq!(libraries(&hits), ["B", "B"]);
+    let numbers: Vec<_> = hits
+        .iter()
+        .map(|h| h.entry.number.clone().unwrap())
+        .collect();
+    assert_eq!(numbers, ["1", "150"]);
+    assert_eq!(s.search_in("", None, false).len(), 4);
+    assert_eq!(s.search_in("", None, true).len(), 4);
+}
+
+#[test]
+fn equal_matches_put_the_current_library_first() {
+    let mut s = two_libraries();
+    assert_eq!(
+        libraries(&s.search_in("150", Some("A"), false))[..2],
+        ["A", "B"]
+    );
+    assert_eq!(
+        libraries(&s.search_in("150", Some("B"), false))[..2],
+        ["B", "A"]
+    );
+}
+
+#[test]
+fn a_better_match_elsewhere_still_leads() {
+    let mut s = two_libraries();
+    // "Doamne mult" matches "domnul" only as a loose fuzzy hit.
+    let hits = s.search_in("domnul", Some("A"), false);
+    assert_eq!(hits[0].entry.title, "Domnul");
+    assert_eq!(hits[0].entry.library, "B");
+}
+
+#[test]
+fn only_drops_hits_outside_the_current_library() {
+    let mut s = two_libraries();
+    assert_eq!(libraries(&s.search_in("150", Some("A"), true)), ["A"]);
+    assert_eq!(s.search_in("150", None, true).len(), 2);
+    assert_eq!(s.search("150").len(), 2);
+}
+
+#[test]
+fn library_of_finds_a_hymn_by_path() {
+    let s = two_libraries();
+    assert_eq!(s.library_of(Path::new("/B/150.txt")), Some("B"));
+    assert_eq!(s.library_of(Path::new("/nope.txt")), None);
+}

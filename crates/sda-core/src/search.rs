@@ -59,6 +59,12 @@ fn row_label(entry: &Hymn) -> String {
     }
 }
 
+/// Points a hit earns for being in the current library. Less than the
+/// 5000 a substring match earns over a fuzzy one, so equal matches put
+/// the current library first and a clearly better match elsewhere still
+/// leads.
+pub const CURRENT_BONUS: u32 = 2_000;
+
 impl Searcher {
     pub fn new(mut entries: Vec<Hymn>) -> Self {
         entries.sort_by(|a, b| {
@@ -119,17 +125,38 @@ impl Searcher {
         self.items.iter().any(|it| it.entry.path == path)
     }
 
+    /// Name of the library that holds the hymn at `path`.
+    pub fn library_of(&self, path: &std::path::Path) -> Option<&str> {
+        self.items
+            .iter()
+            .find(|it| it.entry.path == path)
+            .map(|it| it.entry.library.as_str())
+    }
+
     /// Display label for the entry at `index`, precomputed at construction.
     pub fn label(&self, index: usize) -> Option<&str> {
         self.items.get(index).map(|it| it.label.as_str())
     }
 
-    /// Rank entries against `query`. Empty query returns all entries sorted by
-    /// hymn number. Otherwise fuzzy-matches across number, title, filename and
-    /// body, keeping the best-scoring field per entry.
+    /// Rank entries against `query` over every library.
+    pub fn search(&mut self, query: &str) -> Vec<SearchHit<'_>> {
+        self.search_in(query, None, false)
+    }
+
+    /// Rank entries against `query`. `current` names the library the user
+    /// browses. An empty query returns the hymns of the current library by
+    /// number, or every hymn when there is none. A query runs over every
+    /// library and a hit in the current one earns `CURRENT_BONUS`. `only`
+    /// drops hits outside the current library.
     ///
     /// Hits borrow their entry from the searcher (no body cloning per keystroke).
-    pub fn search(&mut self, query: &str) -> Vec<SearchHit<'_>> {
+    pub fn search_in(
+        &mut self,
+        query: &str,
+        current: Option<&str>,
+        only: bool,
+    ) -> Vec<SearchHit<'_>> {
+        let in_current = |it: &Indexed| current.is_some_and(|c| it.entry.library == c);
         // A query wrapped in double quotes must appear as an exact phrase in
         // the folded body.
         let trimmed = query.trim();
@@ -142,6 +169,7 @@ impl Searcher {
                 .items
                 .iter()
                 .enumerate()
+                .filter(|(_, it)| current.is_none() || in_current(it))
                 .map(|(index, it)| SearchHit {
                     index,
                     entry: &it.entry,
@@ -158,6 +186,9 @@ impl Searcher {
             .iter()
             .enumerate()
             .filter_map(|(index, it)| {
+                if only && current.is_some() && !in_current(it) {
+                    return None;
+                }
                 if exact
                     && !it
                         .fields
@@ -191,10 +222,11 @@ impl Searcher {
                 } else {
                     0
                 };
+                let current_bonus = if in_current(it) { CURRENT_BONUS } else { 0 };
                 Some(SearchHit {
                     index,
                     entry: &it.entry,
-                    score: best.1 + number_bonus,
+                    score: best.1 + number_bonus + current_bonus,
                     field: best.0,
                 })
             })
