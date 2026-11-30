@@ -191,6 +191,10 @@ fn a_better_match_elsewhere_still_leads() {
     let hits = s.search_in("domnul", Some("A"), false);
     assert_eq!(hits[0].entry.title, "Domnul");
     assert_eq!(hits[0].entry.library, "B");
+    assert!(
+        hits.iter().any(|h| h.entry.library == "A"),
+        "the loose hit in A is still listed"
+    );
 }
 
 #[test]

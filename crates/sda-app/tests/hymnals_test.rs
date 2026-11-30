@@ -511,3 +511,51 @@ fn settings_lists_the_downloaded_hymnals() {
     assert!(app.hymnals.open);
     assert_eq!(app.tab, Tab::Present);
 }
+
+#[test]
+fn seeded_clears_the_busy_flag_of_the_boot() {
+    let (_tmp, mut app) = two_libraries();
+    app.status.sync_busy = true;
+    let _ = app.update(h(HymnalsMsg::Seeded(Ok(None))));
+    assert!(!app.status.sync_busy);
+
+    app.status.sync_busy = true;
+    let _ = app.update(h(HymnalsMsg::Seeded(Err("status code 404".into()))));
+    assert!(!app.status.sync_busy);
+}
+
+#[test]
+fn force_sync_waits_for_a_running_sync() {
+    let (_tmp, mut app) = two_libraries();
+    app.status.sync_busy = true;
+    let before = app.core.index_gen;
+    let _ = app.update(Msg::ForceSync);
+    assert_eq!(app.core.index_gen, before);
+}
+
+#[test]
+fn a_stale_sync_that_changed_the_disk_reindexes() {
+    let (_tmp, mut app) = two_libraries();
+    let old = app.core.next_index_gen();
+    app.core.next_index_gen();
+
+    let before = app.core.index_gen;
+    let _ = app.update(Msg::Synced(old, Ok(None)));
+    assert_eq!(app.core.index_gen, before, "nothing changed on disk");
+
+    let _ = app.update(Msg::Synced(old, Err("x".into())));
+    assert!(app.core.index_gen > before);
+}
+
+#[test]
+fn the_catalog_is_sorted_by_language() {
+    let (_tmp, mut app) = two_libraries();
+    let index = vec![
+        info("ro_a", "Imnuri A", "Română", 1),
+        info("it_x", "Canti", "Italiano", 1),
+        info("ro_b", "Imnuri B", "Română", 1),
+    ];
+    let _ = app.update(h(HymnalsMsg::IndexLoaded(Ok(index))));
+    let codes: Vec<&str> = app.hymnals.index.iter().map(|h| h.code.as_str()).collect();
+    assert_eq!(codes, ["it_x", "ro_a", "ro_b"]);
+}

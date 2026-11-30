@@ -162,6 +162,9 @@ impl App {
         // flashes the banner at boot.
         let mut app = App::new(core, operator, true);
         app.window_geom = geom;
+        // The boot worker writes hymnal files until it ends in `Synced` or
+        // `Seeded`. Hymnal actions wait for it.
+        app.status.sync_busy = true;
         let task = Task::batch([
             open.discard(),
             workers::gpu_probe(),
@@ -444,14 +447,16 @@ impl App {
                     return projector::identify_done(self);
                 }
             }
-            Msg::Synced(g, _) if !self.core.index_current(g) => {
+            Msg::Synced(g, r) if !self.core.index_current(g) => {
                 // The newer worker may never send its own `Synced`.
                 self.status.sync_busy = false;
                 log::debug!("dropping stale sync result {g} < {}", self.core.index_gen);
+                // The disk may have changed after the newer index was read.
+                if !matches!(r, Ok(None)) {
+                    return workers::reindex(&mut self.core);
+                }
             }
-            Msg::Indexed(g, _) | Msg::Reindexed(g, _) | Msg::Synced(g, _)
-                if !self.core.index_current(g) =>
-            {
+            Msg::Indexed(g, _) | Msg::Reindexed(g, _) if !self.core.index_current(g) => {
                 log::debug!("dropping stale index result {g} < {}", self.core.index_gen);
             }
             Msg::Indexed(_, r) | Msg::Reindexed(_, r) => match r {
@@ -524,6 +529,9 @@ impl App {
                 }
             }
             Msg::ForceSync => {
+                if self.status.sync_busy {
+                    return Task::none();
+                }
                 self.status.sync_busy = true;
                 self.status.library_error = false;
                 self.status.library_detail = None;

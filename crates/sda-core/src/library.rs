@@ -219,7 +219,8 @@ pub fn library_available(path: &str) -> bool {
 }
 
 /// Set the `enabled` flag of the library whose `path` matches. Works on any
-/// library, a downloaded hymnal too. No-op if no library has that path.
+/// library, a downloaded hymnal too. Does nothing if no library has that
+/// path.
 pub fn set_library_enabled(cfg: &mut Config, path: &str, enabled: bool) {
     for lib in cfg.libraries.iter_mut() {
         if lib.path == path {
@@ -301,7 +302,7 @@ pub fn unique_name(libraries: &[Library], name: &str) -> String {
 
 /// Remove the library whose `path` matches. Refuses to remove a
 /// `managed_by_git` entry. A downloaded hymnal goes through the Hymnals
-/// dialog. No-op if no matching removable library is found.
+/// dialog. Does nothing if no matching removable library is found.
 pub fn remove_user_library(cfg: &mut Config, path: &str) {
     cfg.libraries.retain(|l| l.managed_by_git || l.path != path);
 }
@@ -656,5 +657,13 @@ mod tests {
             ..Config::default()
         };
         assert_eq!(Config::from_toml(&new.to_toml().unwrap()).unwrap(), new);
+    }
+
+    #[test]
+    fn default_config_points_at_the_release_catalog() {
+        assert_eq!(
+            crate::hymnal::index_url(&Config::default().hymnals_url),
+            "https://github.com/AbelHristodor/lumen/releases/latest/download/hymnals.json"
+        );
     }
 }

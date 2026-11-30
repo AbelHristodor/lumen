@@ -124,7 +124,11 @@ pub fn update(app: &mut App, msg: HymnalsMsg) -> Task<Msg> {
         HymnalsMsg::IndexLoaded(r) => {
             app.hymnals.busy = None;
             match r {
-                Ok(index) => app.hymnals.index = index,
+                Ok(mut index) => {
+                    // The dialog groups rows by runs of one language.
+                    index.sort_by(|a, b| a.language.cmp(&b.language));
+                    app.hymnals.index = index;
+                }
                 Err(e) => app.hymnals.error = Some(e),
             }
         }
@@ -135,20 +139,24 @@ pub fn update(app: &mut App, msg: HymnalsMsg) -> Task<Msg> {
                 Err(e) => app.hymnals.error = Some(e),
             }
         }
-        HymnalsMsg::Seeded(r) => match r {
-            Ok(Some(lib)) => return add_library(app, lib),
-            Ok(None) => {}
-            Err(e) => {
-                let reason = sda_core::sync::short_reason(&e);
-                app.status.library = app
-                    .core
-                    .strings
-                    .status_sync_failed_fmt
-                    .replace("{}", &reason);
-                app.status.library_error = true;
-                app.status.library_detail = Some(e);
+        HymnalsMsg::Seeded(r) => {
+            // A first run ends here, so the boot sync is over.
+            app.status.sync_busy = false;
+            match r {
+                Ok(Some(lib)) => return add_library(app, lib),
+                Ok(None) => {}
+                Err(e) => {
+                    let reason = sda_core::sync::short_reason(&e);
+                    app.status.library = app
+                        .core
+                        .strings
+                        .status_sync_failed_fmt
+                        .replace("{}", &reason);
+                    app.status.library_error = true;
+                    app.status.library_detail = Some(e);
+                }
             }
-        },
+        }
     }
     Task::none()
 }

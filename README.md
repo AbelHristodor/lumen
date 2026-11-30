@@ -217,7 +217,7 @@ hymnals_url = "https://example.com/hymnals"
 bible_version = "en_kjv"
 
 [[libraries]]
-name = "Imnuri Creștine"
+name = "My hymns"
 path = "/path/to/hymns"
 enabled = true
 managed_by_git = false

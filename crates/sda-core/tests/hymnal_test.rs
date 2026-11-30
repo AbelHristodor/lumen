@@ -23,7 +23,10 @@ fn catalog_matches_the_folders() {
         assert!(codes.insert(h.code.clone()), "{} is listed twice", h.code);
         assert!(names.insert(h.name.clone()), "{} is named twice", h.name);
         assert!(
-            !h.abbreviation.is_empty() && !h.language.is_empty(),
+            !h.name.is_empty()
+                && !h.abbreviation.is_empty()
+                && !h.language.is_empty()
+                && h.songs > 0,
             "{}",
             h.code
         );
