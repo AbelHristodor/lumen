@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- The macOS app no longer quits at launch on a Mac without Homebrew. The Apple Silicon build needed Homebrew's liblzma, which now ships inside the app.
+
 ## v2.4.1
 
 ### Hymns

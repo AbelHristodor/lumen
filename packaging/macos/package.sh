@@ -13,6 +13,17 @@ lipo -create -output "$app/MacOS/lumen" \
   "$root/target/aarch64-apple-darwin/release/lumen" \
   "$root/target/x86_64-apple-darwin/release/lumen"
 cp "$root/assets/icon.icns" "$app/Resources/"
+# The app must start on a Mac with nothing installed. Fail when either
+# slice links a library outside the OS, such as one from Homebrew.
+for arch in arm64 x86_64; do
+  foreign="$(otool -arch "$arch" -L "$app/MacOS/lumen" | tail -n +2 |
+    awk '{print $1}' | grep -v -e '^/usr/lib/' -e '^/System/Library/' || true)"
+  if [ -n "$foreign" ]; then
+    echo "error: the $arch slice links libraries outside the OS:" >&2
+    echo "$foreign" >&2
+    exit 1
+  fi
+done
 cat > "$app/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
