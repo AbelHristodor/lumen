@@ -33,7 +33,8 @@ fn searcher(hymns: Vec<sda_core::model::Hymn>) -> Handoff<Searcher> {
 /// Index from disk, then bring the hymnals up to date, then check for a
 /// new app version. A first run has no `hymnals` folder yet. It installs
 /// the catalog default for the app language in place of the sync.
-/// Converter detection and the font list run beside that chain.
+/// Converter detection, the font list and the check for new hymnals run
+/// beside that chain. A first run skips the check for new hymnals.
 pub fn boot(core: &mut Core) -> Task<Msg> {
     let generation = core.next_index_gen();
     let cfg = core.cfg.clone();
@@ -45,7 +46,14 @@ pub fn boot(core: &mut Core) -> Task<Msg> {
             move |r| Msg::Indexed(generation, r.map(searcher)),
         )
     };
-    let sync = if hymnals_dir.is_dir() {
+    // A first run has no saved index to compare with.
+    let present = hymnals_dir.is_dir();
+    let news = if present {
+        hymnal_news(cfg.hymnals_url.clone(), hymnals_dir.clone())
+    } else {
+        Task::none()
+    };
+    let sync = if present {
         sync_task(generation, move || {
             let (outcome, error) = refresh::sync_installed(&cfg);
             let changed = outcome == SyncOutcome::Downloaded;
@@ -64,9 +72,28 @@ pub fn boot(core: &mut Core) -> Task<Msg> {
     };
     Task::batch([
         index.chain(sync).chain(update_check(core)),
+        news,
         converter_detect(),
         fonts_list(),
     ])
+}
+
+/// Ask the catalog for hymnals the saved index does not list. Any failure
+/// means no news.
+pub fn hymnal_news(base: String, dir: PathBuf) -> Task<Msg> {
+    Task::perform(
+        blocking(move || refresh::new_hymnals(&base, &dir).map_err(|e| format!("{e:#}"))),
+        |r| {
+            let news = match r.and_then(|inner| inner) {
+                Ok(list) => !list.is_empty(),
+                Err(e) => {
+                    log::debug!("hymnal news check failed: {e}");
+                    false
+                }
+            };
+            Msg::Hymnals(HymnalsMsg::News(news))
+        },
+    )
 }
 
 /// The messages a sync worker ends with. A new searcher is installed even

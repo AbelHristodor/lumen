@@ -1,7 +1,7 @@
 use sda_core::hymnal::HymnalInfo;
 use sda_core::library::{Config, Library};
 use sda_core::refresh::{
-    fetch_index, first_run, force_clean_installed, index_with_cache, install, remove,
+    fetch_index, first_run, force_clean_installed, index_with_cache, install, new_hymnals, remove,
     sync_installed,
 };
 use sda_core::sync::SyncOutcome;
@@ -271,4 +271,67 @@ fn first_run_keeps_an_index_that_was_there_before() {
     fs::write(dir.join("index.json"), INDEX).unwrap();
     assert!(first_run(&base, "ro", &dir).is_err());
     assert!(dir.join("index.json").is_file());
+}
+
+const INDEX_A: &str =
+    r#"[{"code":"ro_a","name":"A","abbreviation":"A","language":"Rom","songs":1}]"#;
+const INDEX_AB: &str = r#"[{"code":"ro_a","name":"A","abbreviation":"A","language":"Rom","songs":1},{"code":"ro_b","name":"B","abbreviation":"B","language":"Rom","songs":1}]"#;
+
+fn names_in(dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn new_hymnals_lists_what_the_saved_copy_lacks_and_writes_nothing() {
+    let base = serve(vec![("/hymnals.json", INDEX_AB.as_bytes().to_vec())]);
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hymnals");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("index.json"), INDEX_A).unwrap();
+
+    let news = new_hymnals(&base, &dir).unwrap();
+    let codes: Vec<&str> = news.iter().map(|h| h.code.as_str()).collect();
+    assert_eq!(codes, ["ro_b"]);
+    assert_eq!(
+        fs::read(dir.join("index.json")).unwrap(),
+        INDEX_A.as_bytes()
+    );
+    assert_eq!(names_in(&dir), ["index.json"]);
+}
+
+#[test]
+fn new_hymnals_is_empty_without_a_saved_copy() {
+    let base = serve(vec![("/hymnals.json", INDEX_AB.as_bytes().to_vec())]);
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hymnals");
+    fs::create_dir_all(&dir).unwrap();
+    assert!(new_hymnals(&base, &dir).unwrap().is_empty());
+}
+
+#[test]
+fn new_hymnals_is_empty_when_the_saved_copy_is_current() {
+    let base = serve(vec![("/hymnals.json", INDEX_AB.as_bytes().to_vec())]);
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hymnals");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("index.json"), INDEX_AB).unwrap();
+    assert!(new_hymnals(&base, &dir).unwrap().is_empty());
+}
+
+#[test]
+fn new_hymnals_fails_when_the_server_is_gone() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    drop(listener);
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hymnals");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("index.json"), INDEX_A).unwrap();
+    assert!(new_hymnals(&base, &dir).is_err());
 }

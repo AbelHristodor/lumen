@@ -19,6 +19,9 @@ pub struct HymnalsState {
     /// Code of the hymnal that downloads, or `index` while the catalog loads.
     pub busy: Option<String>,
     pub error: Option<String>,
+    /// The catalog has hymnals the dialog has not shown yet. Opening the
+    /// dialog clears it.
+    pub news: bool,
 }
 
 /// Save the library list and rebuild the index.
@@ -82,6 +85,7 @@ pub fn update(app: &mut App, msg: HymnalsMsg) -> Task<Msg> {
             present::run_search(app);
         }
         HymnalsMsg::Open => {
+            app.hymnals.news = false;
             app.tab = Tab::Present;
             app.hymnals.open = true;
             app.hymnals.error = None;
@@ -91,6 +95,7 @@ pub fn update(app: &mut App, msg: HymnalsMsg) -> Task<Msg> {
             }
         }
         HymnalsMsg::Close => close(app),
+        HymnalsMsg::News(news) => app.hymnals.news = news,
         HymnalsMsg::Filter(text) => app.hymnals.filter = text,
         HymnalsMsg::Download(code) => {
             // A running sync owns the hymnal folders.

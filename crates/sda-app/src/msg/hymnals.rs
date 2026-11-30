@@ -24,4 +24,6 @@ pub enum HymnalsMsg {
     /// What a first run installed. `None` when the catalog has no default
     /// for the app language.
     Seeded(Result<Option<Library>, String>),
+    /// True when the catalog lists a hymnal the saved index does not.
+    News(bool),
 }

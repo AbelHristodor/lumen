@@ -20,6 +20,16 @@ fn agent() -> ureq::Agent {
         .build()
 }
 
+/// The text at `url`.
+pub fn fetch_text(url: &str) -> Result<String> {
+    agent()
+        .get(url)
+        .call()
+        .with_context(|| format!("GET {url}"))?
+        .into_string()
+        .with_context(|| format!("read {url}"))
+}
+
 /// Ensure `dest` holds the file published at `url`. `stamp` stores the ETag,
 /// or Last-Modified when the server sends no ETag, of the last download. The
 /// body goes to a `.part` sibling and is renamed over `dest` so a failed

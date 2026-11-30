@@ -305,6 +305,7 @@ pub struct Strings {
     pub hymnal_scope_one: String,
     pub hymnal_songs_fmt: String, // one `{}` = song count
     pub hymnals_none: String,
+    pub hymnals_new: String,
 }
 
 impl Strings {
@@ -559,6 +560,7 @@ impl Strings {
             &self.hymnal_scope_one,
             &self.hymnal_songs_fmt,
             &self.hymnals_none,
+            &self.hymnals_new,
         ]
     }
 
@@ -804,6 +806,7 @@ impl Strings {
             hymnal_scope_one: "This hymnal".into(),
             hymnal_songs_fmt: "{} songs".into(),
             hymnals_none: "No hymnal yet. Open Hymnals to download one.".into(),
+            hymnals_new: "New hymnals available".into(),
         }
     }
 
@@ -1049,6 +1052,7 @@ impl Strings {
             hymnal_scope_one: "Questo innario".into(),
             hymnal_songs_fmt: "{} canti".into(),
             hymnals_none: "Nessun innario. Apri Innari per scaricarne uno.".into(),
+            hymnals_new: "Nuovi innari disponibili".into(),
         }
     }
 
@@ -1294,6 +1298,7 @@ impl Strings {
             hymnal_scope_one: "Acest imnar".into(),
             hymnal_songs_fmt: "{} de cântări".into(),
             hymnals_none: "Niciun imnar încă. Deschide Imnare și descarcă unul.".into(),
+            hymnals_new: "Imnare noi disponibile".into(),
         }
     }
 }

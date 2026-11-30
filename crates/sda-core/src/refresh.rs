@@ -6,7 +6,7 @@ use crate::hymnal::{self, HymnalInfo};
 use crate::index::{load_cache, refresh_index, save_cache};
 use crate::library::{index_cache_path, Config, Library};
 use crate::model::Hymn;
-use crate::sync::{sync_file, sync_hymns, SyncOutcome};
+use crate::sync::{fetch_text, sync_file, sync_hymns, SyncOutcome};
 use log::{debug, info, warn};
 use std::path::{Path, PathBuf};
 
@@ -77,6 +77,22 @@ pub fn fetch_index(base: &str, hymnals_dir: &Path) -> anyhow::Result<Vec<HymnalI
         &hymnals_dir.join("index.json.etag"),
     )?;
     hymnal::parse_index(&std::fs::read_to_string(&dest)?)
+}
+
+/// Hymnals the catalog lists that the saved copy of the index does not.
+/// The saved copy stays as it is, so the answer holds until the Hymnals
+/// dialog loads the catalog. With no saved copy nothing is new.
+pub fn new_hymnals(base: &str, hymnals_dir: &Path) -> anyhow::Result<Vec<HymnalInfo>> {
+    let saved = match std::fs::read_to_string(hymnals_dir.join("index.json")) {
+        Ok(text) => hymnal::parse_index(&text)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.into()),
+    };
+    let live = hymnal::parse_index(&fetch_text(&hymnal::index_url(base))?)?;
+    Ok(live
+        .into_iter()
+        .filter(|h| !saved.iter().any(|s| s.code == h.code))
+        .collect())
 }
 
 /// Download one hymnal into `hymnals_dir` and return its library entry.

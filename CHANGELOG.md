@@ -7,6 +7,7 @@
 - The hymnals now come from their own repo, lumen-assets. A change to a hymnal reaches every app at its next start, with no app update.
 - A long title no longer pushes the hymnal tag out of its search row.
 - Version 2.4.0 reads the hymnals from the app release. It gets no more hymn updates once a newer app release is out. Update the app.
+- A chip tells you when new hymnals are available. Click it to open Hymnals.
 
 ## v2.4.0
 

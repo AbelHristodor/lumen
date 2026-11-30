@@ -173,6 +173,8 @@ Top level messages in `msg.rs` include `Indexed`, `Synced`, `Reindexed`,
   `Msg::Synced` means no hymnal changed. A first run has no `hymnals`
   folder. It installs the catalog default for the app language through
   `refresh::first_run` and ends in `HymnalsMsg::Seeded`.
+  Past a first run `workers::hymnal_news` runs beside that chain and ends
+  in `HymnalsMsg::News`.
 - Force sync, `workers::force_sync`: deletes the downloaded hymnals and the
   index cache through `refresh::force_clean_installed`, downloads them
   again and ends in `Msg::Synced`. It never touches a user folder.
@@ -352,6 +354,11 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   `CURRENT_BONUS`, and the scope switch limits search to it.
 - `refresh::remove` and `force_clean_installed` never touch a library with
   no code.
+- At start `refresh::new_hymnals` compares the live catalog with the saved
+  copy in `hymnals/index.json`. A code the saved copy lacks is new, and the
+  shell then shows the `hymnals_new` chip. The check never writes the saved
+  copy. Only `refresh::fetch_index` and a first run do. With no saved copy
+  or on any failure nothing is new. `HymnalsMsg::Open` clears the flag.
 - To add a hymnal, put its text songs in `hymnals/<code>` of the
   lumen-assets repo, add an entry to its `hymnals/index.json` and push.
   `hymnal_test.rs` checks both.

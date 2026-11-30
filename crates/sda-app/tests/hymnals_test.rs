@@ -581,3 +581,28 @@ fn a_long_title_never_pushes_the_tag_out_of_the_row() {
         tag.width
     );
 }
+
+#[test]
+fn the_news_chip_opens_hymnals_and_goes_away() {
+    let (_tmp, mut app) = two_libraries();
+    let _ = app.update(h(HymnalsMsg::News(true)));
+    assert!(app.hymnals.news);
+    let mut ui = Simulator::new(app.view_operator());
+    ui.click("New hymnals available").unwrap();
+    let msgs: Vec<Msg> = ui.into_messages().collect();
+    assert_eq!(msgs.len(), 1);
+    assert!(matches!(msgs[0], Msg::Hymnals(HymnalsMsg::Open)));
+    // The catalog task `Open` returns is dropped, so no network is used.
+    drain(&mut app, msgs);
+    assert!(!app.hymnals.news);
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find("New hymnals available").is_err());
+}
+
+#[test]
+fn no_news_shows_no_chip() {
+    let (_tmp, app) = two_libraries();
+    assert!(!app.hymnals.news);
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find("New hymnals available").is_err());
+}

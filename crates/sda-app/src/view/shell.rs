@@ -1,7 +1,7 @@
 //! The operator window frame: top bar, the active tab, the Live strip.
 
 use crate::app::App;
-use crate::msg::{Msg, Tab};
+use crate::msg::{HymnalsMsg, Msg, Tab};
 use crate::shortcuts::{self, Action};
 use crate::ui_theme;
 use crate::view::{self, live_strip};
@@ -184,6 +184,14 @@ fn status_chips(app: &App) -> Element<'_, Msg> {
             .align_y(Alignment::Center),
         );
         chips = chips.push(with_tooltip(item, notice, cut));
+    }
+    if app.hymnals.news {
+        let item = button(text(&s.hymnals_new).size(13))
+            .height(CHIP_HEIGHT)
+            .padding([0, 12])
+            .style(ui_theme::accent_button)
+            .on_press(Msg::Hymnals(HymnalsMsg::Open));
+        chips = chips.push(item);
     }
     // An update chip next to a failed library chip reads as a contradiction,
     // so it only shows when the library is fine.
