@@ -4,7 +4,7 @@ members = ["crates/sda-core", "crates/sda-render", "crates/sda-media", "crates/s
 
 [workspace.package]
 edition = "2021"
-version = "2.3.0"
+version = "2.4.0"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

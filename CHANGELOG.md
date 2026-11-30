@@ -1,15 +1,23 @@
 # Changelog
 
-## v2.3.0
+## v2.4.0
 
 ### Hymns
 
+- Several hymnals side by side. Open Hymnals in the Present tab to download or remove one.
+- Nine hymnals to choose from. Romanian: Imnuri Creștine 920, Imnuri Creștine 736, Imnuri Tineret, Imnuri Companioni, Imnuri Exploratori, Imnuri Licurici, Imnuri AMiCUS and Alte imnuri. Italian: Canti di Lode.
+- Pick the hymnal to browse above the search box. Search covers every hymnal, or only the current one.
+- A first run downloads the hymnal for the app language. Romanian gets Imnuri Creștine 920 and Italian gets Canti di Lode. In English, open Hymnals and pick one.
+- Force sync downloads every hymnal you have again. It never touches your own folders.
+- The library chip shows while the app checks the hymnals at startup.
 - Hymns can be plain text files. One song per file, `[Verse 1]` and `[Chorus]` labels, a blank line between slides. The format follows the plain text song format that FreeShow and ProPresenter import and export.
-- The built in hymnal is now text. The active theme sets its whole look. A verse and its refrain are two slides.
+- The hymnals are text. The active theme sets their whole look. A verse and its refrain are two slides.
 - A `.txt` song wins over a `.pptx` of the same name in a library folder.
 - The Original toggle shows only for pptx hymns.
 - A soft line break inside a pptx paragraph now starts a new line.
-- Versions before 2.3.0 read only pptx. They find no hymns after their next sync and must update.
+- Versions up to 2.3.0 get no more hymn updates, and a fresh install of one finds no hymns. Update the app.
+
+## v2.3.0
 
 ### Media
 
