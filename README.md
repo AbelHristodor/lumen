@@ -170,7 +170,7 @@ Cerul, pământul se vor topi!
 În veci Cuvântul nu va pieri!
 ```
 
-FreeShow and ProPresenter read and write the same files.
+The format follows the plain text song format that FreeShow and ProPresenter import and export.
 
 ## Bible versions and copyright
 

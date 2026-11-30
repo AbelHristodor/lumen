@@ -85,9 +85,9 @@ pub const REF_BAND: f32 = 0.12;
 pub const REF_TEXT: f32 = 0.5;
 /// Largest auto size for verses. A fixed theme size is not capped.
 pub const VERSE_MAX_PT: f32 = 40.0;
-
-/// Largest auto size for a box with no frame, which is a text song. A
-/// short slide would otherwise fill the screen.
+/// Largest auto size for a box with no frame. Text songs, the Themes
+/// sample and pptx placeholders with no position have such boxes. A short
+/// slide would otherwise fill the screen.
 // ponytail: one ceiling per box, so the size can still differ between
 // slides. Fit one size for the whole hymn if that shows.
 pub const SONG_MAX_PT: f32 = 48.0;

@@ -370,3 +370,16 @@ fn pptx_hymn_keeps_the_original_toggle() {
     let (_, hymn) = sda_app::state::present::selected_hymn(&app).unwrap();
     assert!(!sda_app::state::present::as_is_available(&app, hymn));
 }
+
+#[test]
+fn as_is_cannot_be_turned_on_for_a_text_hymn() {
+    let (_dir, mut app) = text_app();
+    let path = sda_app::state::present::selected_hymn(&app)
+        .unwrap()
+        .1
+        .path
+        .clone();
+    let _ = app.update(Msg::Present(PresentMsg::AsIsToggle(true)));
+    assert_eq!(app.core.overrides.as_is.get(&path), None);
+    assert!(!app.present.as_is_busy);
+}

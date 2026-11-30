@@ -8,7 +8,7 @@ pub struct Hymn {
     /// Hymn number from the file header or the filename stem, like "150" or "664b".
     /// `None` if there is no number.
     pub number: Option<String>,
-    /// Title line, the first meaningful text on the title slide.
+    /// Title from the song header, the file name or the title slide.
     pub title: String,
     /// Styled slides in presentation order.
     pub slides: Vec<Slide>,

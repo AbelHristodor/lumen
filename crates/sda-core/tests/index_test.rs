@@ -140,3 +140,15 @@ fn text_songs_are_indexed_and_hide_a_pptx_of_the_same_name() {
     assert_eq!(text.slides[1].label.as_deref(), Some("Verse 1"));
     assert!(hymns.iter().any(|h| h.number.as_deref() == Some("2")));
 }
+
+#[test]
+fn mac_resource_files_are_not_hymns() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("1.txt"), "line\n").unwrap();
+    std::fs::write(
+        dir.path().join("._1.txt"),
+        b"\x00\x05\x16\x07Mac OS X        ",
+    )
+    .unwrap();
+    assert_eq!(refresh_index(dir.path(), "L", &[]).len(), 1);
+}

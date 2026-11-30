@@ -98,15 +98,18 @@ One song per file. Extension `.txt`.
 - UTF-8, with or without a byte order mark.
 - UTF-16 with a byte order mark.
 - Anything else is read as UTF-8 with bad bytes replaced.
-- Line ends are LF or CRLF.
+- Line ends are LF, CRLF or CR. A vertical tab and the Unicode line and
+  paragraph separators also end a line.
 
 ### Blocks
 
 A blank line separates blocks. A line that holds only spaces counts as
 blank.
 
-**Header block.** Optional. The first block when every one of its lines is
-`Key: Value`. A key is one word with no digits and no spaces.
+**Header block.** Optional. The first block is a header when every line is
+`Key: Value` and at least one key is known. A key in a header may hold
+spaces and digits, such as `CCLI Number`. A known key is one word of
+letters with a value. Other values may be empty.
 
 | Key | Use |
 |---|---|
@@ -114,8 +117,9 @@ blank.
 | `Number` | Hymn number. Wins over the file name. |
 
 `Author`, `Artist`, `Copyright`, `CCLI`, `Key` and `Notes` are read and
-dropped. A block is a header only when it holds at least one of these
-keys. Keys are matched without regard to case.
+dropped, and so is every other line of the header. A block is a header only
+when it holds at least one of these keys. Keys are matched without regard
+to case.
 
 **Section label.** A line that holds only a name in square brackets, such as
 `[Verse 1]` or `[Refren]`. It names every slide up to the next label. The
@@ -147,8 +151,8 @@ a letter from A to H, an optional `#` or `b`, an optional quality such as
 slash bass note.
 
 The known bare words, without regard to case or accents: verse, chorus,
-bridge, intro, outro, tag, ending, refrain, strofa, refren, cor, final,
-strofe, ritornello, ponte.
+pre-chorus, prechorus, bridge, intro, outro, interlude, instrumental, tag,
+ending, refrain, strofa, refren, cor, final, strofe, ritornello, ponte.
 
 A lyric line that starts with a number and a dot stays a lyric. Only the
 converter treats it as a verse number.
@@ -236,7 +240,7 @@ pub fn extract(path: &Path) -> Result<ParsedSong>;
 ### Core: the index
 
 - `crawl_pptx_paths` becomes `crawl_song_paths`. It returns `.pptx` and
-  `.txt` files and still skips `~$` lock files.
+  `.txt` files. It skips `~$` lock files and macOS `._` resource files.
 - When one folder holds a `.txt` and a `.pptx` with the same stem, only the
   `.txt` is returned.
 - `parse_one` picks the reader by extension.

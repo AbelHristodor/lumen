@@ -186,9 +186,9 @@ cost nothing.
   passes a different stable key, because Iced prepares all scenes before it
   renders any.
 - A slide is resolved by `sda_core::resolve` from a `Theme` plus a
-  `SlideContent`. `SlideContent` is `Styled` for parsed pptx, `Verses` for
-  Bible verses, `Bitmap` for as-is pages, `Image` for a deck picture, or
-  `Video` for a video file. Theme properties are `Prop<T>`.
+  `SlideContent`. `SlideContent` is `Styled` for parsed hymns, text songs
+  and pptx, `Verses` for Bible verses, `Bitmap` for as-is pages, `Image`
+  for a deck picture, or `Video` for a video file. Theme properties are `Prop<T>`.
   `Set` wins, `Inherit` takes the pptx value when the file has one, and the
   fallback otherwise.
 - Auto text size uses `sda_core::fit`. Text is rasterized by `sda-render::text`
@@ -281,6 +281,10 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   chords, colon labels, `x2` repeats and a CCLI footer. `write` gives the
   strict form. A text slide has no style, so the theme decides the look,
   and `SONG_MAX_PT` caps its auto size.
+- The crawl skips names that start with `._` or `~$`. A header key may
+  hold spaces and digits once the block has a known key. Line ends may be
+  LF, CRLF or CR. `.gitattributes` keeps `assets/920` on LF so the hymnal
+  test passes on Windows.
 - `Slide.label` is the section name of a text song. The Present thumbnails
   show it after the slide number. It is never drawn on the projector.
 - The Original toggle exists only for pptx hymns.

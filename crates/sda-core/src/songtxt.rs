@@ -23,12 +23,16 @@ pub struct Section {
 }
 
 /// Words that name a section when they stand alone at the top of a block.
-const KNOWN_LABELS: [&str; 15] = [
+const KNOWN_LABELS: [&str; 19] = [
     "verse",
     "chorus",
+    "pre-chorus",
+    "prechorus",
     "bridge",
     "intro",
     "outro",
+    "interlude",
+    "instrumental",
     "tag",
     "ending",
     "refrain",
@@ -80,6 +84,9 @@ pub fn decode(bytes: &[u8]) -> String {
 
 /// Read a song. Never fails. Text with no lyric line gives no sections.
 pub fn parse(text: &str) -> Song {
+    let text = text
+        .replace("\r\n", "\n")
+        .replace(['\r', '\u{000B}', '\u{2028}', '\u{2029}'], "\n");
     let mut song = Song::default();
     let mut blocks: Vec<Vec<String>> = Vec::new();
     let mut block: Vec<String> = Vec::new();
@@ -100,13 +107,12 @@ pub fn parse(text: &str) -> Song {
         blocks.push(block);
     }
 
+    // Every line needs a key and a colon. One known key makes it a header.
     let header = blocks.first().is_some_and(|b| {
-        let pairs: Vec<_> = b.iter().map(|l| key_value(l, ':')).collect();
-        pairs.iter().all(Option::is_some)
-            && pairs
-                .iter()
-                .flatten()
-                .any(|(k, _)| META_KEYS.contains(&k.as_str()))
+        let keyed = |l: &String| l.split_once(':').is_some_and(|(k, _)| !k.trim().is_empty());
+        let known =
+            |l: &String| key_value(l, ':').is_some_and(|(k, _)| META_KEYS.contains(&k.as_str()));
+        b.iter().all(keyed) && b.iter().any(known)
     });
     if header {
         for line in blocks.remove(0) {
@@ -218,11 +224,18 @@ pub fn extract(path: &Path) -> anyhow::Result<ParsedSong> {
         .find(|t| !t.is_empty())
         .unwrap_or_default()
         .to_string();
+    // A first slide that only repeats the title is the title slide.
+    let total: usize = song.sections.iter().map(|s| s.slides.len()).sum();
+    let first_slide = &song.sections[0].slides[0];
+    let repeats = first_slide.len() == 1 && fold(&first_slide[0]) == fold(&title);
+    let skip = usize::from(repeats && total > 1);
     let mut slides = vec![slide(std::slice::from_ref(&title), None)];
-    for section in &song.sections {
-        for lines in &section.slides {
-            slides.push(slide(lines, section.label.clone()));
-        }
+    let lyrics = song
+        .sections
+        .iter()
+        .flat_map(|s| s.slides.iter().map(move |lines| (lines, &s.label)));
+    for (lines, label) in lyrics.skip(skip) {
+        slides.push(slide(lines, label.clone()));
     }
     Ok(ParsedSong {
         number: song.number.or(stem_number),
@@ -600,5 +613,42 @@ mod tests {
     fn file_without_lyrics_is_an_error() {
         let (_dir, path) = file("1.txt", "Title: X\n");
         assert!(extract(&path).is_err());
+    }
+
+    #[test]
+    fn a_first_slide_that_repeats_the_file_name_is_dropped() {
+        let text = "Amazing Grace\n\nAmazing grace, how sweet\nthe sound\n";
+        let (_dir, path) = file("Amazing Grace.txt", text);
+        let parsed = extract(&path).unwrap();
+        assert_eq!(parsed.title, "Amazing Grace");
+        assert_eq!(parsed.slides.len(), 2);
+        assert!(parsed.slides[1]
+            .plain_text()
+            .starts_with("Amazing grace, how sweet"));
+        let (_dir, path) = file("Har.txt", "Har\n");
+        assert_eq!(extract(&path).unwrap().slides.len(), 2);
+    }
+
+    #[test]
+    fn cr_and_unicode_line_breaks_split_lines() {
+        assert_eq!(parse(&EXAMPLE.replace('\n', "\r")), parse(EXAMPLE));
+        let song = parse("a\u{000B}b\n\nc\u{2028}d\n");
+        assert_eq!(song.sections[0].slides.len(), 2);
+        assert_eq!(lines(&song), ["a", "b", "c", "d"]);
+    }
+
+    #[test]
+    fn header_keys_may_hold_spaces_and_digits() {
+        let song = parse("Title: X\nCCLI Number: 123\nCopyright Year: 2001\nNotes:\n\nb\n");
+        assert_eq!(song.title, "X");
+        assert_eq!(lines(&song), ["b"]);
+    }
+
+    #[test]
+    fn pre_chorus_is_a_label() {
+        let song = parse("Pre-Chorus\na\n\nInterlude\nb\n");
+        assert_eq!(song.sections[0].label.as_deref(), Some("Pre-Chorus"));
+        assert_eq!(song.sections[1].label.as_deref(), Some("Interlude"));
+        assert_eq!(lines(&song), ["a", "b"]);
     }
 }

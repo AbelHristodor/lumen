@@ -13,8 +13,9 @@ fn has_ext(path: &Path, ext: &str) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case(ext))
 }
 
-/// Recursively find all .txt and .pptx songs under `root`, skipping `~$`
-/// lock files. A text file hides a pptx with the same name beside it.
+/// Recursively find all .txt and .pptx songs under `root`. Office lock files
+/// that start with `~$` and macOS resource files that start with `._` are
+/// skipped. A text file hides a pptx with the same name beside it.
 pub fn crawl_song_paths(root: &Path) -> Vec<PathBuf> {
     let mut paths: Vec<PathBuf> = WalkDir::new(root)
         .into_iter()
@@ -22,11 +23,11 @@ pub fn crawl_song_paths(root: &Path) -> Vec<PathBuf> {
         .filter(|e| e.file_type().is_file())
         .map(|e| e.into_path())
         .filter(|p| {
-            let lock = p
+            let junk = p
                 .file_name()
                 .and_then(|n| n.to_str())
-                .is_none_or(|n| n.starts_with("~$"));
-            !lock && (has_ext(p, "txt") || has_ext(p, "pptx"))
+                .is_none_or(|n| n.starts_with("~$") || n.starts_with("._"));
+            !junk && (has_ext(p, "txt") || has_ext(p, "pptx"))
         })
         .collect();
     let text: HashSet<PathBuf> = paths
