@@ -1,7 +1,7 @@
 //! One time tool. Converts a folder of pptx hymns to text songs.
 //! Usage: cargo run -p sda-core --example convert_hymnal -- <pptx dir> <out dir>
 
-use sda_core::model::ParsedSong;
+use sda_core::model::{ParsedSong, Slide};
 use sda_core::songtxt::{parse, write, Section, Song};
 use std::path::Path;
 
@@ -63,18 +63,42 @@ fn refrain(line: &str) -> Option<&str> {
     Some(rest.trim_start().strip_prefix(['.', ':'])?.trim_start())
 }
 
+/// The cleaned lines of a slide that are not empty.
+fn lines(slide: &Slide) -> Vec<String> {
+    slide
+        .boxes
+        .iter()
+        .flat_map(|b| b.paragraphs.iter())
+        .map(|p| clean(&p.runs.iter().map(|r| r.text.as_str()).collect::<String>()))
+        .filter(|l| !l.is_empty())
+        .collect()
+}
+
+/// Every line of the title slide that is not chrome, joined by one space.
+/// Some hymns split the title over two lines. The `Imnul 150` marker is
+/// chrome here. A song with no such line keeps the title the reader picked.
+fn title(parsed: &ParsedSong) -> String {
+    let first = parsed.slides.first().map(lines).unwrap_or_default();
+    let title = first
+        .iter()
+        .filter(|l| !sda_core::pptx::is_chrome(l))
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(" ");
+    if title.is_empty() {
+        clean(&parsed.title)
+    } else {
+        title
+    }
+}
+
 /// The song of one pptx hymn. The flag is true when a verse number split
 /// a slide in two.
 fn convert(parsed: &ParsedSong) -> (Song, bool) {
     let mut split = false;
     let mut slides: Vec<(Kind, Vec<String>)> = Vec::new();
     for slide in parsed.slides.iter().skip(1) {
-        let lines = slide
-            .boxes
-            .iter()
-            .flat_map(|b| b.paragraphs.iter())
-            .map(|p| clean(&p.runs.iter().map(|r| r.text.as_str()).collect::<String>()))
-            .filter(|l| !l.is_empty() && !is_chrome(l));
+        let lines = lines(slide).into_iter().filter(|l| !is_chrome(l));
         let mut current: Option<(Kind, Vec<String>)> = None;
         for (i, line) in lines.enumerate() {
             let start = match (verse_number(&line), refrain(&line)) {
@@ -97,7 +121,7 @@ fn convert(parsed: &ParsedSong) -> (Song, bool) {
     }
 
     let mut song = Song {
-        title: clean(&parsed.title),
+        title: title(parsed),
         number: parsed.number.clone(),
         sections: Vec::new(),
     };
@@ -154,11 +178,14 @@ fn main() -> anyhow::Result<()> {
         "no numbered verse",
         "verse numbers not 1 to n",
         "slide split at a verse number",
+        "title joined from several lines",
     ];
-    let mut report: [Vec<String>; 3] = Default::default();
+    let mut report: [Vec<String>; 4] = Default::default();
     let mut chorus = 0;
     for path in &paths {
-        let (song, split) = convert(&sda_core::pptx::extract(path)?);
+        let parsed = sda_core::pptx::extract(path)?;
+        let (song, split) = convert(&parsed);
+        let joined = song.title != clean(&parsed.title);
         let text = write(&song);
         anyhow::ensure!(
             parse(&text) == song,
@@ -176,7 +203,10 @@ fn main() -> anyhow::Result<()> {
                 .any(|s| s.label.as_deref() == Some("Chorus")),
         );
         let name = path.file_stem().unwrap_or_default().to_string_lossy();
-        for (list, on) in report.iter_mut().zip([found.is_empty(), !in_order, split]) {
+        for (list, on) in report
+            .iter_mut()
+            .zip([found.is_empty(), !in_order, split, joined])
+        {
             if on {
                 list.push(name.to_string());
             }

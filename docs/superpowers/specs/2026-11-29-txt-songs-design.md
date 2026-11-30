@@ -56,7 +56,10 @@ Measured on 2026-11-30 by a trial run of the converter over `assets/920`.
 - The text uses the cedilla letters `ţ` and `ş`. All nine bundled fonts have
   both the cedilla and the comma forms.
 - No slide has notes. No run is italic.
-- The converted hymnal is 660 KB of text, 494 KB zipped, in 4177 slides.
+- 51 hymns hold soft line breaks inside a paragraph. The pptx reader dropped
+  them and glued the two lines.
+- 12 hymns split their title over two lines of the title slide.
+- The converted hymnal is 661 KB of text, 494 KB zipped, in 4177 slides.
 
 ## Decisions
 
@@ -212,6 +215,7 @@ pub fn extract(path: &Path) -> Result<ParsedSong>;
 - `hymn_number_from_stem` and `is_chrome` in `pptx.rs` become public so the
   text reader and the converter use them.
 - `is_marker` in `pptx.rs` also matches a counter such as `664b/920`.
+- The pptx reader starts a new paragraph at a soft line break.
 - Slide 0 is a title slide built from the title. It is one text box with
   one line.
 - Every other slide is one text box with one paragraph per line and one run
@@ -253,8 +257,8 @@ files are removed. A later run takes the pptx files from git history.
 
 Rules per hymn:
 
-1. The title is what `pptx::extract` picks today. The title slide is
-   dropped.
+1. The title is every line of the title slide that is not chrome, joined
+   by one space. The title slide is dropped.
 2. Every line is trimmed and runs of spaces and tabs become one space, in
    the title too. Empty lines are dropped.
 3. `ţ ş Ţ Ş` become `ț ș Ț Ș`, in the title too.

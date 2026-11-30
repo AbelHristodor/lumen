@@ -268,12 +268,15 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
 
 ### Conventions
 
-- Hymn numbers come from the filename stem, not slide text. The number is an
-  `Option<String>` because some hymns have a letter suffix like `664b`.
-  `search::number_sort_key` sorts `664` before `664a` before `665`.
+- A pptx hymn takes its number from the filename stem, not slide text. A
+  text song takes it from the `Number` header, else from the stem. The
+  number is an `Option<String>` because some hymns have a letter suffix like
+  `664b`. `search::number_sort_key` sorts `664` before `664a` before `665`.
+- The pptx reader makes one line per paragraph. A soft line break in a
+  paragraph starts a new line with the same alignment.
 - Text songs are read by `songtxt`. One song per file, an optional `Title`
   and `Number` header, `[Label]` lines for sections, a blank line between
-  slides. The `Number` header wins over the stem. The reader also takes
+  slides. The reader also takes
   chords, colon labels, `x2` repeats and a CCLI footer. `write` gives the
   strict form. A text slide has no style, so the theme decides the look,
   and `SONG_MAX_PT` caps its auto size.

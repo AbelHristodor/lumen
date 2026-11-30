@@ -412,28 +412,31 @@ fn parse_background(xml: &str, scheme: &ColorScheme) -> Option<Rgba> {
     None
 }
 
-/// Speaker notes: one line per paragraph, chrome and empty lines dropped.
+/// Speaker notes: one line per paragraph or soft line break, chrome and
+/// empty lines dropped.
 fn notes_text(xml: &str) -> Option<String> {
     let mut reader = reader(xml);
     let mut lines: Vec<String> = Vec::new();
     let mut in_t = false;
     let mut current = String::new();
     let mut buf = Vec::new();
+    let mut end_line = |current: &mut String| {
+        let line = current.trim();
+        if !line.is_empty() && !is_chrome(line) {
+            lines.push(line.to_string());
+        }
+        current.clear();
+    };
     while let Ok(ev) = reader.read_event_into(&mut buf) {
         match ev {
             Event::Start(e) => match e.local_name().as_ref() {
                 b"p" => current.clear(),
+                b"br" => end_line(&mut current),
                 b"t" => in_t = true,
                 _ => {}
             },
             Event::End(e) => match e.local_name().as_ref() {
-                b"p" => {
-                    let line = current.trim();
-                    if !line.is_empty() && !is_chrome(line) {
-                        lines.push(line.to_string());
-                    }
-                    current.clear();
-                }
+                b"p" => end_line(&mut current),
                 b"t" => in_t = false,
                 _ => {}
             },
@@ -543,6 +546,19 @@ fn slide_start(w: &mut SlideWalk, e: &BytesStart) {
             }
         }
         b"r" | b"fld" if w.para.is_some() => w.run = Some(Run::default()),
+        // A soft line break ends the paragraph. The next line keeps its style.
+        b"br" if w.para.is_some() => {
+            if let (Some(b), Some(p)) = (w.text_box.as_mut(), w.para.take()) {
+                w.para = Some(Paragraph {
+                    align: p.align,
+                    line_spacing: p.line_spacing,
+                    runs: Vec::new(),
+                });
+                if !paragraph_text(&p).is_empty() {
+                    b.paragraphs.push(p);
+                }
+            }
+        }
         b"rPr" if w.run.is_some() => {
             w.in_rpr = true;
             w.color = ColorAcc::default();
@@ -673,5 +689,35 @@ mod tests {
         let ok =
             r#"<p:presentation xmlns:p="x"><p:sldSz cx="12192000" cy="6858000"/></p:presentation>"#;
         assert_eq!(parse_slide_size(ok), Some((12_192_000.0, 6_858_000.0)));
+    }
+
+    fn paragraphs(body: &str) -> Vec<(String, Option<HAlign>)> {
+        let xml = format!(
+            r#"<p:sld xmlns:p="p" xmlns:a="a"><p:sp><p:txBody><a:p><a:pPr algn="ctr"/>{body}</a:p></p:txBody></p:sp></p:sld>"#
+        );
+        let boxes = parse_slide(&xml, &ColorScheme::default(), DEFAULT_SLIDE_SIZE).unwrap();
+        boxes[0]
+            .paragraphs
+            .iter()
+            .map(|p| (paragraph_text(p), p.align))
+            .collect()
+    }
+
+    #[test]
+    fn soft_line_break_starts_a_new_paragraph() {
+        let want = vec![
+            ("one".to_string(), Some(HAlign::Center)),
+            ("two".to_string(), Some(HAlign::Center)),
+        ];
+        let empty = r#"<a:r><a:t>one</a:t></a:r><a:br/><a:r><a:t>two</a:t></a:r>"#;
+        assert_eq!(paragraphs(empty), want);
+        let full = r#"<a:r><a:t>one</a:t></a:r><a:br><a:rPr lang="ro-RO" sz="4000"/></a:br><a:r><a:t>two</a:t></a:r>"#;
+        assert_eq!(paragraphs(full), want);
+    }
+
+    #[test]
+    fn soft_line_break_ends_a_notes_line() {
+        let xml = r#"<p:notes xmlns:p="p" xmlns:a="a"><a:p><a:r><a:t>one</a:t></a:r><a:br/><a:r><a:t>two</a:t></a:r></a:p></p:notes>"#;
+        assert_eq!(notes_text(xml).as_deref(), Some("one\ntwo"));
     }
 }

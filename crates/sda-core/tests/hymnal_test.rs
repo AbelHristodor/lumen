@@ -20,6 +20,12 @@ fn shipped_hymnal_is_clean_text() {
         assert!(!song.sections.is_empty(), "{name} has no lyrics");
         let number = song.number.clone().unwrap_or_default();
         assert!(!number.is_empty(), "{name} has no number");
+        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap();
+        let from_stem = sda_core::pptx::hymn_number_from_stem(stem);
+        assert_eq!(
+            number, from_stem,
+            "{name} has a number that is not its stem"
+        );
         assert!(numbers.insert(number), "{name} repeats a number");
         let dirty = text.contains(['\t', 'ţ', 'ş', 'Ţ', 'Ş']);
         assert!(!dirty, "{name} has a tab or a cedilla letter");
@@ -27,7 +33,11 @@ fn shipped_hymnal_is_clean_text() {
             let marker = line.starts_with(|c: char| c.is_ascii_digit())
                 || line.starts_with("R.")
                 || line.starts_with("R:")
-                || line.starts_with("R .");
+                || line.starts_with("R .")
+                || line
+                    .strip_prefix("Refren")
+                    .is_some_and(|r| r.trim_start().starts_with([':', '.']))
+                || line.to_lowercase().starts_with("continuare");
             assert!(!marker, "{name}: {line}");
             let chrome = sda_core::pptx::is_chrome(line) && !line.starts_with("Imnul");
             assert!(!chrome && !line.ends_with("2013"), "{name}: {line}");

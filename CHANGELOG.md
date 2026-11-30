@@ -8,6 +8,7 @@
 - The built in hymnal is now text. The active theme sets its whole look. A verse and its refrain are two slides.
 - A `.txt` song wins over a `.pptx` of the same name in a library folder.
 - The Original toggle shows only for pptx hymns.
+- A soft line break inside a pptx paragraph now starts a new line.
 
 ### Media
 

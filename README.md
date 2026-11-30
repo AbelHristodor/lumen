@@ -38,8 +38,9 @@ search box. Type `plecati`, press Enter, and *Plecaţi-vă* is on the wall.
 - A full hymnal comes with the app and keeps itself up to date.
 - Add any folder of `.txt` or `.pptx` songs as a library of your own.
 - Look through every slide before you go live.
-- Show a hymn exactly as the original file looks. This needs PowerPoint or
-  LibreOffice on the computer. Lumen remembers the choice for each hymn.
+- Show a `.pptx` hymn exactly as the original file looks. This needs
+  PowerPoint or LibreOffice on the computer. Lumen remembers the choice for
+  each hymn.
 - The last 50 hymns you opened stay in a history list.
 
 ### Bible verses
