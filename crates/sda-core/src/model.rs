@@ -5,8 +5,8 @@ use std::path::PathBuf;
 /// One hymn read from a song file.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Hymn {
-    /// Hymn number parsed from the filename stem, like "150" or "664b".
-    /// `None` if the stem has no number.
+    /// Hymn number from the file header or the filename stem, like "150" or "664b".
+    /// `None` if there is no number.
     pub number: Option<String>,
     /// Title line, the first meaningful text on the title slide.
     pub title: String,

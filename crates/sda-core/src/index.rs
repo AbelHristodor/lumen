@@ -1,26 +1,41 @@
 use crate::model::Hymn;
-use crate::pptx::extract;
+use crate::{pptx, songtxt};
 use log::warn;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 use walkdir::WalkDir;
 
-/// Recursively find all .pptx files under `root`, skipping `~$` lock files.
-pub fn crawl_pptx_paths(root: &Path) -> Vec<PathBuf> {
-    WalkDir::new(root)
+/// True when `path` has the extension `ext`, any case.
+fn has_ext(path: &Path, ext: &str) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case(ext))
+}
+
+/// Recursively find all .txt and .pptx songs under `root`, skipping `~$`
+/// lock files. A text file hides a pptx with the same name beside it.
+pub fn crawl_song_paths(root: &Path) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = WalkDir::new(root)
         .into_iter()
         .filter_map(|e| e.ok())
         .filter(|e| e.file_type().is_file())
         .map(|e| e.into_path())
         .filter(|p| {
-            let name = match p.file_name().and_then(|n| n.to_str()) {
-                Some(n) => n,
-                None => return false,
-            };
-            name.to_ascii_lowercase().ends_with(".pptx") && !name.starts_with("~$")
+            let lock = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_none_or(|n| n.starts_with("~$"));
+            !lock && (has_ext(p, "txt") || has_ext(p, "pptx"))
         })
-        .collect()
+        .collect();
+    let text: HashSet<PathBuf> = paths
+        .iter()
+        .filter(|p| has_ext(p, "txt"))
+        .map(|p| p.with_extension(""))
+        .collect();
+    paths.retain(|p| has_ext(p, "txt") || !text.contains(&p.with_extension("")));
+    paths
 }
 
 /// Modification time of `path` in unix seconds, 0 when it cannot be read.
@@ -36,7 +51,7 @@ pub fn mtime_secs(path: &Path) -> i64 {
 /// On-disk cache format version. Bump this whenever the parser or entry layout
 /// changes in a way that makes previously-cached entries stale (e.g. improved
 /// title extraction). A mismatch makes `load_cache` return `None`, forcing a
-/// full re-parse even though the underlying .pptx mtimes are unchanged.
+/// full re-parse even though the underlying file mtimes are unchanged.
 pub const CACHE_VERSION: u32 = 9;
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -73,13 +88,13 @@ pub fn save_cache(cache_path: &Path, entries: &[Hymn]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Build the index for every .pptx under `root`. A cached entry is reused when
+/// Build the index for every song file under `root`. A cached entry is reused when
 /// its path and mtime are unchanged; everything else is re-parsed in parallel.
 /// Unparseable files are logged and skipped so one bad file never aborts the
 /// crawl. Output follows crawl order.
 pub fn refresh_index(root: &Path, library: &str, cached: &[Hymn]) -> Vec<Hymn> {
     let by_path: HashMap<&Path, &Hymn> = cached.iter().map(|e| (e.path.as_path(), e)).collect();
-    let paths = crawl_pptx_paths(root);
+    let paths = crawl_song_paths(root);
     let mut out: Vec<Option<Hymn>> = vec![None; paths.len()];
     let mut misses: Vec<(usize, PathBuf, i64)> = Vec::new();
     for (i, path) in paths.into_iter().enumerate() {
@@ -125,8 +140,14 @@ fn parse_all(misses: &[(usize, PathBuf, i64)], library: &str) -> Vec<(usize, Opt
 
 fn parse_one(path: &Path, mtime: i64, library: &str) -> Option<Hymn> {
     // One corrupt deck must not take the whole index down with it.
-    let parsed = std::panic::catch_unwind(|| extract(path))
-        .unwrap_or_else(|_| Err(anyhow::anyhow!("parser panicked")));
+    let parsed = std::panic::catch_unwind(|| {
+        if has_ext(path, "txt") {
+            songtxt::extract(path)
+        } else {
+            pptx::extract(path)
+        }
+    })
+    .unwrap_or_else(|_| Err(anyhow::anyhow!("parser panicked")));
     match parsed {
         Ok(parsed) => Some(Hymn {
             number: parsed.number,
