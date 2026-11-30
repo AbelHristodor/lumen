@@ -41,10 +41,14 @@ pub fn extract(path: &Path) -> Result<ParsedSong> {
     slide_names.sort_by_key(|n| slide_index(n));
 
     let mut slides: Vec<Slide> = Vec::with_capacity(slide_names.len());
+    let mut first_lines: Vec<String> = Vec::new();
     for name in &slide_names {
         let mut xml = String::new();
         zip.by_name(name)?.read_to_string(&mut xml)?;
         let boxes = parse_slide(&xml, &scheme, slide_size)?;
+        if slides.is_empty() {
+            first_lines = title_lines(&xml, &scheme, slide_size)?;
+        }
 
         let rels_name = format!(
             "ppt/slides/_rels/{}.rels",
@@ -69,10 +73,6 @@ pub fn extract(path: &Path) -> Result<ParsedSong> {
         });
     }
 
-    let first_lines: Vec<String> = slides
-        .first()
-        .map(|s| s.plain_text().lines().map(str::to_string).collect())
-        .unwrap_or_default();
     let title = pick_title(&first_lines);
     Ok(ParsedSong {
         number,
@@ -473,6 +473,7 @@ struct SlideWalk {
     in_ln_spc: bool,
     in_t: bool,
     color: ColorAcc,
+    breaks_are_spaces: bool,
 }
 
 fn paragraph_text(p: &Paragraph) -> String {
@@ -486,9 +487,17 @@ fn paragraph_text(p: &Paragraph) -> String {
 
 /// Parse the text boxes of one slide. Frames are fractions of `slide_size`.
 fn parse_slide(xml: &str, scheme: &ColorScheme, slide_size: (f32, f32)) -> Result<Vec<TextBox>> {
+    walk_slide(xml, scheme, slide_size, SlideWalk::default())
+}
+
+fn walk_slide(
+    xml: &str,
+    scheme: &ColorScheme,
+    slide_size: (f32, f32),
+    mut w: SlideWalk,
+) -> Result<Vec<TextBox>> {
     // Text events are not trimmed. Spaces at run edges matter when joining.
     let mut reader = reader(xml);
-    let mut w = SlideWalk::default();
     let mut buf = Vec::new();
     loop {
         match reader.read_event_into(&mut buf)? {
@@ -505,6 +514,25 @@ fn parse_slide(xml: &str, scheme: &ColorScheme, slide_size: (f32, f32)) -> Resul
         buf.clear();
     }
     Ok(w.boxes)
+}
+
+/// The lines of a title slide for [`pick_title`], one per paragraph. A soft
+/// line break here is a space, so a title set on two lines stays whole.
+fn title_lines(xml: &str, scheme: &ColorScheme, slide_size: (f32, f32)) -> Result<Vec<String>> {
+    let w = SlideWalk {
+        breaks_are_spaces: true,
+        ..SlideWalk::default()
+    };
+    let boxes = walk_slide(xml, scheme, slide_size, w)?;
+    Ok(boxes
+        .iter()
+        .flat_map(|b| b.paragraphs.iter())
+        .map(|p| {
+            let text = p.runs.iter().map(|r| r.text.as_str()).collect::<String>();
+            text.split_whitespace().collect::<Vec<_>>().join(" ")
+        })
+        .filter(|l| !l.is_empty())
+        .collect())
 }
 
 fn slide_start(w: &mut SlideWalk, e: &BytesStart) {
@@ -546,6 +574,14 @@ fn slide_start(w: &mut SlideWalk, e: &BytesStart) {
             }
         }
         b"r" | b"fld" if w.para.is_some() => w.run = Some(Run::default()),
+        b"br" if w.breaks_are_spaces => {
+            if let Some(p) = w.para.as_mut() {
+                p.runs.push(Run {
+                    text: " ".to_string(),
+                    ..Run::default()
+                });
+            }
+        }
         // A soft line break ends the paragraph. The next line keeps its style.
         b"br" if w.para.is_some() => {
             if let (Some(b), Some(p)) = (w.text_box.as_mut(), w.para.take()) {
@@ -713,6 +749,22 @@ mod tests {
         assert_eq!(paragraphs(empty), want);
         let full = r#"<a:r><a:t>one</a:t></a:r><a:br><a:rPr lang="ro-RO" sz="4000"/></a:br><a:r><a:t>two</a:t></a:r>"#;
         assert_eq!(paragraphs(full), want);
+    }
+
+    #[test]
+    fn soft_line_break_in_the_title_is_a_space() {
+        let title = |body: &str| {
+            let xml = format!(
+                r#"<p:sld xmlns:p="p" xmlns:a="a"><p:sp><p:txBody><a:p>{body}</a:p><a:p><a:r><a:t>Imnul 79</a:t></a:r></a:p></p:txBody></p:sp></p:sld>"#
+            );
+            let lines = title_lines(&xml, &ColorScheme::default(), DEFAULT_SLIDE_SIZE).unwrap();
+            pick_title(&lines)
+        };
+        let spaced =
+            r#"<a:r><a:t>Un singur Nume </a:t></a:r><a:br/><a:r><a:t>vreau s-aud</a:t></a:r>"#;
+        assert_eq!(title(spaced), "Un singur Nume vreau s-aud");
+        let tight = r#"<a:r><a:t>sunt,</a:t></a:r><a:br><a:rPr lang="ro-RO"/></a:br><a:r><a:t>eu vin</a:t></a:r>"#;
+        assert_eq!(title(tight), "sunt, eu vin");
     }
 
     #[test]

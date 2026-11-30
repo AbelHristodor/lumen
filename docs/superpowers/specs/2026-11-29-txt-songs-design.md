@@ -58,7 +58,7 @@ Measured on 2026-11-30 by a trial run of the converter over `assets/920`.
 - No slide has notes. No run is italic.
 - 51 hymns hold soft line breaks inside a paragraph. The pptx reader dropped
   them and glued the two lines.
-- 12 hymns split their title over two lines of the title slide.
+- 29 hymns split their title over two lines of the title slide.
 - The converted hymnal is 661 KB of text, 494 KB zipped, in 4177 slides.
 
 ## Decisions
@@ -215,7 +215,8 @@ pub fn extract(path: &Path) -> Result<ParsedSong>;
 - `hymn_number_from_stem` and `is_chrome` in `pptx.rs` become public so the
   text reader and the converter use them.
 - `is_marker` in `pptx.rs` also matches a counter such as `664b/920`.
-- The pptx reader starts a new paragraph at a soft line break.
+- The pptx reader starts a new paragraph at a soft line break. For the
+  title a soft break counts as a space.
 - Slide 0 is a title slide built from the title. It is one text box with
   one line.
 - Every other slide is one text box with one paragraph per line and one run

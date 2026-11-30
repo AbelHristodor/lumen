@@ -273,7 +273,8 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   number is an `Option<String>` because some hymns have a letter suffix like
   `664b`. `search::number_sort_key` sorts `664` before `664a` before `665`.
 - The pptx reader makes one line per paragraph. A soft line break in a
-  paragraph starts a new line with the same alignment.
+  paragraph starts a new line with the same alignment. For the title it
+  counts as a space.
 - Text songs are read by `songtxt`. One song per file, an optional `Title`
   and `Number` header, `[Label]` lines for sections, a blank line between
   slides. The reader also takes
