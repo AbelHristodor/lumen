@@ -19,7 +19,8 @@ It runs on macOS, Windows and Linux. The interface comes in English, Italian
 and Romanian.
 
 [Download](https://github.com/AbelHristodor/lumen/releases/latest) ·
-[Install](#install) · [Features](#features) · [For developers](#for-developers)
+[Install](#install) · [Features](#features) ·
+[Under the hood](#under-the-hood) · [For developers](#for-developers)
 
 </div>
 
@@ -191,6 +192,45 @@ copyright of each version belongs to its owner. The app marks the versions it
 knows to be public domain, such as `en_kjv`. It also marks the ones it knows
 to be restricted, such as `en_niv`. An unmarked version is not known to be
 free. Check the license before you use a version in public.
+
+## Under the hood
+
+Lumen is a native app written in Rust. There is no browser inside and no
+Electron. It is about 34,000 lines in four crates, and the Windows installer
+is 11 MB.
+
+- Every slide is drawn on the GPU by Lumen's own renderer. It is built on
+  wgpu and runs on Metal, Direct3D 12 and Vulkan. The previews, the Live
+  strip and the projector all use it, so what you check is what the room
+  sees.
+- The seven Scene backgrounds are WGSL shaders. Light rays, Bokeh, Silk,
+  Aurora, Mist, Water and Stars are computed on the GPU frame by frame. They
+  are code, so they add no media files to the download.
+- Search runs on nucleo, the fuzzy matcher of the Helix editor. It looks at
+  the number, the title, the file name and every line of the lyrics. It
+  ignores accents and forgives letters you leave out.
+- Lumen reads `.pptx` files with its own parser and lays the text out again
+  under your theme. It needs no Office install for that.
+- Text is shaped by cosmic-text and rasterized at the exact size of the
+  output, so it stays sharp on any projector.
+- Video is decoded by ffmpeg into raw frames and paced against the audio
+  clock, so picture and sound stay together.
+- The app draws a frame only while something moves. A still slide costs
+  nothing.
+- The suite has 548 tests. It runs on macOS, Windows and Linux before every
+  release. The renderer runs headless in it and its output is compared with
+  golden images.
+
+Some numbers, with all nine hymnals loaded:
+
+| | |
+|---|---|
+| Hymns and slides in the index | 2,703 and 14,381 |
+| Index built from scratch | 150 ms |
+| Index loaded from its cache | 26 ms |
+| One fuzzy search over everything | 6 to 38 ms |
+
+Measured on an Apple M4 with a release build.
 
 ## For developers
 
