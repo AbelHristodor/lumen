@@ -2,6 +2,13 @@
 
 ## v2.3.0
 
+### Hymns
+
+- Hymns can be plain text files. One song per file, `[Verse 1]` and `[Chorus]` labels, a blank line between slides. FreeShow and ProPresenter read and write the same files.
+- The built in hymnal is now text. The active theme sets its whole look. A verse and its refrain are two slides.
+- A `.txt` song wins over a `.pptx` of the same name in a library folder.
+- The Original toggle shows only for pptx hymns.
+
 ### Media
 
 - The Videos tab is now Media. Build a deck of photos, videos and pptx files and present it like a hymn.

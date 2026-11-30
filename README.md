@@ -36,7 +36,7 @@ search box. Type `plecati`, press Enter, and *Plecaţi-vă* is on the wall.
 - Search by number, title or any line of the lyrics. Accents do not matter.
   `plecati` finds *Plecaţi-vă*.
 - A full hymnal comes with the app and keeps itself up to date.
-- Add any folder of `.pptx` files as a library of your own.
+- Add any folder of `.txt` or `.pptx` songs as a library of your own.
 - Look through every slide before you go live.
 - Show a hymn exactly as the original file looks. This needs PowerPoint or
   LibreOffice on the computer. Lumen remembers the choice for each hymn.
@@ -154,6 +154,23 @@ focus.
 | Cmd/Ctrl+K | focus search |
 | Cmd/Ctrl+/ | show every shortcut |
 
+## Song files
+
+A song is a plain text file. It has an optional header, a `[Label]` line
+for each section, and a blank line between slides.
+
+```
+Title: Cerul, pământul
+Number: 150
+
+[Verse 1]
+Cerul, pământul se vor topi!
+În veci Cuvântul, în veci Cuvântul,
+În veci Cuvântul nu va pieri!
+```
+
+FreeShow and ProPresenter read and write the same files.
+
 ## Bible versions and copyright
 
 Bible text comes from the
@@ -165,8 +182,8 @@ free. Check the license before you use a version in public.
 
 ## For developers
 
-Lumen is written in Rust with Iced 0.14 and wgpu. It reads the text and
-styling out of `.pptx` files and draws the slides itself.
+Lumen is written in Rust with Iced 0.14 and wgpu. It reads plain text songs
+and `.pptx` files and draws the slides itself.
 
 ```sh
 cargo build --release -p sda-app      # binary at target/release/lumen

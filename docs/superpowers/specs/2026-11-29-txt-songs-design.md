@@ -131,7 +131,7 @@ and never a slide.
 | `Verse 1:` alone on a line | A section label |
 | A bare known word alone at the top of a block, such as `Chorus` or `Refren 2` | A section label |
 | A chord in brackets inside a line, such as `[G]Slavă [D/F#]Ție` | Removed |
-| A line of chords only | Dropped |
+| A line of bracket chords only | Dropped |
 | A last line `x2` to `x9` in a slide | The slide appears that many times |
 | `Key=Value` lines anywhere | Metadata, removed from the lyrics |
 | A web address as the last line of the file | Dropped |

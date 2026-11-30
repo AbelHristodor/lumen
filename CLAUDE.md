@@ -10,7 +10,8 @@ window with five tabs: Present, Bible, Media, Themes, Settings. A Live strip
 stays visible across tabs and shows what the projector shows. The projector is
 a second Iced window shown fullscreen on a chosen display.
 
-Hymns are `.pptx` files. Search matches number, title, filename, and lyrics. It
+Hymns are `.txt` song files or `.pptx` files. A text file wins over a pptx
+of the same name. Search matches number, title, filename, and lyrics. It
 is fuzzy and ignores accents, so `plecati` finds *Plecaţi-vă*. The hymnal comes
 from the `hymns.zip` asset of the latest GitHub release with ETag sync. Bibles
 come from the thiagobodruk/bible repository pinned at one commit. The app also
@@ -74,6 +75,8 @@ edition 2024 and let chains.
 - The `hymns` job zips `assets/920` into `hymns.zip`. The app downloads it on
   first run and whenever its ETag changes. Hymn edits reach users on the next
   release. A push alone does nothing.
+- `assets/920` holds text songs. `crates/sda-core/examples/convert_hymnal.rs`
+  made them from the pptx files in git history.
 - v1.x shipped the binary `hymnal-gui` from the repo `sda_manager`. GitHub
   redirects the old repo. v1.x cannot self update to 2.x, so users reinstall
   once. The installers remove the v1.x binary, folder, and PATH entry. Config
@@ -87,8 +90,8 @@ The app stays thin.
 - **`crates/sda-core`**: no UI, no GPU, unit tested. Modules: `asis`, `bible`
   with `names` and `reference`, `deck`, `downloader`, `fit`, `fold`,
   `history`, `i18n`, `index`, `library`, `media`, `model`, `overrides`,
-  `pptx`, `present`, `refresh`, `resolve`, `search`, `store`, `sync`,
-  `theme`, `update`.
+  `pptx`, `present`, `refresh`, `resolve`, `search`, `songtxt`, `store`,
+  `sync`, `theme`, `update`.
 - **`crates/sda-render`**: wgpu scene renderer, tested headless with golden
   PNGs. Modules: `background`, `composite`, `fonts`, `headless`, `layer`,
   `scene`, `text`, `video`. `Renderer` owns every pipeline. `prepare` uploads
@@ -268,6 +271,17 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
 - Hymn numbers come from the filename stem, not slide text. The number is an
   `Option<String>` because some hymns have a letter suffix like `664b`.
   `search::number_sort_key` sorts `664` before `664a` before `665`.
+- Text songs are read by `songtxt`. One song per file, an optional `Title`
+  and `Number` header, `[Label]` lines for sections, a blank line between
+  slides. The `Number` header wins over the stem. The reader also takes
+  chords, colon labels, `x2` repeats and a CCLI footer. `write` gives the
+  strict form. A text slide has no style, so the theme decides the look,
+  and `SONG_MAX_PT` caps its auto size.
+- `Slide.label` is the section name of a text song. The Present thumbnails
+  show it after the slide number. It is never drawn on the projector.
+- The Original toggle exists only for pptx hymns.
+  `state::present::as_is_available` decides it. It needs a converter and a
+  pptx file.
 - Accent folding in `fold.rs` runs on both indexed text and the query. Add new
   characters to its table.
 - Ranking in `search.rs` adds fuzzy score with bonuses for exact, prefix, and
@@ -368,7 +382,8 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
 - Core tests live in `crates/sda-core/tests/` and use real `.pptx` fixtures in
   `tests/fixtures/`: `001.pptx`, `150.pptx`, `356.pptx`, and `664b.pptx`. The
   last one covers letter suffixes. `bible_mini.json` is a small Bible fixture.
-  `ytdlp_probe.json` is a saved `yt-dlp -J` output. `sync` is tested against
+  `ytdlp_probe.json` is a saved `yt-dlp -J` output. `hymnal_test.rs` checks
+  every file of `assets/920`. `sync` is tested against
   a local `TcpListener` stub. `asis::detect` is tested with a fake `PATH`.
   Self update is not tested.
 - Render tests live in `crates/sda-render/tests/golden_test.rs`. Each test
