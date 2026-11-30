@@ -29,6 +29,8 @@ const RIGHT_WIDTH: f32 = 280.0;
 const ROW_H: f32 = 36.0;
 /// Longest title in a result row before the ellipsis.
 const TITLE_CHARS: usize = 28;
+/// Longest library tag on a result row. A folder name can be any length.
+const TAG_CHARS: usize = 14;
 /// Longest title in a history row before the ellipsis.
 const HISTORY_TITLE_CHARS: usize = 22;
 const THUMB: (f32, f32) = (128.0, 72.0);
@@ -139,18 +141,22 @@ fn hymn_row<'a>(
         .size(14)
         .font(ui_theme::BOLD)
         .width(44);
-    let mut line = row![
-        number,
+    // The title takes what the number and the tag leave and is cut there.
+    // A count of chars alone cannot do that, since letters differ in width.
+    let title = container(
         text(shorten(&hymn.title, TITLE_CHARS))
             .size(14)
             .wrapping(text::Wrapping::None),
-    ]
-    .spacing(4)
-    .height(Fill)
-    .align_y(Alignment::Center);
+    )
+    .width(Fill)
+    .clip(true);
+    let mut line = row![number, title]
+        .spacing(4)
+        .height(Fill)
+        .align_y(Alignment::Center);
     if let Some(tag) = tag {
-        line = line.push(space::horizontal()).push(
-            text(tag)
+        line = line.push(
+            text(shorten(tag, TAG_CHARS))
                 .size(11)
                 .color(ui_theme::palette().muted)
                 .wrapping(text::Wrapping::None),

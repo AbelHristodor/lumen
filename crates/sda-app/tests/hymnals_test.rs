@@ -559,3 +559,25 @@ fn the_catalog_is_sorted_by_language() {
     let codes: Vec<&str> = app.hymnals.index.iter().map(|h| h.code.as_str()).collect();
     assert_eq!(codes, ["it_x", "ro_a", "ro_b"]);
 }
+
+#[test]
+fn a_long_title_never_pushes_the_tag_out_of_the_row() {
+    let (tmp, mut app) = two_libraries();
+    let _ = app.update(Msg::Search("1".into()));
+    let mut ui = Simulator::new(app.view_operator());
+    let natural = ui.find("IC").unwrap().bounds().width;
+    drop(ui);
+
+    let wide = "Mmmmmmmm Wwwwwwww Mmmmmmmm Wwwwwwww";
+    song(&tmp.path().join("hymnals/ro_ic"), "3", wide, "trei");
+    song(&tmp.path().join("Tineret"), "3", "Zeta", "three");
+    reindex(&mut app);
+    let _ = app.update(Msg::Search("3".into()));
+    let mut ui = Simulator::new(app.view_operator());
+    let tag = ui.find("IC").unwrap().bounds();
+    assert!(
+        (tag.width - natural).abs() < 0.5,
+        "the tag is {} wide and needs {natural}",
+        tag.width
+    );
+}
