@@ -1,16 +1,31 @@
 use sda_core::hymnal::parse_index;
 use sda_core::songtxt::{parse, write};
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::PathBuf;
 
-fn hymnals_dir() -> &'static Path {
-    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/hymnals"))
+/// The catalog lives in the lumen-assets repo. `LUMEN_ASSETS` names a
+/// checkout of it. With no such variable, a checkout beside this repo is
+/// used, and the tests skip when there is none.
+fn hymnals_dir() -> Option<PathBuf> {
+    let named = std::env::var_os("LUMEN_ASSETS").map(PathBuf::from);
+    let beside = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../lumen-assets");
+    let dir = named.clone().unwrap_or(beside.into()).join("hymnals");
+    assert!(
+        named.is_none() || dir.is_dir(),
+        "LUMEN_ASSETS has no hymnals folder"
+    );
+    if !dir.is_dir() {
+        eprintln!("skipped: no lumen-assets checkout beside this repo");
+        return None;
+    }
+    Some(dir)
 }
 
 /// The catalog and the folders agree.
 #[test]
 fn catalog_matches_the_folders() {
-    let text = std::fs::read_to_string(hymnals_dir().join("index.json")).unwrap();
+    let Some(dir) = hymnals_dir() else { return };
+    let text = std::fs::read_to_string(dir.join("index.json")).unwrap();
     let index = parse_index(&text).unwrap();
     assert!(!index.is_empty());
     let raw: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap();
@@ -34,10 +49,10 @@ fn catalog_matches_the_folders() {
             let lang = sda_core::hymnal::language_code(&h.code).to_string();
             assert!(defaults.insert(lang), "{} is a second default", h.code);
         }
-        let songs = sda_core::index::crawl_song_paths(&hymnals_dir().join(&h.code)).len();
+        let songs = sda_core::index::crawl_song_paths(&dir.join(&h.code)).len();
         assert_eq!(songs as u32, h.songs, "{} song count", h.code);
     }
-    let folders: HashSet<String> = std::fs::read_dir(hymnals_dir())
+    let folders: HashSet<String> = std::fs::read_dir(&dir)
         .unwrap()
         .flatten()
         .filter(|e| e.path().is_dir())
@@ -52,9 +67,10 @@ fn catalog_matches_the_folders() {
 /// Every shipped hymn is a clean text song in the strict form.
 #[test]
 fn shipped_hymnals_are_clean_text() {
-    let text = std::fs::read_to_string(hymnals_dir().join("index.json")).unwrap();
+    let Some(dir) = hymnals_dir() else { return };
+    let text = std::fs::read_to_string(dir.join("index.json")).unwrap();
     for hymnal in parse_index(&text).unwrap() {
-        let paths = sda_core::index::crawl_song_paths(&hymnals_dir().join(&hymnal.code));
+        let paths = sda_core::index::crawl_song_paths(&dir.join(&hymnal.code));
         let mut numbers = HashSet::new();
         for path in &paths {
             let name = path.display();

@@ -13,8 +13,9 @@ a second Iced window shown fullscreen on a chosen display.
 Hymns are `.txt` song files or `.pptx` files. A text file wins over a pptx
 of the same name. Search matches number, title, filename, and lyrics. It
 is fuzzy and ignores accents, so `plecati` finds *Plecaţi-vă*. Hymns come
-from the hymnal catalog. A catalog index lists the hymnals, the user
-downloads the ones they want, and each is checked by ETag on boot. Bibles
+from the hymnal catalog in the repo `AbelHristodor/lumen-assets`. A catalog
+index lists the hymnals, the user downloads the ones they want, and each is
+checked by ETag on boot. Bibles
 come from the thiagobodruk/bible repository pinned at one commit. The app also
 checks GitHub Releases for new versions.
 
@@ -73,16 +74,19 @@ edition 2024 and let chains.
 - `install.sh` for macOS and Linux and `install.ps1` for Windows are one line
   installers. `install.sh` copies Lumen.app from the dmg on macOS and the
   portable binary plus a menu entry on Linux. `install.ps1` runs the msi.
-- The `hymns` job uploads `hymnals.json`, a copy of
-  `assets/hymnals/index.json`, and one `<code>.zip` per folder of
-  `assets/hymnals`. The app downloads a hymnal on a first run or from the
-  Hymnals dialog, and again whenever its ETag changes. Hymn edits reach users on the next
-  release. A push alone does nothing.
-- `assets/hymnals/ro_ic920` holds text songs.
+- The hymnals are not in this repo and not in its releases. They live in
+  `AbelHristodor/lumen-assets` under `hymnals/`. Every push to its `main`
+  runs its Publish catalog workflow. That runs `hymnal_test.rs` of this repo
+  over the catalog, then replaces the files of its release `catalog` with
+  `hymnals.json`, a copy of `hymnals/index.json`, and one `<code>.zip` per
+  folder. `DEFAULT_HYMNALS_URL` points at that release. The app downloads a
+  hymnal on a first run or from the Hymnals dialog, and again whenever its
+  ETag changes. So a push to lumen-assets reaches every app at its next
+  start, with no app release.
+- `hymnals/ro_ic920` in lumen-assets holds text songs.
   `crates/sda-core/examples/convert_hymnal.rs` made them from the pptx files
-  in git history. They were fixed by hand
-  after that run, so the text files are the source now. Do not run the
-  tool over them again.
+  in the git history of this repo. They were fixed by hand after that run,
+  so the text files are the source now. Do not run the tool over them again.
 - v1.x shipped the binary `hymnal-gui` from the repo `sda_manager`. GitHub
   redirects the old repo. v1.x cannot self update to 2.x, so users reinstall
   once. The installers remove the v1.x binary, folder, and PATH entry. Config
@@ -297,8 +301,8 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   and `SONG_MAX_PT` caps its auto size.
 - The crawl skips names that start with `._` or `~$`. A header key may
   hold spaces and digits once the block has a known key. Line ends may be
-  LF, CRLF or CR. `.gitattributes` keeps `assets/hymnals` on LF so the hymnal
-  test passes on Windows.
+  LF, CRLF or CR. The `.gitattributes` of lumen-assets keeps `hymnals` on LF
+  so the hymnal test passes on Windows.
 - `Slide.label` is the section name of a text song. The Present thumbnails
   show it after the slide number. It is never drawn on the projector.
 - The Original toggle exists only for pptx hymns.
@@ -348,8 +352,11 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   `CURRENT_BONUS`, and the scope switch limits search to it.
 - `refresh::remove` and `force_clean_installed` never touch a library with
   no code.
-- To add a hymnal, put its text songs in `assets/hymnals/<code>` and add an
-  entry to `assets/hymnals/index.json`. `hymnal_test.rs` checks both.
+- To add a hymnal, put its text songs in `hymnals/<code>` of the
+  lumen-assets repo, add an entry to its `hymnals/index.json` and push.
+  `hymnal_test.rs` checks both.
+- A config that saved the catalog address of 2.4.0 moves to
+  `DEFAULT_HYMNALS_URL` when it loads. Any other saved address is kept.
 - Config paths are unchanged from 1.x. Config is TOML in the OS config dir.
   `Config` has `hymnals_url`, `hymnal`, `hymnal_only`, `libraries`,
   `download_dir`, `language`, `active_theme`, `output_display`,
@@ -417,7 +424,9 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   `tests/fixtures/`: `001.pptx`, `150.pptx`, `356.pptx`, and `664b.pptx`. The
   last one covers letter suffixes. `bible_mini.json` is a small Bible fixture.
   `ytdlp_probe.json` is a saved `yt-dlp -J` output. `hymnal_test.rs` checks
-  that `assets/hymnals/index.json` lists every folder of `assets/hymnals`
+  the catalog of lumen-assets. It reads the checkout that `LUMEN_ASSETS`
+  names, else one beside this repo, and skips with a message when there is
+  none. It checks that `hymnals/index.json` lists every folder of `hymnals`
   with its song count, and checks every song file: the strict form, a label
   on every slide, verses that count up from 1 and at most twelve lines on a
   slide. `sync` is tested against

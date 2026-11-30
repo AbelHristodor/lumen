@@ -37,6 +37,8 @@ search box. Type `plecati`, press Enter, and *Plecaţi-vă* is on the wall.
   `plecati` finds *Plecaţi-vă*.
 - Lumen downloads the hymnal for your language when there is one and keeps
   it up to date. Add more hymnals from the Hymnals dialog in the Present tab.
+  The hymnals live in the
+  [lumen-assets](https://github.com/AbelHristodor/lumen-assets) repo.
 - Add any folder of `.txt` or `.pptx` songs as a library of your own.
 - Look through every slide before you go live.
 - Show a `.pptx` hymn exactly as the original file looks. This needs

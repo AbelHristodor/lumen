@@ -9,11 +9,15 @@ fn full_volume() -> f32 {
 /// Base address of the hymnal catalog. The index is `hymnals.json` under
 /// it and a hymnal is `<code>.zip`.
 pub const DEFAULT_HYMNALS_URL: &str =
-    "https://github.com/AbelHristodor/lumen/releases/latest/download";
+    "https://github.com/AbelHristodor/lumen-assets/releases/download/catalog";
 
 fn default_hymnals_url() -> String {
     DEFAULT_HYMNALS_URL.to_string()
 }
+
+/// The default of 2.4.0, when the catalog shipped with the app releases. A
+/// config that saved it moves to the new default.
+const OLD_HYMNALS_URL: &str = "https://github.com/AbelHristodor/lumen/releases/latest/download";
 
 /// One library: a hymnal downloaded from the catalog or a folder the user
 /// added.
@@ -112,7 +116,11 @@ impl Config {
     }
 
     pub fn from_toml(text: &str) -> anyhow::Result<Config> {
-        Ok(toml::from_str(text)?)
+        let mut cfg: Config = toml::from_str(text)?;
+        if cfg.hymnals_url == OLD_HYMNALS_URL {
+            cfg.hymnals_url = default_hymnals_url();
+        }
+        Ok(cfg)
     }
 
     /// Load config from `path`, or return the default if it doesn't exist.
@@ -663,7 +671,21 @@ mod tests {
     fn default_config_points_at_the_release_catalog() {
         assert_eq!(
             crate::hymnal::index_url(&Config::default().hymnals_url),
-            "https://github.com/AbelHristodor/lumen/releases/latest/download/hymnals.json"
+            "https://github.com/AbelHristodor/lumen-assets/releases/download/catalog/hymnals.json"
+        );
+    }
+
+    #[test]
+    fn a_config_that_saved_the_2_4_0_address_moves_to_the_new_one() {
+        let old = "hymnals_url = \"https://github.com/AbelHristodor/lumen/releases/latest/download\"\nlibraries = []\n";
+        assert_eq!(
+            Config::from_toml(old).unwrap().hymnals_url,
+            DEFAULT_HYMNALS_URL
+        );
+        let own = "hymnals_url = \"https://example.com/hymnals\"\nlibraries = []\n";
+        assert_eq!(
+            Config::from_toml(own).unwrap().hymnals_url,
+            "https://example.com/hymnals"
         );
     }
 }

@@ -1,6 +1,6 @@
 //! One time tool. Converts a folder of pptx hymns to text songs.
-//! The files in `assets/hymnals/ro_ic920` were fixed by hand after the run,
-//! so never write its output over them.
+//! The files in `hymnals/ro_ic920` of the lumen-assets repo were fixed by
+//! hand after the run, so never write its output over them.
 //! Usage: cargo run -p sda-core --example convert_hymnal -- <pptx dir> <out dir>
 
 use sda_core::model::{ParsedSong, Slide};
