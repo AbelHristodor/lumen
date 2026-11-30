@@ -78,7 +78,7 @@ edition 2024 and let chains.
   `assets/hymnals`. The app downloads a hymnal on a first run or from the
   Hymnals dialog, and again whenever its ETag changes. Hymn edits reach users on the next
   release. A push alone does nothing.
-- `assets/hymnals/ro_ic` holds text songs.
+- `assets/hymnals/ro_ic920` holds text songs.
   `crates/sda-core/examples/convert_hymnal.rs` made them from the pptx files
   in git history. They were fixed by hand
   after that run, so the text files are the source now. Do not run the
@@ -339,7 +339,7 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
 - `overrides.rs` keeps per hymn choices outside the hymn files. Today that is
   the as-is flag per path.
 - A library is a downloaded hymnal or a user folder. A hymnal has a `code`
-  such as `ro_ic`, a language and an abbreviation. The part of the code
+  such as `ro_ic920`, a language and an abbreviation. The part of the code
   before `_` is the language code. Library names are unique and a `Hymn`
   names its library by it.
 - `library::current` gives the library the Present tab browses. An empty

@@ -1,8 +1,8 @@
 [
   {
-    "code": "ro_ic",
-    "name": "Imnuri Creștine",
-    "abbreviation": "IC",
+    "code": "ro_ic920",
+    "name": "Imnuri Creștine 920",
+    "abbreviation": "IC920",
     "language": "Română",
     "songs": 921,
     "default": true,
