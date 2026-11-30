@@ -8,7 +8,6 @@ use iced::Task;
 use sda_core::asis;
 use sda_core::downloader;
 use sda_core::hymnal::HymnalInfo;
-use sda_core::library::Config;
 use sda_core::refresh;
 use sda_core::search::Searcher;
 use sda_core::sync::SyncOutcome;
@@ -47,8 +46,11 @@ pub fn boot(core: &mut Core) -> Task<Msg> {
         )
     };
     let sync = if hymnals_dir.is_dir() {
-        Task::perform(blocking(move || sync_if_changed(&cfg)), move |r| {
-            Msg::Synced(generation, r.and_then(|inner| inner))
+        sync_task(generation, move || {
+            let (outcome, error) = refresh::sync_installed(&cfg);
+            let changed = outcome == SyncOutcome::Downloaded;
+            let searcher = changed.then(|| Searcher::new(refresh::index_enabled(&cfg, false)));
+            (searcher, error)
         })
     } else {
         let lang = core.language.code();
@@ -67,28 +69,56 @@ pub fn boot(core: &mut Core) -> Task<Msg> {
     ])
 }
 
-/// Download what changed and reindex. `Ok(None)` means nothing changed.
-fn sync_if_changed(cfg: &Config) -> Result<Option<Handoff<Searcher>>, String> {
-    match refresh::sync_installed(cfg)? {
-        SyncOutcome::Downloaded => Ok(Some(searcher(refresh::index_enabled(cfg, false)))),
-        SyncOutcome::Unchanged => Ok(None),
+/// The messages a sync worker ends with. A new searcher is installed even
+/// when a hymnal failed, then the error is shown. `Synced` comes last
+/// because it clears the busy flag.
+pub fn sync_messages(
+    generation: u64,
+    searcher: Option<Searcher>,
+    error: Option<String>,
+) -> Vec<Msg> {
+    let searcher = searcher.map(Handoff::new);
+    match (searcher, error) {
+        (searcher, None) => vec![Msg::Synced(generation, Ok(searcher))],
+        (Some(h), Some(e)) => vec![
+            Msg::Reindexed(generation, Ok(h)),
+            Msg::Synced(generation, Err(e)),
+        ],
+        (None, Some(e)) => vec![Msg::Synced(generation, Err(e))],
     }
 }
 
+/// Run a sync off the UI thread and send its messages in order. `work`
+/// returns the new searcher when the disk changed, and the first error.
+fn sync_task(
+    generation: u64,
+    work: impl FnOnce() -> (Option<Searcher>, Option<String>) + Send + 'static,
+) -> Task<Msg> {
+    Task::perform(blocking(work), move |r| match r {
+        Ok((searcher, error)) => sync_messages(generation, searcher, error),
+        Err(e) => vec![Msg::Synced(generation, Err(e))],
+    })
+    .then(|msgs| {
+        msgs.into_iter()
+            .fold(Task::none(), |task, msg| task.chain(Task::done(msg)))
+    })
+}
+
 /// Delete every downloaded hymnal and the cache, then download and index
-/// again. User folders stay.
+/// again. User folders stay. The index is rebuilt even when a download
+/// failed, since the disk changed.
 pub fn force_sync(core: &mut Core) -> Task<Msg> {
     let generation = core.next_index_gen();
     let cfg = core.cfg.clone();
-    Task::perform(
-        blocking(move || {
-            let cache = sda_core::library::index_cache_path();
-            refresh::force_clean_installed(&cfg, cache.as_deref());
-            refresh::sync_installed(&cfg)?;
-            Ok(Some(searcher(refresh::index_enabled(&cfg, true))))
-        }),
-        move |r| Msg::Synced(generation, r.and_then(|inner| inner)),
-    )
+    sync_task(generation, move || {
+        let cache = sda_core::library::index_cache_path();
+        refresh::force_clean_installed(&cfg, cache.as_deref());
+        let (_, error) = refresh::sync_installed(&cfg);
+        (
+            Some(Searcher::new(refresh::index_enabled(&cfg, true))),
+            error,
+        )
+    })
 }
 
 /// Reindex after the library list changed.

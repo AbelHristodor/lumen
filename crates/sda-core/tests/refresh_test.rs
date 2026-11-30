@@ -201,10 +201,10 @@ fn sync_installed_downloads_what_is_missing_and_goes_on_after_a_failure() {
         libraries: vec![lib],
         ..Config::default()
     };
-    assert_eq!(sync_installed(&cfg), Ok(SyncOutcome::Unchanged));
+    assert_eq!(sync_installed(&cfg), (SyncOutcome::Unchanged, None));
 
     fs::remove_dir_all(dir.join("ro_ic")).unwrap();
-    assert_eq!(sync_installed(&cfg), Ok(SyncOutcome::Downloaded));
+    assert_eq!(sync_installed(&cfg), (SyncOutcome::Downloaded, None));
     assert!(dir.join("ro_ic/001.txt").is_file());
 
     // A hymnal the server does not have fails. The other one still syncs.
@@ -215,7 +215,9 @@ fn sync_installed_downloads_what_is_missing_and_goes_on_after_a_failure() {
     };
     cfg.libraries
         .insert(0, sda_core::hymnal::library(&missing, &dir));
-    let err = sync_installed(&cfg).unwrap_err();
+    let (outcome, err) = sync_installed(&cfg);
+    assert_eq!(outcome, SyncOutcome::Downloaded);
+    let err = err.unwrap();
     assert!(err.contains("404"), "got {err}");
     assert!(dir.join("ro_ic/001.txt").is_file());
 }
@@ -306,7 +308,7 @@ fn a_hand_edited_hymnal_entry_is_never_deleted_or_replaced() {
     remove(&edited);
     remove(&unsafe_code);
     force_clean_installed(&cfg, None);
-    assert_eq!(sync_installed(&cfg), Ok(SyncOutcome::Unchanged));
+    assert_eq!(sync_installed(&cfg), (SyncOutcome::Unchanged, None));
     assert_eq!(fs::read(folder.join("1.txt")).unwrap(), b"mine");
     assert_eq!(fs::read(x.join("1.txt")).unwrap(), b"x");
 }
@@ -327,4 +329,17 @@ fn first_run_cleans_up_when_the_index_is_not_json() {
     let dir = tmp.path().join("hymnals");
     assert!(first_run(&base, "ro", &dir).is_err());
     assert!(!dir.exists(), "the next boot must try again");
+}
+
+#[test]
+fn first_run_keeps_an_index_that_was_there_before() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    drop(listener);
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hymnals");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("index.json"), INDEX).unwrap();
+    assert!(first_run(&base, "ro", &dir).is_err());
+    assert!(dir.join("index.json").is_file());
 }

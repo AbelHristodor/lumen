@@ -313,6 +313,7 @@ impl App {
         match msg {
             Msg::Tab(t) => {
                 self.end_drags();
+                state::hymnals::close(self);
                 self.tab = t;
                 return match t {
                     Tab::Bible => bible::opened(self),
@@ -442,6 +443,11 @@ impl App {
                 if seq == self.identify_seq {
                     return projector::identify_done(self);
                 }
+            }
+            Msg::Synced(g, _) if !self.core.index_current(g) => {
+                // The newer worker may never send its own `Synced`.
+                self.status.sync_busy = false;
+                log::debug!("dropping stale sync result {g} < {}", self.core.index_gen);
             }
             Msg::Indexed(g, _) | Msg::Reindexed(g, _) | Msg::Synced(g, _)
                 if !self.core.index_current(g) =>

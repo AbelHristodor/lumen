@@ -191,8 +191,8 @@ unused. The boot that follows is a first run.
 
 - `refresh::sync_installed(cfg)` checks every library that has a code. It
   calls `sync_hymns` with the zip address, the hymnal folder and its stamp.
-  It reports `Downloaded` when any hymnal changed. One failure does not
-  stop the others. The first error is returned after all were tried.
+  One failure does not stop the others. It returns both whether any
+  hymnal changed and the first error.
 - `refresh::install(base, info, hymnals_dir)` downloads one hymnal and
   returns its `Library`.
 - `refresh::remove(lib)` deletes the folder and the stamp of a hymnal.
@@ -200,14 +200,16 @@ unused. The boot that follows is a first run.
   parses it.
 - A first run is a boot where the folder `hymnals` does not exist. The
   boot worker then fetches the index, picks `default_for` the app
-  language, installs it and reports the new library. Reading the index
-  creates the folder, so the next boot is not a first run, with or without
-  a default. A user who removes every hymnal is not given one again. When
-  the index cannot be read the folder is not created and the next boot
-  tries again.
+  language, installs it and reports the new library. On success the
+  folder exists, with or without a default, so the next boot is not a
+  first run. A user who removes every hymnal is not given one again. On
+  any failure the index files and the empty folder are removed, so the
+  next boot tries again.
 - `force_clean_installed` deletes the folder and stamp of every library
   with a code, and the search index cache. `remove` and this function
-  never touch a library with no code, so a user folder is safe. Force sync then downloads each of them again.
+  never touch a library with no code, so a user folder is safe. An entry
+  whose path does not end in its code counts as hand edited and is never
+  synced or deleted. Force sync then downloads each of them again.
 
 ### Core: search
 
@@ -274,6 +276,8 @@ same fields the Bible dialog uses. `Paths` gains `hymnals_dir`, next to
   `cfg.hymnal_only`.
 - Opening a history entry of another library makes that library current
   first, so the entry is found with the switch on too.
+- A sync that fails still installs the new index when the disk changed,
+  then shows the error.
 
 ### App: the Present tab
 

@@ -252,3 +252,95 @@ fn a_hymnal_with_the_name_of_a_folder_renames_the_folder() {
     assert_eq!(libraries[2].code, None);
     assert_eq!(app.core.cfg.hymnal.as_deref(), Some("Tineret 2"));
 }
+
+#[test]
+fn a_failed_sync_still_installs_the_new_index() {
+    let (tmp, mut app) = two_libraries();
+    fs::remove_dir_all(tmp.path().join("hymnals/ro_ic")).unwrap();
+    let hymns = sda_core::refresh::index_with_cache(&app.core.cfg, true, None);
+    app.status.sync_busy = true;
+    let generation = app.core.next_index_gen();
+    let msgs = sda_app::workers::sync_messages(
+        generation,
+        Some(Searcher::new(hymns)),
+        Some("status code 404".into()),
+    );
+    for msg in msgs {
+        let _ = app.update(msg);
+    }
+    let _ = app.update(Msg::Search("1".into()));
+    assert_eq!(titles(&app), ["Beta"], "no hymn of Imnuri is left");
+    assert!(app.status.library_error);
+    assert!(!app.status.sync_busy);
+}
+
+#[test]
+fn a_tab_change_closes_the_dialog() {
+    let (_tmp, mut app) = two_libraries();
+    let _ = app.update(h(HymnalsMsg::Open));
+    let _ = app.update(Msg::Tab(Tab::Themes));
+    assert!(!app.hymnals.open);
+}
+
+#[test]
+fn remove_waits_for_a_running_sync_or_download() {
+    let (tmp, mut app) = two_libraries();
+    app.status.sync_busy = true;
+    let _ = app.update(h(HymnalsMsg::Remove("ro_ic".into())));
+    assert_eq!(names(&app), ["Imnuri", "Tineret"]);
+    assert!(tmp.path().join("hymnals/ro_ic").is_dir());
+
+    app.status.sync_busy = false;
+    app.hymnals.busy = Some("it_cl".into());
+    let _ = app.update(h(HymnalsMsg::Remove("ro_ic".into())));
+    assert_eq!(names(&app), ["Imnuri", "Tineret"]);
+    assert!(tmp.path().join("hymnals/ro_ic").is_dir());
+}
+
+#[test]
+fn a_stale_sync_result_still_clears_the_busy_flag() {
+    let (_tmp, mut app) = two_libraries();
+    app.status.sync_busy = true;
+    let old = app.core.next_index_gen();
+    app.core.next_index_gen();
+    let _ = app.update(Msg::Synced(old, Ok(None)));
+    assert!(!app.status.sync_busy);
+}
+
+#[test]
+fn pick_ignores_a_name_that_is_no_library() {
+    let (_tmp, mut app) = two_libraries();
+    app.core.cfg.hymnal = Some("Tineret".into());
+    let _ = app.update(h(HymnalsMsg::Pick("Nope".into())));
+    assert_eq!(app.core.cfg.hymnal.as_deref(), Some("Tineret"));
+}
+
+#[test]
+fn a_downloaded_library_with_no_code_is_ignored() {
+    let (tmp, mut app) = two_libraries();
+    let lib = Library {
+        code: None,
+        ..hymnal(&tmp.path().join("hymnals"), "it_cl", "Canti", "CL")
+    };
+    let _ = app.update(h(HymnalsMsg::Downloaded(Ok(lib))));
+    assert_eq!(names(&app), ["Imnuri", "Tineret"]);
+}
+
+#[test]
+fn a_second_open_does_not_fetch_the_catalog_again() {
+    let (_tmp, mut app) = two_libraries();
+    let _ = app.update(h(HymnalsMsg::Open));
+    let one = sda_core::hymnal::HymnalInfo {
+        code: "it_cl".into(),
+        name: "Canti".into(),
+        abbreviation: "CL".into(),
+        language: "Italiano".into(),
+        songs: 3,
+        default: false,
+        public_domain: None,
+    };
+    let _ = app.update(h(HymnalsMsg::IndexLoaded(Ok(vec![one]))));
+    let _ = app.update(h(HymnalsMsg::Close));
+    let _ = app.update(h(HymnalsMsg::Open));
+    assert_eq!(app.hymnals.busy, None);
+}

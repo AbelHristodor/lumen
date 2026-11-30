@@ -208,12 +208,18 @@ pub fn remove(lib: &Library) {
 }
 
 /// Bring every downloaded hymnal up to date. One failure does not stop the
-/// others. The first error is returned after all were tried.
-pub fn sync_installed(cfg: &Config) -> Result<SyncOutcome, String> {
+/// others. Returns whether any hymnal changed on disk, and the first error.
+pub fn sync_installed(cfg: &Config) -> (SyncOutcome, Option<String>) {
     let mut outcome = SyncOutcome::Unchanged;
     let mut failed = None;
     for lib in &cfg.libraries {
         let Some(dir) = hymnal_dir(lib) else {
+            if lib.code.is_some() {
+                warn!(
+                    "library {} is skipped, its path does not end in its code",
+                    lib.name
+                );
+            }
             continue;
         };
         let code = lib.code.as_deref().unwrap_or_default();
@@ -226,20 +232,19 @@ pub fn sync_installed(cfg: &Config) -> Result<SyncOutcome, String> {
             }
         }
     }
-    match failed {
-        Some(e) => Err(e),
-        None => Ok(outcome),
-    }
+    (outcome, failed)
 }
 
 /// What a first run installs: the catalog default for the language code
 /// `lang`, or nothing when there is none. On success `hymnals_dir` exists,
 /// which marks the first run as over, with or without a default. On any
 /// failure the index files and the empty folder are removed, so the next
-/// boot tries again.
+/// boot tries again. A folder that existed before the call is left as it
+/// was.
 pub fn first_run(base: &str, lang: &str, hymnals_dir: &Path) -> anyhow::Result<Option<Library>> {
+    let existed = hymnals_dir.exists();
     let result = first_run_step(base, lang, hymnals_dir);
-    if result.is_err() {
+    if result.is_err() && !existed {
         let _ = std::fs::remove_file(hymnals_dir.join("index.json"));
         let _ = std::fs::remove_file(hymnals_dir.join("index.json.etag"));
         let _ = std::fs::remove_dir(hymnals_dir);

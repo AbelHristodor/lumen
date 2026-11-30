@@ -30,8 +30,12 @@ fn libraries_changed(app: &mut App) -> Task<Msg> {
 
 /// Add a downloaded hymnal. One with the same code is replaced. Hymnals
 /// stay ahead of the user folders. A user folder with the name of the
-/// hymnal gets a new name, so every library name stays unique.
+/// hymnal gets a new name, so every library name stays unique. A library
+/// with no code is ignored.
 fn add_library(app: &mut App, lib: Library) -> Task<Msg> {
+    if lib.code.is_none() {
+        return Task::none();
+    }
     let cfg = &mut app.core.cfg;
     cfg.libraries.retain(|l| l.code != lib.code);
     for at in 0..cfg.libraries.len() {
@@ -59,6 +63,15 @@ pub fn update(app: &mut App, msg: HymnalsMsg) -> Task<Msg> {
     let base = app.core.cfg.hymnals_url.clone();
     match msg {
         HymnalsMsg::Pick(name) => {
+            let known = app
+                .core
+                .cfg
+                .libraries
+                .iter()
+                .any(|l| l.enabled && l.name == name);
+            if !known {
+                return Task::none();
+            }
             app.core.cfg.hymnal = Some(name);
             app.core.save_cfg();
             present::run_search(app);
@@ -80,6 +93,10 @@ pub fn update(app: &mut App, msg: HymnalsMsg) -> Task<Msg> {
         HymnalsMsg::Close => close(app),
         HymnalsMsg::Filter(text) => app.hymnals.filter = text,
         HymnalsMsg::Download(code) => {
+            // A running sync owns the hymnal folders.
+            if app.status.sync_busy {
+                return Task::none();
+            }
             let info = app.hymnals.index.iter().find(|h| h.code == code).cloned();
             if let (Some(info), None) = (info, &app.hymnals.busy) {
                 app.hymnals.error = None;
@@ -88,6 +105,9 @@ pub fn update(app: &mut App, msg: HymnalsMsg) -> Task<Msg> {
             }
         }
         HymnalsMsg::Remove(code) => {
+            if app.status.sync_busy || app.hymnals.busy.is_some() {
+                return Task::none();
+            }
             let libraries = &mut app.core.cfg.libraries;
             let found = libraries
                 .iter()
