@@ -320,15 +320,7 @@ pub fn add_user_library(cfg: &mut Config, path: &Path) -> anyhow::Result<()> {
         .map(|n| n.to_string_lossy().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| canon.clone());
-    let taken = |n: &str| cfg.libraries.iter().any(|l| l.name == n);
-    let name = if taken(&name) {
-        (2..)
-            .map(|i| format!("{name} {i}"))
-            .find(|n| !taken(n))
-            .unwrap_or(name)
-    } else {
-        name
-    };
+    let name = unique_name(&cfg.libraries, &name);
     cfg.libraries.push(Library {
         name,
         path: canon,
@@ -337,6 +329,18 @@ pub fn add_user_library(cfg: &mut Config, path: &Path) -> anyhow::Result<()> {
         ..Library::default()
     });
     Ok(())
+}
+
+/// `name`, or `name 2`, `name 3` and so on when a library already has it.
+pub fn unique_name(libraries: &[Library], name: &str) -> String {
+    let taken = |n: &str| libraries.iter().any(|l| l.name == n);
+    if !taken(name) {
+        return name.to_string();
+    }
+    (2..)
+        .map(|i| format!("{name} {i}"))
+        .find(|n| !taken(n))
+        .unwrap_or_else(|| name.to_string())
 }
 
 /// Remove the library whose `path` matches. Refuses to remove a

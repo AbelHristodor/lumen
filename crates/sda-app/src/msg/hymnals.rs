@@ -1,0 +1,27 @@
+//! Hymnal messages: the current library, the scope switch and the Hymnals
+//! dialog.
+
+use sda_core::hymnal::HymnalInfo;
+use sda_core::library::Library;
+
+#[derive(Debug, Clone)]
+pub enum HymnalsMsg {
+    /// The current library, by name.
+    Pick(String),
+    /// The scope switch. True limits search to the current library.
+    Only(bool),
+    Open,
+    Close,
+    /// Typed into the filter of the dialog.
+    Filter(String),
+    /// Download the hymnal with this code.
+    Download(String),
+    /// Remove the downloaded hymnal with this code.
+    Remove(String),
+    IndexLoaded(Result<Vec<HymnalInfo>, String>),
+    /// The library of the hymnal that finished downloading.
+    Downloaded(Result<Library, String>),
+    /// What a first run installed. `None` when the catalog has no default
+    /// for the app language.
+    Seeded(Result<Option<Library>, String>),
+}

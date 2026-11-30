@@ -6,9 +6,8 @@ use sda_core::asis::Converter;
 use sda_core::downloader::DownloadRecord;
 use sda_core::history::{HistoryEntry, VerseHistoryEntry};
 use sda_core::i18n::{Language, Strings};
-use sda_core::library::{self, Config};
+use sda_core::library::{self, Config, Library};
 use sda_core::overrides::Overrides;
-use sda_core::refresh;
 use sda_core::search::Searcher;
 use sda_core::store::{json_load, json_save};
 use sda_core::theme::{self, Theme, store};
@@ -25,6 +24,7 @@ pub struct Paths {
     pub window: PathBuf,
     pub bibles_dir: PathBuf,
     pub asis_cache: PathBuf,
+    pub hymnals_dir: PathBuf,
 }
 
 impl Paths {
@@ -42,6 +42,7 @@ impl Paths {
             window: or(library::window_path(), "window.json"),
             bibles_dir: or(library::bibles_dir(), "bibles"),
             asis_cache: or(library::asis_cache_dir(), "asis"),
+            hymnals_dir: or(library::hymnals_dir(), "hymnals"),
         }
     }
 
@@ -56,8 +57,16 @@ impl Paths {
             window: root.join("window.json"),
             bibles_dir: root.join("bibles"),
             asis_cache: root.join("asis"),
+            hymnals_dir: root.join("hymnals"),
         }
     }
+}
+
+/// Drop the built in hymnal entry of an older version. It has
+/// `managed_by_git` and no code. Its folder stays on disk unused and the
+/// boot that follows is a first run.
+pub fn drop_old_built_in(libraries: &mut Vec<Library>) {
+    libraries.retain(|l| !l.managed_by_git || l.code.is_some());
 }
 
 pub struct Core {
@@ -81,8 +90,8 @@ pub struct Core {
 }
 
 impl Core {
-    /// Read config, register the default library, pick the language, load
-    /// themes and the small JSON state files.
+    /// Read config, drop the built in hymnal of an older version, pick the
+    /// language, load themes and the small JSON state files.
     pub fn load() -> Core {
         let mut cfg_path = library::config_path();
         let mut cfg = match cfg_path.as_deref().map(Config::load) {
@@ -94,7 +103,7 @@ impl Core {
             }
             None => Config::default(),
         };
-        refresh::register_default_library(&mut cfg);
+        drop_old_built_in(&mut cfg.libraries);
         let language = match cfg.language.as_deref() {
             Some(code) => Language::from_code(code),
             None => sys_locale::get_locale().map_or(Language::En, |l| Language::from_locale(&l)),

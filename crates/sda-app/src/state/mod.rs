@@ -1,5 +1,6 @@
 pub mod bible;
 pub mod core;
+pub mod hymnals;
 pub mod live;
 pub mod present;
 pub mod projector;

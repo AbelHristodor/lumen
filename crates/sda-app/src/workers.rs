@@ -1,12 +1,13 @@
 //! Background work. Every function returns a `Task` that runs the blocking
 //! core call on a tokio blocking thread and ends in exactly one `Msg`.
 
-use crate::msg::{BackgroundAsset, BgTarget, Handoff, Msg, SettingsMsg};
+use crate::msg::{BackgroundAsset, BgTarget, Handoff, HymnalsMsg, Msg, SettingsMsg};
 use crate::state::core::Core;
 use crate::state::live::LiveState;
 use iced::Task;
 use sda_core::asis;
 use sda_core::downloader;
+use sda_core::hymnal::HymnalInfo;
 use sda_core::library::Config;
 use sda_core::refresh;
 use sda_core::search::Searcher;
@@ -30,32 +31,34 @@ fn searcher(hymns: Vec<sda_core::model::Hymn>) -> Handoff<Searcher> {
     Handoff::new(Searcher::new(hymns))
 }
 
-/// Index from disk, download the hymns zip if it changed, then check for a
-/// new app version. On a first run the library is downloaded before indexing.
+/// Index from disk, then bring the hymnals up to date, then check for a
+/// new app version. A first run has no `hymnals` folder yet. It installs
+/// the catalog default for the app language in place of the sync.
 /// Converter detection and the font list run beside that chain.
 pub fn boot(core: &mut Core) -> Task<Msg> {
     let generation = core.next_index_gen();
     let cfg = core.cfg.clone();
-    let present = refresh::default_library_present();
+    let hymnals_dir = core.paths.hymnals_dir.clone();
     let index = {
         let cfg = cfg.clone();
         Task::perform(
-            blocking(move || {
-                if present {
-                    refresh::load_local(cfg)
-                } else {
-                    refresh::load_library(cfg, false)
-                }
-            }),
+            blocking(move || refresh::index_enabled(&cfg, false)),
             move |r| Msg::Indexed(generation, r.map(searcher)),
         )
     };
-    let sync = if present {
+    let sync = if hymnals_dir.is_dir() {
         Task::perform(blocking(move || sync_if_changed(&cfg)), move |r| {
             Msg::Synced(generation, r.and_then(|inner| inner))
         })
     } else {
-        Task::none()
+        let lang = core.language.code();
+        Task::perform(
+            blocking(move || {
+                refresh::first_run(&cfg.hymnals_url, lang, &hymnals_dir)
+                    .map_err(|e| format!("{e:#}"))
+            }),
+            |r| Msg::Hymnals(HymnalsMsg::Seeded(r.and_then(|inner| inner))),
+        )
     };
     Task::batch([
         index.chain(sync).chain(update_check(core)),
@@ -64,36 +67,54 @@ pub fn boot(core: &mut Core) -> Task<Msg> {
     ])
 }
 
-/// Download when the ETag changed and reindex. `Ok(None)` means unchanged.
+/// Download what changed and reindex. `Ok(None)` means nothing changed.
 fn sync_if_changed(cfg: &Config) -> Result<Option<Handoff<Searcher>>, String> {
-    match refresh::sync_default(cfg) {
-        Some(Ok(SyncOutcome::Downloaded)) => Ok(Some(searcher(refresh::load_local(cfg.clone())))),
-        Some(Ok(SyncOutcome::Unchanged)) => Ok(None),
-        Some(Err(e)) => Err(e),
-        None => Err("no data directory".into()),
+    match refresh::sync_installed(cfg)? {
+        SyncOutcome::Downloaded => Ok(Some(searcher(refresh::index_enabled(cfg, false)))),
+        SyncOutcome::Unchanged => Ok(None),
     }
 }
 
-/// Wipe the built in library and cache, then download and index again.
+/// Delete every downloaded hymnal and the cache, then download and index
+/// again. User folders stay.
 pub fn force_sync(core: &mut Core) -> Task<Msg> {
     let generation = core.next_index_gen();
     let cfg = core.cfg.clone();
     Task::perform(
-        blocking(move || match refresh::force_clean() {
-            Ok(()) => Ok(Some(searcher(refresh::load_library(cfg, true)))),
-            Err(e) => Err(format!("force clean failed: {e}")),
+        blocking(move || {
+            let cache = sda_core::library::index_cache_path();
+            refresh::force_clean_installed(&cfg, cache.as_deref());
+            refresh::sync_installed(&cfg)?;
+            Ok(Some(searcher(refresh::index_enabled(&cfg, true))))
         }),
         move |r| Msg::Synced(generation, r.and_then(|inner| inner)),
     )
 }
 
-/// Reindex after the library folder list changed.
+/// Reindex after the library list changed.
 pub fn reindex(core: &mut Core) -> Task<Msg> {
     let generation = core.next_index_gen();
     let cfg = core.cfg.clone();
-    Task::perform(blocking(move || refresh::load_local(cfg)), move |r| {
-        Msg::Reindexed(generation, r.map(searcher))
-    })
+    Task::perform(
+        blocking(move || refresh::index_enabled(&cfg, false)),
+        move |r| Msg::Reindexed(generation, r.map(searcher)),
+    )
+}
+
+/// Read the hymnal catalog.
+pub fn hymnal_index(base: String, dir: PathBuf) -> Task<Msg> {
+    Task::perform(
+        blocking(move || refresh::fetch_index(&base, &dir).map_err(|e| format!("{e:#}"))),
+        |r| Msg::Hymnals(HymnalsMsg::IndexLoaded(r.and_then(|inner| inner))),
+    )
+}
+
+/// Download one hymnal of the catalog.
+pub fn hymnal_download(base: String, info: HymnalInfo, dir: PathBuf) -> Task<Msg> {
+    Task::perform(
+        blocking(move || refresh::install(&base, &info, &dir).map_err(|e| format!("{e:#}"))),
+        |r| Msg::Hymnals(HymnalsMsg::Downloaded(r.and_then(|inner| inner))),
+    )
 }
 
 /// Ask GitHub for a newer release and stage it. The message is already

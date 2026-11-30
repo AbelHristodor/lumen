@@ -2,12 +2,14 @@
 //! finish. Tab specific messages live in sub enums owned by the tab files.
 
 pub mod bible;
+pub mod hymnals;
 pub mod present;
 pub mod settings;
 pub mod themes;
 pub mod videos;
 
 pub use bible::BibleMsg;
+pub use hymnals::HymnalsMsg;
 pub use present::PresentMsg;
 pub use settings::SettingsMsg;
 pub use themes::ThemesMsg;
@@ -149,6 +151,7 @@ pub enum Msg {
     /// A background worker finished for the theme background it was given.
     BackgroundReady(BgTarget, Background, Result<BackgroundAsset, String>),
     Present(PresentMsg),
+    Hymnals(HymnalsMsg),
     Bible(BibleMsg),
     Videos(VideosMsg),
     Themes(ThemesMsg),

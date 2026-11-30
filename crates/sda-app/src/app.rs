@@ -4,7 +4,7 @@ use crate::displays::{self, Display};
 use crate::msg::{BgTarget, Handoff, Msg, Tab};
 use crate::state::core::{Core, Paths};
 use crate::state::live::LiveState;
-use crate::state::{self, bible, present, projector, settings, themes, videos};
+use crate::state::{self, bible, hymnals, present, projector, settings, themes, videos};
 use crate::{shortcuts, ui_theme, view, workers};
 use iced::widget::operation;
 use iced::{Element, Point, Size, Subscription, Task, event, window};
@@ -74,6 +74,7 @@ pub struct App {
     pub tab: Tab,
     pub live: LiveState,
     pub present: present::PresentState,
+    pub hymnals: hymnals::HymnalsState,
     pub bible: bible::BibleState,
     pub videos: videos::VideosState,
     pub themes: themes::ThemesState,
@@ -116,6 +117,7 @@ impl App {
             core,
             tab: Tab::Present,
             present: present::PresentState::default(),
+            hymnals: hymnals::HymnalsState::default(),
             bible: bible::BibleState::default(),
             videos: videos::VideosState::default(),
             themes: themes::ThemesState::default(),
@@ -358,6 +360,8 @@ impl App {
             Msg::Clear => {
                 if self.show_shortcuts {
                     self.show_shortcuts = false;
+                } else if self.hymnals.open {
+                    state::hymnals::close(self);
                 } else if self.tab == Tab::Themes && self.themes.picker.is_some() {
                     self.themes.picker = None;
                 } else {
@@ -521,6 +525,7 @@ impl App {
                 return workers::force_sync(&mut self.core);
             }
             Msg::Present(m) => return state::present::update(self, m),
+            Msg::Hymnals(m) => return state::hymnals::update(self, m),
             Msg::Bible(m) => return state::bible::update(self, m),
             Msg::Videos(m) => {
                 let task = state::videos::update(self, m);

@@ -10,6 +10,7 @@ use iced::widget::{self, operation, scrollable::RelativeOffset};
 use sda_core::asis::{self, Converter};
 use sda_core::history::{self, HistoryEntry};
 use sda_core::i18n::Strings;
+use sda_core::library;
 use sda_core::model::Hymn;
 use sda_core::present::{Presentation, Source};
 use sda_core::resolve::{ResolvedSlide, SlideContent, resolve};
@@ -250,13 +251,15 @@ fn bitmaps_missing(app: &App, pngs: &[PathBuf]) -> bool {
 /// Rank hymns against `app.present.query` and select the first hit.
 pub fn run_search(app: &mut App) {
     app.present.as_is_error = None;
+    let current = library::current(&app.core.cfg).map(|l| l.name.clone());
+    let only = app.core.cfg.hymnal_only;
     let Some(searcher) = app.core.searcher.as_mut() else {
         app.present.hits.clear();
         app.present.selected = None;
         return;
     };
     app.present.hits = searcher
-        .search(&app.present.query)
+        .search_in(&app.present.query, current.as_deref(), only)
         .into_iter()
         .map(|h| h.index)
         .collect();
@@ -477,6 +480,21 @@ pub fn hit_position(app: &App, path: &Path) -> Option<usize> {
 /// Select the hymn at `path`. When the current hits do not hold it, search
 /// its number so it does, then select the hit.
 pub fn select_history(app: &mut App, path: &Path) {
+    // The entry may sit in another library than the one being browsed.
+    let home = app
+        .core
+        .searcher
+        .as_ref()
+        .and_then(|s| s.library_of(path))
+        .map(str::to_string);
+    let current = library::current(&app.core.cfg).map(|l| l.name.clone());
+    if let (Some(home), Some(current)) = (home, current)
+        && home != current
+    {
+        app.core.cfg.hymnal = Some(home);
+        app.core.save_cfg();
+        run_search(app);
+    }
     if let Some(pos) = hit_position(app, path) {
         select(app, pos);
         return;

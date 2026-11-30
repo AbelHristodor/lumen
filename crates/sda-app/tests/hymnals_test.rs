@@ -1,0 +1,254 @@
+use sda_app::msg::{HymnalsMsg, Tab};
+use sda_app::{App, Msg};
+use sda_core::library::Library;
+use sda_core::search::Searcher;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+fn song(dir: &Path, number: &str, title: &str, line: &str) {
+    let text = format!("Title: {title}\nNumber: {number}\n\n[Verse 1]\n{line}\n");
+    fs::write(dir.join(format!("{number}.txt")), text).unwrap();
+}
+
+fn hymnal(dir: &Path, code: &str, name: &str, abbreviation: &str) -> Library {
+    Library {
+        name: name.into(),
+        path: dir.join(code).to_string_lossy().to_string(),
+        enabled: true,
+        managed_by_git: true,
+        code: Some(code.into()),
+        language: Some("Română".into()),
+        abbreviation: Some(abbreviation.into()),
+    }
+}
+
+/// Index the libraries of the config the way the worker does, with no
+/// cache, and run the search again.
+fn reindex(app: &mut App) {
+    let hymns = sda_core::refresh::index_with_cache(&app.core.cfg, true, None);
+    app.core.searcher = Some(Searcher::new(hymns));
+    let query = app.present.query.clone();
+    let _ = app.update(Msg::Search(query));
+}
+
+/// An app with the downloaded hymnal `Imnuri` and the user folder
+/// `Tineret`. Each holds a hymn 1 and a hymn 2.
+fn two_libraries() -> (tempfile::TempDir, App) {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut app = App::for_test();
+    let hymnals = tmp.path().join("hymnals");
+    app.core.paths.hymnals_dir = hymnals.clone();
+    let folder = tmp.path().join("Tineret");
+    fs::create_dir_all(hymnals.join("ro_ic")).unwrap();
+    fs::create_dir_all(&folder).unwrap();
+    song(&hymnals.join("ro_ic"), "1", "Alfa", "unu");
+    song(&hymnals.join("ro_ic"), "2", "Gama", "doi");
+    song(&folder, "1", "Beta", "one");
+    song(&folder, "2", "Delta", "two");
+    app.core.cfg.libraries = vec![
+        hymnal(&hymnals, "ro_ic", "Imnuri", "IC"),
+        Library {
+            name: "Tineret".into(),
+            path: folder.to_string_lossy().to_string(),
+            enabled: true,
+            ..Library::default()
+        },
+    ];
+    reindex(&mut app);
+    (tmp, app)
+}
+
+fn titles(app: &App) -> Vec<String> {
+    let searcher = app.core.searcher.as_ref().unwrap();
+    app.present
+        .hits
+        .iter()
+        .filter_map(|i| searcher.entry(*i))
+        .map(|h| h.title.clone())
+        .collect()
+}
+
+fn names(app: &App) -> Vec<&str> {
+    app.core
+        .cfg
+        .libraries
+        .iter()
+        .map(|l| l.name.as_str())
+        .collect()
+}
+
+fn path_of(app: &App, title: &str) -> PathBuf {
+    let searcher = app.core.searcher.as_ref().unwrap();
+    (0..searcher.len())
+        .filter_map(|i| searcher.entry(i))
+        .find(|h| h.title == title)
+        .unwrap()
+        .path
+        .clone()
+}
+
+fn h(msg: HymnalsMsg) -> Msg {
+    Msg::Hymnals(msg)
+}
+
+#[test]
+fn the_list_shows_the_current_library_and_pick_changes_it() {
+    let (_tmp, mut app) = two_libraries();
+    assert_eq!(titles(&app), ["Alfa", "Gama"]);
+    let _ = app.update(h(HymnalsMsg::Pick("Tineret".into())));
+    assert_eq!(titles(&app), ["Beta", "Delta"]);
+    assert_eq!(app.core.cfg.hymnal.as_deref(), Some("Tineret"));
+}
+
+#[test]
+fn a_query_searches_every_library_until_only_is_on() {
+    let (_tmp, mut app) = two_libraries();
+    let _ = app.update(Msg::Search("1".into()));
+    assert_eq!(titles(&app), ["Alfa", "Beta"]);
+    let _ = app.update(h(HymnalsMsg::Only(true)));
+    assert_eq!(titles(&app), ["Alfa"]);
+    assert!(app.core.cfg.hymnal_only);
+    let _ = app.update(h(HymnalsMsg::Only(false)));
+    assert_eq!(titles(&app).len(), 2);
+}
+
+#[test]
+fn downloaded_adds_the_hymnal_before_the_folders_and_only_once() {
+    let (tmp, mut app) = two_libraries();
+    let lib = hymnal(&tmp.path().join("hymnals"), "it_cl", "Canti", "CL");
+    app.hymnals.busy = Some("it_cl".into());
+    let _ = app.update(h(HymnalsMsg::Downloaded(Ok(lib.clone()))));
+    assert_eq!(names(&app), ["Imnuri", "Canti", "Tineret"]);
+    assert_eq!(app.hymnals.busy, None);
+    let _ = app.update(h(HymnalsMsg::Downloaded(Ok(lib))));
+    assert_eq!(names(&app), ["Imnuri", "Canti", "Tineret"]);
+
+    app.hymnals.busy = Some("xx".into());
+    let _ = app.update(h(HymnalsMsg::Downloaded(Err("boom".into()))));
+    assert_eq!(app.hymnals.error.as_deref(), Some("boom"));
+    assert_eq!(app.hymnals.busy, None);
+}
+
+#[test]
+fn remove_deletes_a_hymnal_and_leaves_folders_alone() {
+    let (tmp, mut app) = two_libraries();
+    app.core.cfg.hymnal = Some("Imnuri".into());
+    let _ = app.update(h(HymnalsMsg::Remove("nope".into())));
+    assert_eq!(names(&app), ["Imnuri", "Tineret"]);
+
+    let _ = app.update(h(HymnalsMsg::Remove("ro_ic".into())));
+    assert_eq!(names(&app), ["Tineret"]);
+    assert!(!tmp.path().join("hymnals/ro_ic").exists());
+    assert!(tmp.path().join("Tineret/1.txt").is_file());
+    assert_eq!(app.core.cfg.hymnal, None);
+}
+
+#[test]
+fn seeded_adds_what_the_first_run_installed() {
+    let (tmp, mut app) = two_libraries();
+    let _ = app.update(h(HymnalsMsg::Seeded(Ok(None))));
+    assert_eq!(names(&app), ["Imnuri", "Tineret"]);
+    assert!(!app.status.library_error);
+
+    let lib = hymnal(&tmp.path().join("hymnals"), "it_cl", "Canti", "CL");
+    let _ = app.update(h(HymnalsMsg::Seeded(Ok(Some(lib)))));
+    assert_eq!(names(&app), ["Imnuri", "Canti", "Tineret"]);
+
+    let _ = app.update(h(HymnalsMsg::Seeded(Err("status code 404".into()))));
+    assert!(app.status.library_error);
+    assert_eq!(
+        app.status.library_detail.as_deref(),
+        Some("status code 404")
+    );
+}
+
+#[test]
+fn open_shows_the_dialog_on_the_present_tab_and_escape_closes_it() {
+    let (_tmp, mut app) = two_libraries();
+    app.tab = Tab::Settings;
+    let _ = app.update(h(HymnalsMsg::Open));
+    assert!(app.hymnals.open);
+    assert_eq!(app.tab, Tab::Present);
+    assert_eq!(app.hymnals.busy.as_deref(), Some("index"));
+
+    let _ = app.update(h(HymnalsMsg::Filter("ro".into())));
+    let _ = app.update(Msg::Search("x".into()));
+    let _ = app.update(Msg::Clear);
+    assert!(!app.hymnals.open);
+    assert!(app.hymnals.filter.is_empty());
+    assert_eq!(
+        app.present.query, "x",
+        "the first Escape only closes the dialog"
+    );
+}
+
+#[test]
+fn download_needs_a_known_code_and_runs_one_at_a_time() {
+    let (_tmp, mut app) = two_libraries();
+    let _ = app.update(h(HymnalsMsg::Download("it_cl".into())));
+    assert_eq!(app.hymnals.busy, None, "the code is not in the catalog");
+
+    app.hymnals.index = vec![sda_core::hymnal::HymnalInfo {
+        code: "it_cl".into(),
+        name: "Canti".into(),
+        abbreviation: "CL".into(),
+        language: "Italiano".into(),
+        songs: 3,
+        default: false,
+        public_domain: None,
+    }];
+    app.hymnals.busy = Some("ro_ic".into());
+    let _ = app.update(h(HymnalsMsg::Download("it_cl".into())));
+    assert_eq!(app.hymnals.busy.as_deref(), Some("ro_ic"));
+    app.hymnals.busy = None;
+    let _ = app.update(h(HymnalsMsg::Download("it_cl".into())));
+    assert_eq!(app.hymnals.busy.as_deref(), Some("it_cl"));
+}
+
+#[test]
+fn a_history_entry_of_another_library_switches_to_it() {
+    let (_tmp, mut app) = two_libraries();
+    let beta = path_of(&app, "Beta");
+    let _ = app.update(h(HymnalsMsg::Only(true)));
+    sda_app::state::present::select_history(&mut app, &beta);
+    assert_eq!(app.core.cfg.hymnal.as_deref(), Some("Tineret"));
+    let (_, hymn) = sda_app::state::present::selected_hymn(&app).unwrap();
+    assert_eq!(hymn.title, "Beta");
+}
+
+#[test]
+fn an_old_built_in_entry_is_dropped() {
+    use sda_app::state::core::drop_old_built_in;
+    let mut libraries = vec![
+        Library {
+            name: "Imnuri Creștine".into(),
+            path: "/data/hymns".into(),
+            enabled: true,
+            managed_by_git: true,
+            ..Library::default()
+        },
+        hymnal(Path::new("/data/hymnals"), "ro_ic", "Imnuri", "IC"),
+        Library {
+            name: "Mine".into(),
+            path: "/mine".into(),
+            enabled: true,
+            ..Library::default()
+        },
+    ];
+    drop_old_built_in(&mut libraries);
+    let left: Vec<&str> = libraries.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(left, ["Imnuri", "Mine"]);
+}
+
+#[test]
+fn a_hymnal_with_the_name_of_a_folder_renames_the_folder() {
+    let (tmp, mut app) = two_libraries();
+    app.core.cfg.hymnal = Some("Tineret".into());
+    let lib = hymnal(&tmp.path().join("hymnals"), "ro_tn", "Tineret", "TN");
+    let _ = app.update(h(HymnalsMsg::Downloaded(Ok(lib))));
+    assert_eq!(names(&app), ["Imnuri", "Tineret", "Tineret 2"]);
+    let libraries = &app.core.cfg.libraries;
+    assert_eq!(libraries[1].code.as_deref(), Some("ro_tn"));
+    assert_eq!(libraries[2].code, None);
+    assert_eq!(app.core.cfg.hymnal.as_deref(), Some("Tineret 2"));
+}
