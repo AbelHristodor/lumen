@@ -76,7 +76,9 @@ edition 2024 and let chains.
   first run and whenever its ETag changes. Hymn edits reach users on the next
   release. A push alone does nothing.
 - `assets/920` holds text songs. `crates/sda-core/examples/convert_hymnal.rs`
-  made them from the pptx files in git history.
+  made them from the pptx files in git history. They were fixed by hand
+  after that run, so the text files are the source now. Do not run the
+  tool over them again.
 - v1.x shipped the binary `hymnal-gui` from the repo `sda_manager`. GitHub
   redirects the old repo. v1.x cannot self update to 2.x, so users reinstall
   once. The installers remove the v1.x binary, folder, and PATH entry. Config
@@ -391,7 +393,8 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   `tests/fixtures/`: `001.pptx`, `150.pptx`, `356.pptx`, and `664b.pptx`. The
   last one covers letter suffixes. `bible_mini.json` is a small Bible fixture.
   `ytdlp_probe.json` is a saved `yt-dlp -J` output. `hymnal_test.rs` checks
-  every file of `assets/920`. `sync` is tested against
+  every file of `assets/920`: the strict form, a label on every slide,
+  verses that count up from 1 and at most twelve lines on a slide. `sync` is tested against
   a local `TcpListener` stub. `asis::detect` is tested with a fake `PATH`.
   Self update is not tested.
 - Render tests live in `crates/sda-render/tests/golden_test.rs`. Each test

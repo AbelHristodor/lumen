@@ -288,8 +288,27 @@ The tool prints a report:
 - Hymns where rule 7 split a slide. The trial run gave 5.
 
 Hymns 001 to 005 get their verse labels by hand, one per slide in order.
-The owner reads the rest of the report and fixes text files by hand where
-the source was wrong.
+
+Hand fixes made on 2026-11-30 after the last run. The text files are the
+source from here on.
+
+- 10 hymns got `[Verse 1]` on a first slide whose number was missing.
+- 7 hymns with a repeated verse number were numbered in order.
+- 845 lost its last slide, a copy of verse 4.
+- 806 got the labels `[Varianta A]`, `[Varianta B]` and `[Varianta C]` in
+  place of its `A.`, `B.` and `C.` markers.
+- 42 lines that held two verse lines were split. They were wider than the
+  frame at 30 pt and made their slide small.
+- 27 line tails that start with a small letter were joined to the line
+  above.
+- 2 refrain slides took the line breaks of the first slide of that
+  refrain.
+- 7 missing spaces after a comma were added and one repeat sign in 517 was
+  closed.
+
+Every slide now has a label and every hymn counts its verses from 1.
+`hymnal_test.rs` holds both rules. Under the Default theme the smallest
+lyric slide draws at about 26 pt.
 
 The tool checks its own work in two ways.
 
@@ -386,8 +405,8 @@ Manual, by the owner. No agent launches the app.
 - Rule 8 turns 846 slides of a verse and its refrain into two slides
   each. The words are the same and the operator presses next more often.
 - Rule 7 turns five slides of two verses into two slides each.
-- 16 hymns keep the wrong verse numbers of the source until the owner
-  fixes them. Labels are not shown on the projector.
+- The hand fixes changed line breaks and labels in 59 hymns. The words
+  stayed the same, apart from the dropped copy in 845.
 - A readme in a user library shows up as a hymn.
 - ProPresenter's text export has not been seen. The manual check covers it.
   The reader is tolerant by design.

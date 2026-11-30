@@ -1,4 +1,6 @@
 //! One time tool. Converts a folder of pptx hymns to text songs.
+//! The files in `assets/920` were fixed by hand after the run, so never
+//! write its output over them.
 //! Usage: cargo run -p sda-core --example convert_hymnal -- <pptx dir> <out dir>
 
 use sda_core::model::{ParsedSong, Slide};

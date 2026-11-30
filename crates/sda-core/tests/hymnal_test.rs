@@ -27,6 +27,31 @@ fn shipped_hymnal_is_clean_text() {
             "{name} has a number that is not its stem"
         );
         assert!(numbers.insert(number), "{name} repeats a number");
+        assert!(
+            song.sections.iter().all(|s| s.label.is_some()),
+            "{name} has a slide with no label"
+        );
+        let verses: Vec<&str> = song
+            .sections
+            .iter()
+            .filter_map(|s| s.label.as_deref()?.strip_prefix("Verse "))
+            .collect();
+        let in_order = verses
+            .iter()
+            .enumerate()
+            .all(|(i, n)| *n == (i + 1).to_string());
+        assert!(in_order, "{name} has verses {verses:?}");
+        // Twelve lines still read well at the auto size. More would not.
+        let tallest = song
+            .sections
+            .iter()
+            .flat_map(|s| s.slides.iter())
+            .map(Vec::len)
+            .max();
+        assert!(
+            tallest <= Some(12),
+            "{name} has a slide of {tallest:?} lines"
+        );
         let dirty = text.contains(['\t', 'ţ', 'ş', 'Ţ', 'Ş']);
         assert!(!dirty, "{name} has a tab or a cedilla letter");
         for line in song.sections.iter().flat_map(|s| s.slides.iter().flatten()) {

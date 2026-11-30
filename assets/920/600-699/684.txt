@@ -1,6 +1,7 @@
 Title: Ziua trece ușor
 Number: 684
 
+[Verse 1]
 Ziua trece ușor,
 Stele-n cer se aprind,
 Rândunele-n cuibul lor
@@ -20,7 +21,7 @@ A străpuns noaptea grea,
 Liniștind, încălzind,
 Luminând viața mea.
 
-[Verse 2]
+[Verse 3]
 Liniștit, poți vedea
 Câtă pace-i sub zări
 Când se-aprinde doar o stea
