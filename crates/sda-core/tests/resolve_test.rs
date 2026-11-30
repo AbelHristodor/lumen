@@ -505,3 +505,20 @@ fn stacked_verses_without_numbers() {
     let r = resolve(&t, &stacked_content(), None).unwrap();
     assert_eq!(line_texts(&r.boxes[0]), [vec!["a"], vec!["b"], vec!["c"]]);
 }
+
+#[test]
+fn only_a_box_without_a_frame_gets_the_song_ceiling() {
+    let bare = SlideContent::Styled(Slide {
+        boxes: vec![TextBox {
+            frame: None,
+            paragraphs: vec![],
+        }],
+        ..Slide::default()
+    });
+    let r = resolve(&Theme::default(), &bare, None).unwrap();
+    assert_eq!(r.boxes[0].max_pt, Some(SONG_MAX_PT));
+
+    let framed = slide(None, None, None);
+    let r = resolve(&Theme::default(), &framed, None).unwrap();
+    assert_eq!(r.boxes[0].max_pt, None);
+}
