@@ -2,15 +2,16 @@
 //! keep the built-in library current, index every enabled library, maintain
 //! the on-disk cache.
 
+use crate::hymnal::{self, HymnalInfo};
 use crate::index::{load_cache, refresh_index, save_cache};
 use crate::library::{
     default_library, default_library_dir, hymns_stamp_path, index_cache_path, legacy_clone_dir,
-    Config,
+    Config, Library,
 };
 use crate::model::Hymn;
-use crate::sync::{sync_hymns, SyncOutcome};
+use crate::sync::{sync_file, sync_hymns, SyncOutcome};
 use log::{debug, info, warn};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Delete the built-in library folder, its ETag stamp and the index cache.
 /// Missing paths are not an error.
@@ -115,15 +116,17 @@ pub fn load_library(mut cfg: Config, force: bool) -> Vec<Hymn> {
     index_enabled(&cfg, force)
 }
 
-fn index_enabled(cfg: &Config, force: bool) -> Vec<Hymn> {
-    let cache = index_cache_path();
+/// Index every enabled library, with the standard cache file.
+pub fn index_enabled(cfg: &Config, force: bool) -> Vec<Hymn> {
+    index_with_cache(cfg, force, index_cache_path().as_deref())
+}
+
+/// Index every enabled library. `force` ignores the cache at `cache`.
+pub fn index_with_cache(cfg: &Config, force: bool, cache: Option<&Path>) -> Vec<Hymn> {
     let cached = if force {
         Vec::new()
     } else {
-        cache
-            .as_ref()
-            .and_then(|p| load_cache(p))
-            .unwrap_or_default()
+        cache.and_then(load_cache).unwrap_or_default()
     };
     debug!("loaded {} cached entries (force={force})", cached.len());
 
@@ -138,7 +141,8 @@ fn index_enabled(cfg: &Config, force: bool) -> Vec<Hymn> {
             entries.len() - before
         );
     }
-    if entries.is_empty() && !force {
+    let any_enabled = cfg.libraries.iter().any(|l| l.enabled);
+    if entries.is_empty() && !force && any_enabled {
         warn!(
             "no entries indexed; falling back to {} cached",
             cached.len()
@@ -148,9 +152,93 @@ fn index_enabled(cfg: &Config, force: bool) -> Vec<Hymn> {
     info!("total {} hymns indexed", entries.len());
 
     if let Some(p) = cache {
-        if let Err(e) = save_cache(&p, &entries) {
+        if let Err(e) = save_cache(p, &entries) {
             warn!("failed to write index cache: {e}");
         }
     }
     entries
+}
+
+/// The ETag stamp of a hymnal folder sits next to it.
+fn stamp(dir: &Path) -> PathBuf {
+    dir.with_extension("etag")
+}
+
+/// Download the catalog index when it changed and parse it. A copy stays
+/// in `hymnals_dir`.
+pub fn fetch_index(base: &str, hymnals_dir: &Path) -> anyhow::Result<Vec<HymnalInfo>> {
+    let dest = hymnals_dir.join("index.json");
+    sync_file(
+        &hymnal::index_url(base),
+        &dest,
+        &hymnals_dir.join("index.etag"),
+    )?;
+    hymnal::parse_index(&std::fs::read_to_string(&dest)?)
+}
+
+/// Download one hymnal into `hymnals_dir` and return its library entry.
+pub fn install(base: &str, info: &HymnalInfo, hymnals_dir: &Path) -> anyhow::Result<Library> {
+    let lib = hymnal::library(info, hymnals_dir);
+    let dir = Path::new(&lib.path);
+    sync_hymns(&hymnal::zip_url(base, &info.code), dir, &stamp(dir))?;
+    Ok(lib)
+}
+
+/// Delete the folder and the stamp of a downloaded hymnal. A library with
+/// no code is a user folder and is left alone.
+pub fn remove(lib: &Library) {
+    if lib.code.is_none() {
+        return;
+    }
+    let dir = Path::new(&lib.path);
+    let _ = std::fs::remove_dir_all(dir);
+    let _ = std::fs::remove_file(stamp(dir));
+}
+
+/// Bring every downloaded hymnal up to date. One failure does not stop the
+/// others. The first error is returned after all were tried.
+pub fn sync_installed(cfg: &Config) -> Result<SyncOutcome, String> {
+    let mut outcome = SyncOutcome::Unchanged;
+    let mut failed = None;
+    for lib in &cfg.libraries {
+        let Some(code) = lib.code.as_deref() else {
+            continue;
+        };
+        let dir = Path::new(&lib.path);
+        match sync_hymns(&hymnal::zip_url(&cfg.hymnals_url, code), dir, &stamp(dir)) {
+            Ok(SyncOutcome::Downloaded) => outcome = SyncOutcome::Downloaded,
+            Ok(SyncOutcome::Unchanged) => {}
+            Err(e) => {
+                warn!("sync of {code} failed: {e:#}");
+                failed.get_or_insert(format!("{e:#}"));
+            }
+        }
+    }
+    match failed {
+        Some(e) => Err(e),
+        None => Ok(outcome),
+    }
+}
+
+/// What a first run installs: the catalog default for the language code
+/// `lang`, or nothing when there is none. Reading the index creates
+/// `hymnals_dir`, which marks the first run as over. When the index cannot
+/// be read the folder is not created, so the next boot tries again.
+pub fn first_run(base: &str, lang: &str, hymnals_dir: &Path) -> anyhow::Result<Option<Library>> {
+    let index = fetch_index(base, hymnals_dir)?;
+    match hymnal::default_for(&index, lang) {
+        Some(info) => install(base, info, hymnals_dir).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// Delete every downloaded hymnal and the search index cache. User folders
+/// stay.
+pub fn force_clean_installed(cfg: &Config, cache_file: Option<&Path>) {
+    for lib in &cfg.libraries {
+        remove(lib);
+    }
+    if let Some(cache) = cache_file {
+        let _ = std::fs::remove_file(cache);
+    }
 }
