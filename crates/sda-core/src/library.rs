@@ -14,17 +14,39 @@ fn default_hymns_url() -> String {
     DEFAULT_HYMNS_URL.to_string()
 }
 
+/// Base address of the hymnal catalog. The index is `hymnals.json` under
+/// it and a hymnal is `<code>.zip`.
+pub const DEFAULT_HYMNALS_URL: &str =
+    "https://github.com/AbelHristodor/lumen/releases/latest/download";
+
+fn default_hymnals_url() -> String {
+    DEFAULT_HYMNALS_URL.to_string()
+}
+
 /// Display name of the built-in library.
 pub const DEFAULT_LIBRARY_NAME: &str = "Imnuri Creștine";
 
-/// One library = a folder of .pptx files.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+/// One library: a hymnal downloaded from the catalog or a folder the user
+/// added.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Library {
+    /// Unique among the libraries. A `Hymn` names its library by this.
     pub name: String,
     pub path: String,
     pub enabled: bool,
-    /// True for the built-in library the app downloads and refreshes itself.
+    /// True for a hymnal the app downloaded and keeps current.
+    #[serde(default)]
     pub managed_by_git: bool,
+    /// Catalog code of a downloaded hymnal such as `ro_ic`. A user folder
+    /// has none.
+    #[serde(default)]
+    pub code: Option<String>,
+    /// Language name for people, from the catalog.
+    #[serde(default)]
+    pub language: Option<String>,
+    /// Short label for a result row, from the catalog.
+    #[serde(default)]
+    pub abbreviation: Option<String>,
 }
 
 /// Persisted application configuration.
@@ -34,7 +56,16 @@ pub struct Config {
     /// `default_repo_url` git URL instead; that key is ignored and this default applies.
     #[serde(default = "default_hymns_url")]
     pub hymns_url: String,
+    /// Base address of the hymnal catalog.
+    #[serde(default = "default_hymnals_url")]
+    pub hymnals_url: String,
     pub libraries: Vec<Library>,
+    /// Name of the current library. `None` means the first hymnal.
+    #[serde(default)]
+    pub hymnal: Option<String>,
+    /// True limits search to the current library.
+    #[serde(default)]
+    pub hymnal_only: bool,
     /// User's chosen download folder. `None` => OS Downloads directory.
     #[serde(default)]
     pub download_dir: Option<String>,
@@ -72,7 +103,10 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             hymns_url: default_hymns_url(),
+            hymnals_url: default_hymnals_url(),
             libraries: Vec::new(),
+            hymnal: None,
+            hymnal_only: false,
             download_dir: None,
             language: None,
             active_theme: None,
@@ -127,6 +161,11 @@ pub fn default_library_dir() -> Option<PathBuf> {
     dirs().map(|d| d.data_dir().join("hymns"))
 }
 
+/// Folder that holds one sub folder per downloaded hymnal.
+pub fn hymnals_dir() -> Option<PathBuf> {
+    dirs().map(|d| d.data_dir().join("hymnals"))
+}
+
 /// ETag of the last downloaded hymns zip, next to the library folder.
 pub fn hymns_stamp_path() -> Option<PathBuf> {
     dirs().map(|d| d.data_dir().join("hymns.etag"))
@@ -146,6 +185,7 @@ pub fn default_library() -> Option<Library> {
         path: dir.to_string_lossy().to_string(),
         enabled: true,
         managed_by_git: true,
+        ..Library::default()
     })
 }
 
@@ -232,6 +272,20 @@ pub fn set_library_enabled(cfg: &mut Config, path: &str, enabled: bool) {
     }
 }
 
+/// The library the Present tab browses: the enabled one named by
+/// `cfg.hymnal`, else the first enabled hymnal, else the first enabled
+/// folder.
+pub fn current(cfg: &Config) -> Option<&Library> {
+    let enabled = || cfg.libraries.iter().filter(|l| l.enabled);
+    let picked = cfg
+        .hymnal
+        .as_deref()
+        .and_then(|name| enabled().find(|l| l.name == name));
+    picked
+        .or_else(|| enabled().find(|l| l.code.is_some()))
+        .or_else(|| enabled().next())
+}
+
 /// Canonicalize `path` to an absolute, symlink-resolved form for stable
 /// comparison; falls back to the input as-is if canonicalization fails (e.g.
 /// the folder is on an unmounted drive).
@@ -266,11 +320,21 @@ pub fn add_user_library(cfg: &mut Config, path: &Path) -> anyhow::Result<()> {
         .map(|n| n.to_string_lossy().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| canon.clone());
+    let taken = |n: &str| cfg.libraries.iter().any(|l| l.name == n);
+    let name = if taken(&name) {
+        (2..)
+            .map(|i| format!("{name} {i}"))
+            .find(|n| !taken(n))
+            .unwrap_or(name)
+    } else {
+        name
+    };
     cfg.libraries.push(Library {
         name,
         path: canon,
         enabled: true,
         managed_by_git: false,
+        ..Library::default()
     });
     Ok(())
 }
@@ -296,12 +360,14 @@ mod tests {
                     path: "/data/imnuri".into(),
                     enabled: true,
                     managed_by_git: true,
+                    ..Library::default()
                 },
                 Library {
                     name: "MyHymns".into(),
                     path: "/tmp/myhymns".into(),
                     enabled: true,
                     managed_by_git: false,
+                    ..Library::default()
                 },
             ],
             download_dir: None,
@@ -314,6 +380,7 @@ mod tests {
             video_dir: None,
             video_volume: 1.0,
             app_theme: None,
+            ..Config::default()
         };
         let text = cfg.to_toml().unwrap();
         let back = Config::from_toml(&text).unwrap();
@@ -354,6 +421,7 @@ mod tests {
             video_dir: None,
             video_volume: 1.0,
             app_theme: None,
+            ..Config::default()
         };
         let back = Config::from_toml(&cfg.to_toml().unwrap()).unwrap();
         assert_eq!(back.download_dir, Some("/home/user/Videos".into()));
@@ -374,6 +442,7 @@ mod tests {
             video_dir: None,
             video_volume: 1.0,
             app_theme: None,
+            ..Config::default()
         };
         let back = Config::from_toml(&cfg.to_toml().unwrap()).unwrap();
         assert_eq!(back.language, Some("ro".into()));
@@ -407,6 +476,7 @@ mod tests {
                 path: "/tmp/u".into(),
                 enabled: true,
                 managed_by_git: false,
+                ..Library::default()
             }],
             download_dir: None,
             language: None,
@@ -418,6 +488,7 @@ mod tests {
             video_dir: None,
             video_volume: 1.0,
             app_theme: None,
+            ..Config::default()
         };
         set_library_enabled(&mut cfg, "/tmp/u", false);
         assert!(!cfg.libraries[0].enabled);
@@ -434,6 +505,7 @@ mod tests {
                 path: "/data/default".into(),
                 enabled: true,
                 managed_by_git: true,
+                ..Library::default()
             }],
             download_dir: None,
             language: None,
@@ -445,6 +517,7 @@ mod tests {
             video_dir: None,
             video_volume: 1.0,
             app_theme: None,
+            ..Config::default()
         };
         set_library_enabled(&mut cfg, "/data/default", false);
         assert!(!cfg.libraries[0].enabled);
@@ -537,12 +610,14 @@ mod tests {
                     path: "/data/default".into(),
                     enabled: true,
                     managed_by_git: true,
+                    ..Library::default()
                 },
                 Library {
                     name: "Mine".into(),
                     path: "/tmp/mine".into(),
                     enabled: true,
                     managed_by_git: false,
+                    ..Library::default()
                 },
             ],
             download_dir: None,
@@ -555,11 +630,82 @@ mod tests {
             video_dir: None,
             video_volume: 1.0,
             app_theme: None,
+            ..Config::default()
         };
         remove_user_library(&mut cfg, "/tmp/mine");
         assert_eq!(cfg.libraries.len(), 1);
         remove_user_library(&mut cfg, "/data/default");
         assert_eq!(cfg.libraries.len(), 1);
         assert!(cfg.libraries[0].managed_by_git);
+    }
+
+    fn lib(name: &str, code: Option<&str>, enabled: bool) -> Library {
+        Library {
+            name: name.into(),
+            path: format!("/x/{name}"),
+            enabled,
+            code: code.map(str::to_string),
+            ..Library::default()
+        }
+    }
+
+    #[test]
+    fn current_follows_the_pick_then_falls_back() {
+        let mut cfg = Config {
+            libraries: vec![
+                lib("Folder", None, true),
+                lib("Off", Some("xx_off"), false),
+                lib("Hymnal", Some("ro_ic"), true),
+            ],
+            ..Config::default()
+        };
+        assert_eq!(current(&cfg).map(|l| l.name.as_str()), Some("Hymnal"));
+        cfg.hymnal = Some("Folder".into());
+        assert_eq!(current(&cfg).map(|l| l.name.as_str()), Some("Folder"));
+        cfg.hymnal = Some("Off".into());
+        assert_eq!(current(&cfg).map(|l| l.name.as_str()), Some("Hymnal"));
+        cfg.hymnal = Some("Gone".into());
+        assert_eq!(current(&cfg).map(|l| l.name.as_str()), Some("Hymnal"));
+        cfg.libraries.retain(|l| l.code.is_none());
+        assert_eq!(current(&cfg).map(|l| l.name.as_str()), Some("Folder"));
+        cfg.libraries.clear();
+        assert_eq!(current(&cfg), None);
+    }
+
+    #[test]
+    fn a_second_folder_of_the_same_name_gets_a_new_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (a, b, c) = (
+            tmp.path().join("a/Songs"),
+            tmp.path().join("b/Songs"),
+            tmp.path().join("c/Songs"),
+        );
+        for dir in [&a, &b, &c] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let mut cfg = Config::default();
+        add_user_library(&mut cfg, &a).unwrap();
+        add_user_library(&mut cfg, &b).unwrap();
+        add_user_library(&mut cfg, &c).unwrap();
+        let names: Vec<&str> = cfg.libraries.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, ["Songs", "Songs 2", "Songs 3"]);
+    }
+
+    #[test]
+    fn an_old_config_loads_and_new_fields_round_trip() {
+        let old = "hymns_url = \"https://example.com/hymns.zip\"\n\n[[libraries]]\nname = \"Imnuri\"\npath = \"/data/hymns\"\nenabled = true\nmanaged_by_git = true\n";
+        let cfg = Config::from_toml(old).unwrap();
+        assert_eq!(cfg.hymnals_url, DEFAULT_HYMNALS_URL);
+        assert_eq!(cfg.hymnal, None);
+        assert!(!cfg.hymnal_only);
+        assert_eq!(cfg.libraries[0].code, None);
+
+        let new = Config {
+            hymnal: Some("Imnuri".into()),
+            hymnal_only: true,
+            libraries: vec![lib("Imnuri", Some("ro_ic"), true)],
+            ..Config::default()
+        };
+        assert_eq!(Config::from_toml(&new.to_toml().unwrap()).unwrap(), new);
     }
 }

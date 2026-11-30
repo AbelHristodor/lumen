@@ -48,6 +48,7 @@ fn register_repairs_legacy_git_clone_path() {
             path: "/old/default-library/assets/920".into(),
             enabled: false,
             managed_by_git: true,
+            ..Library::default()
         }],
         ..Config::default()
     };

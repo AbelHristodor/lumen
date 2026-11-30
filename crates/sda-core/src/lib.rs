@@ -5,6 +5,7 @@ pub mod downloader;
 pub mod fit;
 pub mod fold;
 pub mod history;
+pub mod hymnal;
 pub mod i18n;
 pub mod index;
 pub mod library;
