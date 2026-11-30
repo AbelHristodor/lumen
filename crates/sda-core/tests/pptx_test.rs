@@ -4,7 +4,7 @@ use sda_core::theme::Rgba;
 use std::path::Path;
 
 /// Plain text of every slide joined by a newline.
-fn body(parsed: &pptx::ParsedPptx) -> String {
+fn body(parsed: &sda_core::model::ParsedSong) -> String {
     parsed
         .slides
         .iter()
@@ -227,4 +227,12 @@ fn paragraph_alignment_and_notes_are_read() {
 Twice"
         )
     );
+}
+
+#[test]
+fn counter_with_a_letter_is_chrome() {
+    let parsed = extract(Path::new("tests/fixtures/664b.pptx")).unwrap();
+    assert!(!body(&parsed).contains("/920"));
+    assert!(pptx::is_chrome("664b/920"));
+    assert!(!pptx::is_chrome("Har/pace"));
 }

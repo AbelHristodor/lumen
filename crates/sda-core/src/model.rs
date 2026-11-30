@@ -2,17 +2,17 @@ use crate::theme::{HAlign, Rgba};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-/// One hymn extracted from a .pptx file.
+/// One hymn read from a song file.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Hymn {
-    /// Hymn number parsed from the filename stem, like "150" or "664b".
-    /// `None` if the stem has no number.
+    /// Hymn number from the file header or the filename stem, like "150" or "664b".
+    /// `None` if there is no number.
     pub number: Option<String>,
-    /// Title line, the first meaningful text on the title slide.
+    /// Title from the song header, the file name or the title slide.
     pub title: String,
     /// Styled slides in presentation order.
     pub slides: Vec<Slide>,
-    /// Absolute path to the source .pptx.
+    /// Absolute path to the source file.
     pub path: PathBuf,
     /// Name of the library this hymn belongs to.
     pub library: String,
@@ -20,12 +20,24 @@ pub struct Hymn {
     pub mtime: i64,
 }
 
-/// One slide: its background color, text boxes, and speaker notes.
+/// What a reader gets out of one song file, before it becomes a `Hymn`.
+pub struct ParsedSong {
+    pub number: Option<String>,
+    pub title: String,
+    /// Slides in presentation order.
+    pub slides: Vec<Slide>,
+}
+
+/// One slide: its background color, text boxes, speaker notes and the
+/// section it belongs to.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Slide {
     pub background: Option<Rgba>,
     pub boxes: Vec<TextBox>,
     pub notes: Option<String>,
+    /// Section name such as `Verse 1`. Shown to the operator only. Text
+    /// songs set it and pptx files do not.
+    pub label: Option<String>,
 }
 
 /// A text box placed on the slide with its paragraphs.

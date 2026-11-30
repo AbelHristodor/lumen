@@ -106,6 +106,9 @@ pub fn update(app: &mut App, msg: PresentMsg) -> Task<Msg> {
                 return pending;
             };
             let hymn = hymn.clone();
+            if on && !as_is_available(app, &hymn) {
+                return pending;
+            }
             app.present.as_is_error = None;
             if on {
                 app.core.overrides.as_is.insert(hymn.path.clone(), true);
@@ -222,10 +225,18 @@ pub fn as_is_on(app: &App, hymn: &Hymn) -> bool {
     app.core.overrides.as_is.get(&hymn.path) == Some(&true)
 }
 
-/// Finished as is PNGs for `hymn` when the override is on and a converter
-/// exists, else `None`.
+/// True when the Original toggle applies to `hymn`. It needs a converter
+/// and a pptx file. As is renders the pptx itself, so a text hymn has no
+/// such look.
+pub fn as_is_available(app: &App, hymn: &Hymn) -> bool {
+    app.core.converter.is_some()
+        && sda_core::media::kind_of(&hymn.path) == Some(sda_core::media::Kind::Pptx)
+}
+
+/// Finished as is PNGs for `hymn` when the override is on and as is is
+/// available, else `None`.
 pub fn asis_paths(app: &App, hymn: &Hymn) -> Option<Vec<PathBuf>> {
-    if app.core.converter.is_none() || !as_is_on(app, hymn) {
+    if !as_is_available(app, hymn) || !as_is_on(app, hymn) {
         return None;
     }
     asis::cached(&asis_dir(app, hymn))

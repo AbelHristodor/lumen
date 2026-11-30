@@ -6,6 +6,7 @@ fn slide(color: Option<Rgba>, size: Option<f32>, align: Option<HAlign>) -> Slide
     SlideContent::Styled(Slide {
         background: Some(Rgba::new(10, 10, 10, 255)),
         notes: None,
+        label: None,
         boxes: vec![TextBox {
             frame: Some(Frame {
                 x: 0.1,
@@ -126,6 +127,7 @@ fn background_prefers_solid_theme_then_slide_then_black() {
         background: None,
         boxes: vec![],
         notes: None,
+        label: None,
     });
     assert_eq!(
         resolve(&t, &bare, None).unwrap().background,
@@ -138,6 +140,7 @@ fn box_without_frame_gets_margin_frame() {
     let c = SlideContent::Styled(Slide {
         background: None,
         notes: None,
+        label: None,
         boxes: vec![TextBox {
             frame: None,
             paragraphs: vec![],
@@ -398,6 +401,7 @@ fn padded_slide(align: Option<HAlign>, boxes: usize) -> SlideContent {
     SlideContent::Styled(Slide {
         background: None,
         notes: None,
+        label: None,
         boxes: (0..boxes).map(|_| text_box()).collect(),
     })
 }
@@ -500,4 +504,21 @@ fn stacked_verses_without_numbers() {
     t.verses.show_numbers = false;
     let r = resolve(&t, &stacked_content(), None).unwrap();
     assert_eq!(line_texts(&r.boxes[0]), [vec!["a"], vec!["b"], vec!["c"]]);
+}
+
+#[test]
+fn only_a_box_without_a_frame_gets_the_song_ceiling() {
+    let bare = SlideContent::Styled(Slide {
+        boxes: vec![TextBox {
+            frame: None,
+            paragraphs: vec![],
+        }],
+        ..Slide::default()
+    });
+    let r = resolve(&Theme::default(), &bare, None).unwrap();
+    assert_eq!(r.boxes[0].max_pt, Some(SONG_MAX_PT));
+
+    let framed = slide(None, None, None);
+    let r = resolve(&Theme::default(), &framed, None).unwrap();
+    assert_eq!(r.boxes[0].max_pt, None);
 }

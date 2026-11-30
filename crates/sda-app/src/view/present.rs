@@ -206,7 +206,8 @@ fn preview(app: &App, w: f32, h: f32) -> Element<'_, Msg> {
 
 fn thumbs(app: &App) -> Element<'_, Msg> {
     let p = &app.present;
-    let count = st::selected_hymn(app).map_or(0, |(_, h)| h.slides.len());
+    let hymn = st::selected_hymn(app).map(|(_, h)| h);
+    let count = hymn.map_or(0, |h| h.slides.len());
     let mut strip = row![].spacing(SPACING / 2.0).align_y(Alignment::Center);
     for i in 0..count.min(MAX_THUMBS) {
         let inner: Element<'_, Msg> = if app.gpu_ok {
@@ -217,7 +218,14 @@ fn thumbs(app: &App) -> Element<'_, Msg> {
         } else {
             space::horizontal().into()
         };
-        let number = container(text((i + 1).to_string()).size(10))
+        let label = hymn
+            .and_then(|h| h.slides.get(i))
+            .and_then(|s| s.label.as_deref());
+        let chip = match label {
+            Some(l) => format!("{} {l}", i + 1),
+            None => (i + 1).to_string(),
+        };
+        let number = container(text(chip).size(10).wrapping(text::Wrapping::None))
             .padding([0, 4])
             .style(ui_theme::tile_label);
         let tile = stack![
@@ -278,7 +286,7 @@ fn actions(app: &App) -> Element<'_, Msg> {
         );
     }
     actions = actions.push(space::horizontal());
-    if let (Some(hymn), Some(_)) = (selected, &app.core.converter) {
+    if let Some(hymn) = selected.filter(|h| st::as_is_available(app, h)) {
         let on = st::as_is_on(app, hymn);
         let toggle = toggler(on)
             .label(s.original.as_str())

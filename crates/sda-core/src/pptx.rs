@@ -1,4 +1,4 @@
-use crate::model::{Frame, Paragraph, Run, Slide, TextBox};
+use crate::model::{Frame, Paragraph, ParsedSong, Run, Slide, TextBox};
 use crate::theme::{HAlign, Rgba};
 use anyhow::{Context, Result};
 use quick_xml::events::{BytesEnd, BytesStart, Event};
@@ -7,14 +7,6 @@ use std::collections::HashMap;
 use std::io::{Read, Seek};
 use std::path::Path;
 use zip::ZipArchive;
-
-/// Styled content extracted from a single .pptx, before it becomes a Hymn.
-pub struct ParsedPptx {
-    pub number: Option<String>,
-    pub title: String,
-    /// Slides in presentation order.
-    pub slides: Vec<Slide>,
-}
 
 /// Default slide size in EMU, used when `presentation.xml` is missing.
 const DEFAULT_SLIDE_SIZE: (f32, f32) = (9_144_000.0, 6_858_000.0);
@@ -25,7 +17,7 @@ const DEFAULT_SLIDE_SIZE: (f32, f32) = (9_144_000.0, 6_858_000.0);
 /// is split across XML runs and is not reliable. The title is the first
 /// meaningful line of the first slide, skipping the "Imnul ..." marker and
 /// "N/M" counter lines.
-pub fn extract(path: &Path) -> Result<ParsedPptx> {
+pub fn extract(path: &Path) -> Result<ParsedSong> {
     let number = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -49,10 +41,14 @@ pub fn extract(path: &Path) -> Result<ParsedPptx> {
     slide_names.sort_by_key(|n| slide_index(n));
 
     let mut slides: Vec<Slide> = Vec::with_capacity(slide_names.len());
+    let mut first_lines: Vec<String> = Vec::new();
     for name in &slide_names {
         let mut xml = String::new();
         zip.by_name(name)?.read_to_string(&mut xml)?;
         let boxes = parse_slide(&xml, &scheme, slide_size)?;
+        if slides.is_empty() {
+            first_lines = title_lines(&xml, &scheme, slide_size)?;
+        }
 
         let rels_name = format!(
             "ppt/slides/_rels/{}.rels",
@@ -73,15 +69,12 @@ pub fn extract(path: &Path) -> Result<ParsedPptx> {
             background,
             boxes,
             notes,
+            label: None,
         });
     }
 
-    let first_lines: Vec<String> = slides
-        .first()
-        .map(|s| s.plain_text().lines().map(str::to_string).collect())
-        .unwrap_or_default();
     let title = pick_title(&first_lines);
-    Ok(ParsedPptx {
+    Ok(ParsedSong {
         number,
         title,
         slides,
@@ -97,7 +90,7 @@ fn read_opt<R: Read + Seek>(zip: &mut ZipArchive<R>, name: &str) -> Option<Strin
 
 /// Derive the hymn number from a filename stem, keeping an optional letter
 /// suffix: "001" is "1", "150" is "150", "664b" is "664b", "000" is "0".
-fn hymn_number_from_stem(stem: &str) -> String {
+pub fn hymn_number_from_stem(stem: &str) -> String {
     let digits: String = stem.chars().take_while(|c| c.is_ascii_digit()).collect();
     let suffix: &str = &stem[digits.len()..];
     let number = digits.trim_start_matches('0');
@@ -419,28 +412,31 @@ fn parse_background(xml: &str, scheme: &ColorScheme) -> Option<Rgba> {
     None
 }
 
-/// Speaker notes: one line per paragraph, chrome and empty lines dropped.
+/// Speaker notes: one line per paragraph or soft line break, chrome and
+/// empty lines dropped.
 fn notes_text(xml: &str) -> Option<String> {
     let mut reader = reader(xml);
     let mut lines: Vec<String> = Vec::new();
     let mut in_t = false;
     let mut current = String::new();
     let mut buf = Vec::new();
+    let mut end_line = |current: &mut String| {
+        let line = current.trim();
+        if !line.is_empty() && !is_chrome(line) {
+            lines.push(line.to_string());
+        }
+        current.clear();
+    };
     while let Ok(ev) = reader.read_event_into(&mut buf) {
         match ev {
             Event::Start(e) => match e.local_name().as_ref() {
                 b"p" => current.clear(),
+                b"br" => end_line(&mut current),
                 b"t" => in_t = true,
                 _ => {}
             },
             Event::End(e) => match e.local_name().as_ref() {
-                b"p" => {
-                    let line = current.trim();
-                    if !line.is_empty() && !is_chrome(line) {
-                        lines.push(line.to_string());
-                    }
-                    current.clear();
-                }
+                b"p" => end_line(&mut current),
                 b"t" => in_t = false,
                 _ => {}
             },
@@ -477,6 +473,7 @@ struct SlideWalk {
     in_ln_spc: bool,
     in_t: bool,
     color: ColorAcc,
+    breaks_are_spaces: bool,
 }
 
 fn paragraph_text(p: &Paragraph) -> String {
@@ -490,9 +487,17 @@ fn paragraph_text(p: &Paragraph) -> String {
 
 /// Parse the text boxes of one slide. Frames are fractions of `slide_size`.
 fn parse_slide(xml: &str, scheme: &ColorScheme, slide_size: (f32, f32)) -> Result<Vec<TextBox>> {
+    walk_slide(xml, scheme, slide_size, SlideWalk::default())
+}
+
+fn walk_slide(
+    xml: &str,
+    scheme: &ColorScheme,
+    slide_size: (f32, f32),
+    mut w: SlideWalk,
+) -> Result<Vec<TextBox>> {
     // Text events are not trimmed. Spaces at run edges matter when joining.
     let mut reader = reader(xml);
-    let mut w = SlideWalk::default();
     let mut buf = Vec::new();
     loop {
         match reader.read_event_into(&mut buf)? {
@@ -509,6 +514,25 @@ fn parse_slide(xml: &str, scheme: &ColorScheme, slide_size: (f32, f32)) -> Resul
         buf.clear();
     }
     Ok(w.boxes)
+}
+
+/// The lines of a title slide for [`pick_title`], one per paragraph. A soft
+/// line break here is a space, so a title set on two lines stays whole.
+fn title_lines(xml: &str, scheme: &ColorScheme, slide_size: (f32, f32)) -> Result<Vec<String>> {
+    let w = SlideWalk {
+        breaks_are_spaces: true,
+        ..SlideWalk::default()
+    };
+    let boxes = walk_slide(xml, scheme, slide_size, w)?;
+    Ok(boxes
+        .iter()
+        .flat_map(|b| b.paragraphs.iter())
+        .map(|p| {
+            let text = p.runs.iter().map(|r| r.text.as_str()).collect::<String>();
+            text.split_whitespace().collect::<Vec<_>>().join(" ")
+        })
+        .filter(|l| !l.is_empty())
+        .collect())
 }
 
 fn slide_start(w: &mut SlideWalk, e: &BytesStart) {
@@ -550,6 +574,27 @@ fn slide_start(w: &mut SlideWalk, e: &BytesStart) {
             }
         }
         b"r" | b"fld" if w.para.is_some() => w.run = Some(Run::default()),
+        b"br" if w.breaks_are_spaces => {
+            if let Some(p) = w.para.as_mut() {
+                p.runs.push(Run {
+                    text: " ".to_string(),
+                    ..Run::default()
+                });
+            }
+        }
+        // A soft line break ends the paragraph. The next line keeps its style.
+        b"br" if w.para.is_some() => {
+            if let (Some(b), Some(p)) = (w.text_box.as_mut(), w.para.take()) {
+                w.para = Some(Paragraph {
+                    align: p.align,
+                    line_spacing: p.line_spacing,
+                    runs: Vec::new(),
+                });
+                if !paragraph_text(&p).is_empty() {
+                    b.paragraphs.push(p);
+                }
+            }
+        }
         b"rPr" if w.run.is_some() => {
             w.in_rpr = true;
             w.color = ColorAcc::default();
@@ -635,18 +680,24 @@ fn pick_title(lines: &[String]) -> String {
         .unwrap_or_default()
 }
 
-/// True for "Imnul ...", a bare number, or a "N/M" counter like "1/300".
+/// True for "Imnul ...", a bare number, or a counter like "1/300" or
+/// "664b/920".
 fn is_marker(line: &str) -> bool {
     let l = line.trim();
     l.starts_with("Imnul")
         || l.chars().all(|c| c.is_ascii_digit())
-        || (l.contains('/') && l.chars().all(|c| c.is_ascii_digit() || c == '/'))
+        || l.split_once('/').is_some_and(|(a, b)| {
+            a.starts_with(|c: char| c.is_ascii_digit())
+                && a.chars().all(|c| c.is_ascii_alphanumeric())
+                && !b.is_empty()
+                && b.chars().all(|c| c.is_ascii_digit())
+        })
 }
 
 /// True for slide chrome that should never appear in the preview or search
 /// index: the "IMNURI CREȘTINE 2013" footer present on every slide, plus the
 /// markers caught by [`is_marker`]. Lyrics never match these.
-fn is_chrome(line: &str) -> bool {
+pub fn is_chrome(line: &str) -> bool {
     let l = line.trim();
     let lower = l.to_lowercase();
     lower.starts_with("imnuri creștine")
@@ -674,5 +725,51 @@ mod tests {
         let ok =
             r#"<p:presentation xmlns:p="x"><p:sldSz cx="12192000" cy="6858000"/></p:presentation>"#;
         assert_eq!(parse_slide_size(ok), Some((12_192_000.0, 6_858_000.0)));
+    }
+
+    fn paragraphs(body: &str) -> Vec<(String, Option<HAlign>)> {
+        let xml = format!(
+            r#"<p:sld xmlns:p="p" xmlns:a="a"><p:sp><p:txBody><a:p><a:pPr algn="ctr"/>{body}</a:p></p:txBody></p:sp></p:sld>"#
+        );
+        let boxes = parse_slide(&xml, &ColorScheme::default(), DEFAULT_SLIDE_SIZE).unwrap();
+        boxes[0]
+            .paragraphs
+            .iter()
+            .map(|p| (paragraph_text(p), p.align))
+            .collect()
+    }
+
+    #[test]
+    fn soft_line_break_starts_a_new_paragraph() {
+        let want = vec![
+            ("one".to_string(), Some(HAlign::Center)),
+            ("two".to_string(), Some(HAlign::Center)),
+        ];
+        let empty = r#"<a:r><a:t>one</a:t></a:r><a:br/><a:r><a:t>two</a:t></a:r>"#;
+        assert_eq!(paragraphs(empty), want);
+        let full = r#"<a:r><a:t>one</a:t></a:r><a:br><a:rPr lang="ro-RO" sz="4000"/></a:br><a:r><a:t>two</a:t></a:r>"#;
+        assert_eq!(paragraphs(full), want);
+    }
+
+    #[test]
+    fn soft_line_break_in_the_title_is_a_space() {
+        let title = |body: &str| {
+            let xml = format!(
+                r#"<p:sld xmlns:p="p" xmlns:a="a"><p:sp><p:txBody><a:p>{body}</a:p><a:p><a:r><a:t>Imnul 79</a:t></a:r></a:p></p:txBody></p:sp></p:sld>"#
+            );
+            let lines = title_lines(&xml, &ColorScheme::default(), DEFAULT_SLIDE_SIZE).unwrap();
+            pick_title(&lines)
+        };
+        let spaced =
+            r#"<a:r><a:t>Un singur Nume </a:t></a:r><a:br/><a:r><a:t>vreau s-aud</a:t></a:r>"#;
+        assert_eq!(title(spaced), "Un singur Nume vreau s-aud");
+        let tight = r#"<a:r><a:t>sunt,</a:t></a:r><a:br><a:rPr lang="ro-RO"/></a:br><a:r><a:t>eu vin</a:t></a:r>"#;
+        assert_eq!(title(tight), "sunt, eu vin");
+    }
+
+    #[test]
+    fn soft_line_break_ends_a_notes_line() {
+        let xml = r#"<p:notes xmlns:p="p" xmlns:a="a"><a:p><a:r><a:t>one</a:t></a:r><a:br/><a:r><a:t>two</a:t></a:r></a:p></p:notes>"#;
+        assert_eq!(notes_text(xml).as_deref(), Some("one\ntwo"));
     }
 }

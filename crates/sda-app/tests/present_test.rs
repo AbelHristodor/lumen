@@ -318,3 +318,68 @@ fn history_card_lists_and_opens_hymns() {
     let (_, hymn) = sda_app::state::present::selected_hymn(&app).expect("selected");
     assert_eq!(hymn.path, path);
 }
+
+/// An app whose library is one text hymn in a temp folder, with a
+/// converter detected.
+fn text_app() -> (tempfile::TempDir, App) {
+    use sda_app::msg::SettingsMsg;
+    use sda_core::asis::Converter;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("700.txt"),
+        "Title: Har\n\n[Verse 1]\nHar mare\n\n[Chorus]\nSlavă\n",
+    )
+    .unwrap();
+    let mut app = app();
+    let hymns = sda_core::index::refresh_index(dir.path(), "test", &[]);
+    app.core.searcher = Some(sda_core::search::Searcher::new(hymns));
+    let _ = app.update(Msg::Settings(SettingsMsg::Detected(Some(
+        Converter::LibreOffice("/nonexistent/soffice".into()),
+    ))));
+    let _ = app.update(Msg::Search("700".into()));
+    (dir, app)
+}
+
+#[test]
+fn text_hymn_shows_labels_goes_live_and_has_no_original_toggle() {
+    let (_dir, mut app) = text_app();
+    assert_eq!(app.present.hits.len(), 1);
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find("2 Verse 1").is_ok());
+    assert!(ui.find("3 Chorus").is_ok());
+    drop(ui);
+    let (_, hymn) = sda_app::state::present::selected_hymn(&app).unwrap();
+    assert!(!sda_app::state::present::as_is_available(&app, hymn));
+    let _ = app.update(Msg::GoLive);
+    assert!(app.live.present.is_loaded());
+    assert_eq!(app.live.present.slides.len(), 3);
+}
+
+#[test]
+fn pptx_hymn_keeps_the_original_toggle() {
+    use sda_app::msg::SettingsMsg;
+    use sda_core::asis::Converter;
+    let mut app = app();
+    let _ = app.update(Msg::Settings(SettingsMsg::Detected(Some(
+        Converter::LibreOffice("/nonexistent/soffice".into()),
+    ))));
+    let _ = app.update(Msg::Search("150".into()));
+    let (_, hymn) = sda_app::state::present::selected_hymn(&app).unwrap();
+    assert!(sda_app::state::present::as_is_available(&app, hymn));
+    let _ = app.update(Msg::Settings(SettingsMsg::Detected(None)));
+    let (_, hymn) = sda_app::state::present::selected_hymn(&app).unwrap();
+    assert!(!sda_app::state::present::as_is_available(&app, hymn));
+}
+
+#[test]
+fn as_is_cannot_be_turned_on_for_a_text_hymn() {
+    let (_dir, mut app) = text_app();
+    let path = sda_app::state::present::selected_hymn(&app)
+        .unwrap()
+        .1
+        .path
+        .clone();
+    let _ = app.update(Msg::Present(PresentMsg::AsIsToggle(true)));
+    assert_eq!(app.core.overrides.as_is.get(&path), None);
+    assert!(!app.present.as_is_busy);
+}

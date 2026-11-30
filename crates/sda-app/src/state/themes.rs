@@ -170,6 +170,7 @@ pub fn sample_slide(text: &str) -> SlideContent {
             }],
         }],
         notes: None,
+        label: None,
     })
 }
 

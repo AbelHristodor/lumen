@@ -16,6 +16,7 @@ pub mod present;
 pub mod refresh;
 pub mod resolve;
 pub mod search;
+pub mod songtxt;
 pub mod store;
 pub mod sync;
 pub mod theme;

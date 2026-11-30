@@ -65,7 +65,7 @@ fn format_time_reads_like_a_player() {
 
 #[test]
 fn parse_duration_and_size_from_ffmpeg_stderr() {
-    let info = include_str!("fixtures/ffmpeg_info.txt");
+    let info = include_str!("fixtures/ffmpeg_info.log");
     let d = parse_duration(info).expect("duration line");
     assert!((d.as_secs_f64() - 190.52).abs() < 1e-3, "{d:?}");
     assert_eq!(parse_size(info), Some((1920, 1080)));
