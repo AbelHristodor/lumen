@@ -190,17 +190,24 @@ jobs:
           if-no-files-found: error
 
   hymns:
-    name: Package hymns.zip
+    name: Package the hymnals
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Zip the hymn library
-        run: cd assets/920 && zip -qr ../../hymns.zip .
+      - name: Zip each hymnal and copy the index
+        run: |
+          mkdir -p dist
+          cp assets/hymnals/index.json dist/hymnals.json
+          for dir in assets/hymnals/*/; do
+            code=$(basename "$dir")
+            (cd "$dir" && zip -qr "$GITHUB_WORKSPACE/dist/$code.zip" .)
+          done
+          ls -l dist
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: hymns
-          path: hymns.zip
+          path: dist/*
           if-no-files-found: error
 
   release:
