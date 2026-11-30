@@ -23,7 +23,7 @@ pub fn data_dir(app: &App) -> PathBuf {
         .as_deref()
         .and_then(|p| p.parent())
         .map(PathBuf::from)
-        .or_else(|| library::default_library_dir().and_then(|d| d.parent().map(PathBuf::from)))
+        .or_else(|| library::hymnals_dir().and_then(|d| d.parent().map(PathBuf::from)))
         .unwrap_or_else(std::env::temp_dir)
 }
 

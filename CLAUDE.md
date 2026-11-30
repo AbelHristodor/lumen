@@ -12,8 +12,9 @@ a second Iced window shown fullscreen on a chosen display.
 
 Hymns are `.txt` song files or `.pptx` files. A text file wins over a pptx
 of the same name. Search matches number, title, filename, and lyrics. It
-is fuzzy and ignores accents, so `plecati` finds *Plecaţi-vă*. The hymnal comes
-from the `hymns.zip` asset of the latest GitHub release with ETag sync. Bibles
+is fuzzy and ignores accents, so `plecati` finds *Plecaţi-vă*. Hymns come
+from the hymnal catalog. A catalog index lists the hymnals, the user
+downloads the ones they want, and each is checked by ETag on boot. Bibles
 come from the thiagobodruk/bible repository pinned at one commit. The app also
 checks GitHub Releases for new versions.
 
@@ -72,17 +73,20 @@ edition 2024 and let chains.
 - `install.sh` for macOS and Linux and `install.ps1` for Windows are one line
   installers. `install.sh` copies Lumen.app from the dmg on macOS and the
   portable binary plus a menu entry on Linux. `install.ps1` runs the msi.
-- The `hymns` job zips `assets/920` into `hymns.zip`. The app downloads it on
-  first run and whenever its ETag changes. Hymn edits reach users on the next
+- The `hymns` job uploads `hymnals.json`, a copy of
+  `assets/hymnals/index.json`, and one `<code>.zip` per folder of
+  `assets/hymnals`. The app downloads a hymnal on a first run or from the
+  Hymnals dialog, and again whenever its ETag changes. Hymn edits reach users on the next
   release. A push alone does nothing.
-- `assets/920` holds text songs. `crates/sda-core/examples/convert_hymnal.rs`
-  made them from the pptx files in git history. They were fixed by hand
+- `assets/hymnals/ro_ic` holds text songs.
+  `crates/sda-core/examples/convert_hymnal.rs` made them from the pptx files
+  in git history. They were fixed by hand
   after that run, so the text files are the source now. Do not run the
   tool over them again.
 - v1.x shipped the binary `hymnal-gui` from the repo `sda_manager`. GitHub
   redirects the old repo. v1.x cannot self update to 2.x, so users reinstall
   once. The installers remove the v1.x binary, folder, and PATH entry. Config
-  paths, themes dir, and hymns sync are unchanged from 1.x.
+  paths and the themes dir are unchanged from 1.x.
 
 ## Architecture
 
@@ -91,9 +95,9 @@ The app stays thin.
 
 - **`crates/sda-core`**: no UI, no GPU, unit tested. Modules: `asis`, `bible`
   with `names` and `reference`, `deck`, `downloader`, `fit`, `fold`,
-  `history`, `i18n`, `index`, `library`, `media`, `model`, `overrides`,
-  `pptx`, `present`, `refresh`, `resolve`, `search`, `songtxt`, `store`,
-  `sync`, `theme`, `update`.
+  `history`, `hymnal`, `i18n`, `index`, `library`, `media`, `model`,
+  `overrides`, `pptx`, `present`, `refresh`, `resolve`, `search`, `songtxt`,
+  `store`, `sync`, `theme`, `update`.
 - **`crates/sda-render`**: wgpu scene renderer, tested headless with golden
   PNGs. Modules: `background`, `composite`, `fonts`, `headless`, `layer`,
   `scene`, `text`, `video`. `Renderer` owns every pipeline. `prepare` uploads
@@ -120,12 +124,13 @@ main.rs          calls sda_app::run
 lib.rs           run: flexi_logger file logs, panic hook, iced::daemon, bundled fonts
 app.rs           App, boot, update, view(window_id), subscription, theme
 msg.rs           Msg, Tab, Handoff, BgTarget, BackgroundAsset
-msg/             bible.rs, present.rs, settings.rs, themes.rs, videos.rs
-state/           core.rs, live.rs, present.rs, bible.rs, videos.rs,
-                 themes.rs, settings.rs, projector.rs
-view/            shell.rs, live_strip.rs, present.rs, bible.rs, videos.rs,
-                 themes.rs, theme_form.rs, settings.rs, screen_picker.rs,
-                 projector.rs, placeholder.rs
+msg/             bible.rs, hymnals.rs, present.rs, settings.rs, themes.rs,
+                 videos.rs
+state/           core.rs, live.rs, present.rs, bible.rs, hymnals.rs,
+                 videos.rs, themes.rs, settings.rs, projector.rs
+view/            shell.rs, live_strip.rs, present.rs, bible.rs, hymnals.rs,
+                 videos.rs, themes.rs, theme_form.rs, settings.rs,
+                 screen_picker.rs, projector.rs, placeholder.rs
 widgets/         scene_view.rs, card.rs, segmented.rs, color_picker.rs
 ui_theme.rs      palette, container and button styles
 shortcuts.rs     event filter
@@ -139,9 +144,9 @@ workers.rs       Task builders for boot, sync, reindex, update, gpu probe,
 `Core` in `state/core.rs` holds config, strings, searcher, themes, history,
 overrides, download records, and the detected converter. `Paths` lists the
 small JSON state files: `history.json`, `overrides.json`, `downloads.json`,
-`window.json`, the `bibles` dir, and the `asis` cache dir. Config is loaded
-once in `Core::load` and written only by `Core::save_cfg`. The other files are
-written by `save_history`, `save_overrides`, and `save_downloads`.
+`window.json`, the `bibles` dir, the `hymnals` dir, and the `asis` cache
+dir. Config is loaded once in `Core::load` and written only by
+`Core::save_cfg`. The other files are written by `save_history`, `save_overrides`, and `save_downloads`.
 
 ### Data flow and threading
 
@@ -156,12 +161,17 @@ Top level messages in `msg.rs` include `Indexed`, `Synced`, `Reindexed`,
 `DisplaysListed`, `FontsListed`, `Tick`, `ProjectorClosed`, `WindowMoved`,
 `WindowResized`, `SaveWindow`, `LiveVideoOpened`, `FileDropped`, and
 `FilesHover`. Tab messages live in sub enums:
-`PresentMsg`, `BibleMsg`, `VideosMsg`, `ThemesMsg`, `SettingsMsg`.
+`PresentMsg`, `HymnalsMsg`, `BibleMsg`, `VideosMsg`, `ThemesMsg`,
+`SettingsMsg`.
 
-- Boot, `workers::boot`: index from disk, then sync `hymns.zip` if it changed,
-  then check for updates. On a first run the library downloads before indexing.
-- Force sync, `workers::force_sync`: ends in `Msg::Synced`. `Ok(None)` means
-  the zip was already current.
+- Boot, `workers::boot`: index from disk, then sync every downloaded hymnal
+  through `refresh::sync_installed`, then check for updates. `Ok(None)` in
+  `Msg::Synced` means no hymnal changed. A first run has no `hymnals`
+  folder. It installs the catalog default for the app language through
+  `refresh::first_run` and ends in `HymnalsMsg::Seeded`.
+- Force sync, `workers::force_sync`: deletes the downloaded hymnals and the
+  index cache through `refresh::force_clean_installed`, downloads them
+  again and ends in `Msg::Synced`. It never touches a user folder.
 - Library folder edits, `workers::reindex`: ends in `Msg::Reindexed`.
 - `workers::gpu_probe` calls `sda_render::headless::device()` and ends in
   `Msg::GpuProbed(false)` when there is no wgpu adapter. The app shows a
@@ -182,6 +192,8 @@ cost nothing.
 ### UI conventions
 
 - Search runs only when the query changed.
+- The Hymnals dialog follows the Bibles dialog and reuses its Download,
+  Remove and license strings.
 - `scene_view` is the only widget that draws a slide. The Present preview,
   the thumbnails, the Live strip, the Themes preview, and the projector all
   call it with a `Scene` from `sda-render`. Every call site on one screen
@@ -285,7 +297,7 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   and `SONG_MAX_PT` caps its auto size.
 - The crawl skips names that start with `._` or `~$`. A header key may
   hold spaces and digits once the block has a known key. Line ends may be
-  LF, CRLF or CR. `.gitattributes` keeps `assets/920` on LF so the hymnal
+  LF, CRLF or CR. `.gitattributes` keeps `assets/hymnals` on LF so the hymnal
   test passes on Windows.
 - `Slide.label` is the section name of a text song. The Present thumbnails
   show it after the slide number. It is never drawn on the projector.
@@ -326,10 +338,22 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   temp file and a rename.
 - `overrides.rs` keeps per hymn choices outside the hymn files. Today that is
   the as-is flag per path.
+- A library is a downloaded hymnal or a user folder. A hymnal has a `code`
+  such as `ro_ic`, a language and an abbreviation. The part of the code
+  before `_` is the language code. Library names are unique and a `Hymn`
+  names its library by it.
+- `library::current` gives the library the Present tab browses. An empty
+  search box lists it. A query runs over every library through
+  `Searcher::search_in`. A hit in the current library earns
+  `CURRENT_BONUS`, and the scope switch limits search to it.
+- `refresh::remove` and `force_clean_installed` never touch a library with
+  no code.
+- To add a hymnal, put its text songs in `assets/hymnals/<code>` and add an
+  entry to `assets/hymnals/index.json`. `hymnal_test.rs` checks both.
 - Config paths are unchanged from 1.x. Config is TOML in the OS config dir.
-  `Config` has `hymns_url`, `libraries`, `download_dir`, `language`,
-  `active_theme`, `output_display`, `bible_version`, `bible_extra`, and
-  `bible_separator`.
+  `Config` has `hymnals_url`, `hymnal`, `hymnal_only`, `libraries`,
+  `download_dir`, `language`, `active_theme`, `output_display`,
+  `bible_version`, `bible_extra`, and `bible_separator`.
 - `i18n.rs` has a `Strings` struct per language, En, It, and Ro. A new UI
   string fails to compile until all three languages have it.
 - `downloader.rs` finds `yt-dlp` and `ffmpeg` on `PATH` or in the data
@@ -393,8 +417,10 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   `tests/fixtures/`: `001.pptx`, `150.pptx`, `356.pptx`, and `664b.pptx`. The
   last one covers letter suffixes. `bible_mini.json` is a small Bible fixture.
   `ytdlp_probe.json` is a saved `yt-dlp -J` output. `hymnal_test.rs` checks
-  every file of `assets/920`: the strict form, a label on every slide,
-  verses that count up from 1 and at most twelve lines on a slide. `sync` is tested against
+  that `assets/hymnals/index.json` lists every folder of `assets/hymnals`
+  with its song count, and checks every song file: the strict form, a label
+  on every slide, verses that count up from 1 and at most twelve lines on a
+  slide. `sync` is tested against
   a local `TcpListener` stub. `asis::detect` is tested with a fake `PATH`.
   Self update is not tested.
 - Render tests live in `crates/sda-render/tests/golden_test.rs`. Each test
@@ -414,4 +440,7 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   `Simulator` on `App::for_test()`. They click and type into views, collect
   the messages, and feed them back through `App::update`. Shortcuts are tested
   by feeding events to `shortcuts::filter`. `media_deck_test.rs` covers the
-  deck and `media_live_test.rs` the lazy live player.
+  deck and `media_live_test.rs` the lazy live player. `hymnals_test.rs`
+  covers the picker, the scope switch and the dialog. The simulator does
+  not see the text of a pick list and the Hymnals button is an icon, so
+  those tests find them by container id.

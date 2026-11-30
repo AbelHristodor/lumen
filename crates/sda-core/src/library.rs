@@ -2,16 +2,8 @@ use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-/// Release asset holding the hymn library, downloadable without the GitHub API.
-pub const DEFAULT_HYMNS_URL: &str =
-    "https://github.com/AbelHristodor/lumen/releases/latest/download/hymns.zip";
-
 fn full_volume() -> f32 {
     1.0
-}
-
-fn default_hymns_url() -> String {
-    DEFAULT_HYMNS_URL.to_string()
 }
 
 /// Base address of the hymnal catalog. The index is `hymnals.json` under
@@ -22,9 +14,6 @@ pub const DEFAULT_HYMNALS_URL: &str =
 fn default_hymnals_url() -> String {
     DEFAULT_HYMNALS_URL.to_string()
 }
-
-/// Display name of the built-in library.
-pub const DEFAULT_LIBRARY_NAME: &str = "Imnuri Creștine";
 
 /// One library: a hymnal downloaded from the catalog or a folder the user
 /// added.
@@ -52,11 +41,8 @@ pub struct Library {
 /// Persisted application configuration.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Config {
-    /// Where the built-in library zip is fetched from. Old configs carried a
-    /// `default_repo_url` git URL instead; that key is ignored and this default applies.
-    #[serde(default = "default_hymns_url")]
-    pub hymns_url: String,
-    /// Base address of the hymnal catalog.
+    /// Base address of the hymnal catalog. Keys that older versions wrote
+    /// are ignored when a config loads.
     #[serde(default = "default_hymnals_url")]
     pub hymnals_url: String,
     pub libraries: Vec<Library>,
@@ -102,7 +88,6 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            hymns_url: default_hymns_url(),
             hymnals_url: default_hymnals_url(),
             libraries: Vec::new(),
             hymnal: None,
@@ -156,37 +141,9 @@ pub fn config_path() -> Option<PathBuf> {
     dirs().map(|d| d.config_dir().join("config.toml"))
 }
 
-/// Folder the built-in library zip is extracted into.
-pub fn default_library_dir() -> Option<PathBuf> {
-    dirs().map(|d| d.data_dir().join("hymns"))
-}
-
 /// Folder that holds one sub folder per downloaded hymnal.
 pub fn hymnals_dir() -> Option<PathBuf> {
     dirs().map(|d| d.data_dir().join("hymnals"))
-}
-
-/// ETag of the last downloaded hymns zip, next to the library folder.
-pub fn hymns_stamp_path() -> Option<PathBuf> {
-    dirs().map(|d| d.data_dir().join("hymns.etag"))
-}
-
-/// Where versions before the zip sync cloned the whole app repo. Deleted once
-/// the zip library is in place.
-pub fn legacy_clone_dir() -> Option<PathBuf> {
-    dirs().map(|d| d.data_dir().join("default-library"))
-}
-
-/// The built-in library entry, or `None` if the data directory can't be
-/// determined. Single source of truth shared by the indexer and Settings UI.
-pub fn default_library() -> Option<Library> {
-    default_library_dir().map(|dir| Library {
-        name: DEFAULT_LIBRARY_NAME.to_string(),
-        path: dir.to_string_lossy().to_string(),
-        enabled: true,
-        managed_by_git: true,
-        ..Library::default()
-    })
 }
 
 pub fn index_cache_path() -> Option<PathBuf> {
@@ -262,8 +219,7 @@ pub fn library_available(path: &str) -> bool {
 }
 
 /// Set the `enabled` flag of the library whose `path` matches. Works on any
-/// library, including the default — the default may be disabled (just not
-/// removed). No-op if no library has that path.
+/// library, a downloaded hymnal too. No-op if no library has that path.
 pub fn set_library_enabled(cfg: &mut Config, path: &str, enabled: bool) {
     for lib in cfg.libraries.iter_mut() {
         if lib.path == path {
@@ -344,8 +300,8 @@ pub fn unique_name(libraries: &[Library], name: &str) -> String {
 }
 
 /// Remove the library whose `path` matches. Refuses to remove a
-/// `managed_by_git` entry (the default library is locked against removal).
-/// No-op if no matching removable library is found.
+/// `managed_by_git` entry. A downloaded hymnal goes through the Hymnals
+/// dialog. No-op if no matching removable library is found.
 pub fn remove_user_library(cfg: &mut Config, path: &str) {
     cfg.libraries.retain(|l| l.managed_by_git || l.path != path);
 }
@@ -357,7 +313,6 @@ mod tests {
     #[test]
     fn config_toml_round_trips() {
         let cfg = Config {
-            hymns_url: "https://example.com/hymns.zip".into(),
             libraries: vec![
                 Library {
                     name: "Imnuri".into(),
@@ -398,22 +353,16 @@ mod tests {
     }
 
     #[test]
-    fn default_config_points_at_release_zip() {
-        assert_eq!(Config::default().hymns_url, DEFAULT_HYMNS_URL);
-    }
-
-    #[test]
     fn old_config_with_git_url_still_parses() {
         let cfg =
             Config::from_toml("default_repo_url = \"https://example.com/x.git\"\nlibraries = []\n")
                 .unwrap();
-        assert_eq!(cfg.hymns_url, DEFAULT_HYMNS_URL);
+        assert_eq!(cfg.hymnals_url, DEFAULT_HYMNALS_URL);
     }
 
     #[test]
     fn config_persists_download_dir() {
         let cfg = Config {
-            hymns_url: "https://example.com/hymns.zip".into(),
             libraries: vec![],
             download_dir: Some("/home/user/Videos".into()),
             language: None,
@@ -434,7 +383,6 @@ mod tests {
     #[test]
     fn config_persists_language() {
         let cfg = Config {
-            hymns_url: "https://example.com/hymns.zip".into(),
             libraries: vec![],
             download_dir: None,
             language: Some("ro".into()),
@@ -474,7 +422,6 @@ mod tests {
     #[test]
     fn set_library_enabled_flips_flag() {
         let mut cfg = Config {
-            hymns_url: "x".into(),
             libraries: vec![Library {
                 name: "U".into(),
                 path: "/tmp/u".into(),
@@ -503,7 +450,6 @@ mod tests {
     #[test]
     fn set_library_enabled_can_disable_default() {
         let mut cfg = Config {
-            hymns_url: "x".into(),
             libraries: vec![Library {
                 name: "Default".into(),
                 path: "/data/default".into(),
@@ -607,7 +553,6 @@ mod tests {
     #[test]
     fn remove_user_library_removes_user_but_not_default() {
         let mut cfg = Config {
-            hymns_url: "x".into(),
             libraries: vec![
                 Library {
                     name: "Default".into(),

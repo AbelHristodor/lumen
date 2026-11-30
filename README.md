@@ -35,7 +35,8 @@ search box. Type `plecati`, press Enter, and *Plecaţi-vă* is on the wall.
 
 - Search by number, title or any line of the lyrics. Accents do not matter.
   `plecati` finds *Plecaţi-vă*.
-- A full hymnal comes with the app and keeps itself up to date.
+- Lumen downloads the hymnal for your language when there is one and keeps
+  it up to date. Add more hymnals from the Hymnals dialog in the Present tab.
 - Add any folder of `.txt` or `.pptx` songs as a library of your own.
 - Look through every slide before you go live.
 - Show a `.pptx` hymn exactly as the original file looks. This needs
@@ -207,11 +208,12 @@ Config is a TOML file in the OS config directory:
 - Windows: `%APPDATA%\hymnal\HymnFinder\config\config.toml`
 - Linux: `~/.config/HymnFinder/config.toml`
 
-Point `hymns_url` at your own `hymns.zip`, pick a Bible version, or add
-libraries directly:
+Point `hymnals_url` at your own hymnal catalog, pick a Bible version, or add
+libraries directly. The catalog address holds `hymnals.json` and one
+`<code>.zip` per hymnal:
 
 ```toml
-hymns_url = "https://example.com/hymns.zip"
+hymnals_url = "https://example.com/hymnals"
 bible_version = "en_kjv"
 
 [[libraries]]
