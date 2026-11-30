@@ -1,4 +1,4 @@
-use crate::model::{Frame, Paragraph, Run, Slide, TextBox};
+use crate::model::{Frame, Paragraph, ParsedSong, Run, Slide, TextBox};
 use crate::theme::{HAlign, Rgba};
 use anyhow::{Context, Result};
 use quick_xml::events::{BytesEnd, BytesStart, Event};
@@ -7,14 +7,6 @@ use std::collections::HashMap;
 use std::io::{Read, Seek};
 use std::path::Path;
 use zip::ZipArchive;
-
-/// Styled content extracted from a single .pptx, before it becomes a Hymn.
-pub struct ParsedPptx {
-    pub number: Option<String>,
-    pub title: String,
-    /// Slides in presentation order.
-    pub slides: Vec<Slide>,
-}
 
 /// Default slide size in EMU, used when `presentation.xml` is missing.
 const DEFAULT_SLIDE_SIZE: (f32, f32) = (9_144_000.0, 6_858_000.0);
@@ -25,7 +17,7 @@ const DEFAULT_SLIDE_SIZE: (f32, f32) = (9_144_000.0, 6_858_000.0);
 /// is split across XML runs and is not reliable. The title is the first
 /// meaningful line of the first slide, skipping the "Imnul ..." marker and
 /// "N/M" counter lines.
-pub fn extract(path: &Path) -> Result<ParsedPptx> {
+pub fn extract(path: &Path) -> Result<ParsedSong> {
     let number = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -73,6 +65,7 @@ pub fn extract(path: &Path) -> Result<ParsedPptx> {
             background,
             boxes,
             notes,
+            label: None,
         });
     }
 
@@ -81,7 +74,7 @@ pub fn extract(path: &Path) -> Result<ParsedPptx> {
         .map(|s| s.plain_text().lines().map(str::to_string).collect())
         .unwrap_or_default();
     let title = pick_title(&first_lines);
-    Ok(ParsedPptx {
+    Ok(ParsedSong {
         number,
         title,
         slides,
@@ -97,7 +90,7 @@ fn read_opt<R: Read + Seek>(zip: &mut ZipArchive<R>, name: &str) -> Option<Strin
 
 /// Derive the hymn number from a filename stem, keeping an optional letter
 /// suffix: "001" is "1", "150" is "150", "664b" is "664b", "000" is "0".
-fn hymn_number_from_stem(stem: &str) -> String {
+pub fn hymn_number_from_stem(stem: &str) -> String {
     let digits: String = stem.chars().take_while(|c| c.is_ascii_digit()).collect();
     let suffix: &str = &stem[digits.len()..];
     let number = digits.trim_start_matches('0');
@@ -635,18 +628,24 @@ fn pick_title(lines: &[String]) -> String {
         .unwrap_or_default()
 }
 
-/// True for "Imnul ...", a bare number, or a "N/M" counter like "1/300".
+/// True for "Imnul ...", a bare number, or a counter like "1/300" or
+/// "664b/920".
 fn is_marker(line: &str) -> bool {
     let l = line.trim();
     l.starts_with("Imnul")
         || l.chars().all(|c| c.is_ascii_digit())
-        || (l.contains('/') && l.chars().all(|c| c.is_ascii_digit() || c == '/'))
+        || l.split_once('/').is_some_and(|(a, b)| {
+            a.starts_with(|c: char| c.is_ascii_digit())
+                && a.chars().all(|c| c.is_ascii_alphanumeric())
+                && !b.is_empty()
+                && b.chars().all(|c| c.is_ascii_digit())
+        })
 }
 
 /// True for slide chrome that should never appear in the preview or search
 /// index: the "IMNURI CREȘTINE 2013" footer present on every slide, plus the
 /// markers caught by [`is_marker`]. Lyrics never match these.
-fn is_chrome(line: &str) -> bool {
+pub fn is_chrome(line: &str) -> bool {
     let l = line.trim();
     let lower = l.to_lowercase();
     lower.starts_with("imnuri creștine")

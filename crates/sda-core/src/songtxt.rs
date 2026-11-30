@@ -2,6 +2,10 @@
 //! ProPresenter exchange. The reader is tolerant and the writer is strict.
 
 use crate::fold::fold;
+use crate::model::{Paragraph, ParsedSong, Run, Slide, TextBox};
+use crate::pptx::hymn_number_from_stem;
+use anyhow::Context;
+use std::path::Path;
 
 /// A song as its text file describes it.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -165,6 +169,8 @@ pub fn parse(text: &str) -> Song {
 
 /// Write a song in the strict form: header, bracket labels, one blank line
 /// between slides.
+/// `parse` reads the text back as the same song when no lyric line looks
+/// like a label and every section after the first has a label.
 pub fn write(song: &Song) -> String {
     let mut out = String::new();
     if !song.title.is_empty() {
@@ -186,6 +192,76 @@ pub fn write(song: &Song) -> String {
         }
     }
     out
+}
+
+/// Read a text song file into slides. Slide 0 is a title slide. No style
+/// is set, so the theme decides the look. A file with no lyric line is an
+/// error.
+pub fn extract(path: &Path) -> anyhow::Result<ParsedSong> {
+    let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
+    let song = parse(&decode(&bytes));
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    let (stem_number, name) = split_stem(stem);
+    let first = song
+        .sections
+        .first()
+        .and_then(|s| s.slides.first())
+        .and_then(|lines| lines.first());
+    let Some(first) = first else {
+        anyhow::bail!("no lyrics in {}", path.display());
+    };
+    let title = [song.title.as_str(), name, first.as_str()]
+        .into_iter()
+        .find(|t| !t.is_empty())
+        .unwrap_or_default()
+        .to_string();
+    let mut slides = vec![slide(std::slice::from_ref(&title), None)];
+    for section in &song.sections {
+        for lines in &section.slides {
+            slides.push(slide(lines, section.label.clone()));
+        }
+    }
+    Ok(ParsedSong {
+        number: song.number.or(stem_number),
+        title,
+        slides,
+    })
+}
+
+/// Split a file stem into a hymn number and a name. `150 Cerul` gives
+/// `150` and `Cerul`. A stem that does not start with a digit is all name.
+fn split_stem(stem: &str) -> (Option<String>, &str) {
+    if !stem.starts_with(|c: char| c.is_ascii_digit()) {
+        return (None, stem);
+    }
+    let (head, rest) = stem.split_once(' ').unwrap_or((stem, ""));
+    (Some(hymn_number_from_stem(head)), rest.trim())
+}
+
+/// One slide with one box, one paragraph per line and no style.
+fn slide(lines: &[String], label: Option<String>) -> Slide {
+    let paragraphs = lines
+        .iter()
+        .map(|line| Paragraph {
+            align: None,
+            line_spacing: None,
+            runs: vec![Run {
+                text: line.clone(),
+                ..Run::default()
+            }],
+        })
+        .collect();
+    Slide {
+        label,
+        boxes: vec![TextBox {
+            frame: None,
+            paragraphs,
+        }],
+        ..Slide::default()
+    }
 }
 
 fn set_meta(song: &mut Song, key: &str, value: &str) {
@@ -467,5 +543,62 @@ mod tests {
     fn no_lyrics_gives_no_sections() {
         assert!(parse("Title: X\nNumber: 1\n").sections.is_empty());
         assert!(parse("").sections.is_empty());
+    }
+
+    fn file(name: &str, text: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(name);
+        std::fs::write(&path, text).unwrap();
+        (dir, path)
+    }
+
+    #[test]
+    fn extract_builds_a_title_slide_and_plain_slides() {
+        let (_dir, path) = file("150.txt", EXAMPLE);
+        let parsed = extract(&path).unwrap();
+        assert_eq!(parsed.number.as_deref(), Some("150"));
+        assert_eq!(parsed.title, "Cerul, pământul");
+        assert_eq!(parsed.slides.len(), 2);
+        assert_eq!(parsed.slides[0].plain_text(), "Cerul, pământul");
+        assert_eq!(parsed.slides[0].label, None);
+        assert_eq!(parsed.slides[1].label.as_deref(), Some("Verse 1"));
+        assert_eq!(parsed.slides[1].plain_text().lines().count(), 3);
+        for slide in &parsed.slides {
+            assert_eq!(slide.background, None);
+            assert_eq!(slide.boxes.len(), 1);
+            assert_eq!(slide.boxes[0].frame, None);
+            for p in &slide.boxes[0].paragraphs {
+                assert_eq!((p.align, p.line_spacing, p.runs.len()), (None, None, 1));
+                let bare = crate::model::Run {
+                    text: p.runs[0].text.clone(),
+                    ..Default::default()
+                };
+                assert_eq!(p.runs[0], bare);
+            }
+        }
+    }
+
+    #[test]
+    fn number_and_title_fall_back_to_the_file_name() {
+        let cases = [
+            ("007.txt", "a\nb\n", Some("7"), "a"),
+            ("664b.txt", "a\n", Some("664b"), "a"),
+            ("150 Cerul.txt", "a\n", Some("150"), "Cerul"),
+            ("Amazing Grace.txt", "a\n", None, "Amazing Grace"),
+            ("12.txt", "Number: 99\n\na\n", Some("99"), "a"),
+            ("12 Name.txt", "Title: Real\n\na\n", Some("12"), "Real"),
+        ];
+        for (name, text, number, title) in cases {
+            let (_dir, path) = file(name, text);
+            let parsed = extract(&path).unwrap();
+            assert_eq!(parsed.number.as_deref(), number, "{name}");
+            assert_eq!(parsed.title, title, "{name}");
+        }
+    }
+
+    #[test]
+    fn file_without_lyrics_is_an_error() {
+        let (_dir, path) = file("1.txt", "Title: X\n");
+        assert!(extract(&path).is_err());
     }
 }

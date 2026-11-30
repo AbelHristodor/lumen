@@ -25,6 +25,7 @@ fn hymn(number: &str, title: &str, lines: &[&str]) -> Hymn {
                 paragraphs,
             }],
             notes: None,
+            label: None,
         }],
         path: PathBuf::from(format!("/x/{number}.pptx")),
         library: "L".into(),

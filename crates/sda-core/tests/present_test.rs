@@ -10,6 +10,7 @@ fn slides() -> Vec<SlideContent> {
                 background: None,
                 boxes: vec![],
                 notes: None,
+                label: None,
             })
         })
         .collect()

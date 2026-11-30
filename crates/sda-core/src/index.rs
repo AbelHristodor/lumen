@@ -37,7 +37,7 @@ pub fn mtime_secs(path: &Path) -> i64 {
 /// changes in a way that makes previously-cached entries stale (e.g. improved
 /// title extraction). A mismatch makes `load_cache` return `None`, forcing a
 /// full re-parse even though the underlying .pptx mtimes are unchanged.
-pub const CACHE_VERSION: u32 = 8;
+pub const CACHE_VERSION: u32 = 9;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct CacheFile {

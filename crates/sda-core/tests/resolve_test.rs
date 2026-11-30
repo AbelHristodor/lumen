@@ -6,6 +6,7 @@ fn slide(color: Option<Rgba>, size: Option<f32>, align: Option<HAlign>) -> Slide
     SlideContent::Styled(Slide {
         background: Some(Rgba::new(10, 10, 10, 255)),
         notes: None,
+        label: None,
         boxes: vec![TextBox {
             frame: Some(Frame {
                 x: 0.1,
@@ -126,6 +127,7 @@ fn background_prefers_solid_theme_then_slide_then_black() {
         background: None,
         boxes: vec![],
         notes: None,
+        label: None,
     });
     assert_eq!(
         resolve(&t, &bare, None).unwrap().background,
@@ -138,6 +140,7 @@ fn box_without_frame_gets_margin_frame() {
     let c = SlideContent::Styled(Slide {
         background: None,
         notes: None,
+        label: None,
         boxes: vec![TextBox {
             frame: None,
             paragraphs: vec![],
@@ -398,6 +401,7 @@ fn padded_slide(align: Option<HAlign>, boxes: usize) -> SlideContent {
     SlideContent::Styled(Slide {
         background: None,
         notes: None,
+        label: None,
         boxes: (0..boxes).map(|_| text_box()).collect(),
     })
 }
