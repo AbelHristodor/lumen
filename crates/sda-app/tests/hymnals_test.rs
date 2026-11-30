@@ -1,5 +1,9 @@
+use iced::widget::Id;
+use iced_test::{Simulator, selector};
 use sda_app::msg::{HymnalsMsg, Tab};
+use sda_app::view::hymnals::{FILTER_ID, MANAGE_ID, PICKER_ID, filtered};
 use sda_app::{App, Msg};
+use sda_core::hymnal::HymnalInfo;
 use sda_core::library::Library;
 use sda_core::search::Searcher;
 use std::fs;
@@ -343,4 +347,167 @@ fn a_second_open_does_not_fetch_the_catalog_again() {
     let _ = app.update(h(HymnalsMsg::Close));
     let _ = app.update(h(HymnalsMsg::Open));
     assert_eq!(app.hymnals.busy, None);
+}
+
+fn info(code: &str, name: &str, language: &str, songs: u32) -> HymnalInfo {
+    HymnalInfo {
+        code: code.into(),
+        name: name.into(),
+        abbreviation: code.rsplit('_').next().unwrap().to_uppercase(),
+        language: language.into(),
+        songs,
+        default: false,
+        public_domain: None,
+    }
+}
+
+fn drain(app: &mut App, msgs: Vec<Msg>) {
+    for m in msgs {
+        let _ = app.update(m);
+    }
+}
+
+#[test]
+fn the_bar_has_a_picker_a_scope_switch_and_a_button() {
+    let (_tmp, mut app) = two_libraries();
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(selector::id(Id::new(PICKER_ID))).is_ok());
+    assert!(ui.find("All hymnals").is_ok());
+    ui.click("This hymnal").unwrap();
+    let msgs: Vec<Msg> = ui.into_messages().collect();
+    drain(&mut app, msgs);
+    assert!(app.core.cfg.hymnal_only);
+
+    let mut ui = Simulator::new(app.view_operator());
+    ui.click(selector::id(Id::new(MANAGE_ID))).unwrap();
+    let msgs: Vec<Msg> = ui.into_messages().collect();
+    drain(&mut app, msgs);
+    assert!(app.hymnals.open);
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(selector::id(Id::new(FILTER_ID))).is_ok());
+}
+
+#[test]
+fn the_scope_switch_hides_with_one_library() {
+    let (_tmp, mut app) = two_libraries();
+    app.core.cfg.libraries.truncate(1);
+    reindex(&mut app);
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(selector::id(Id::new(PICKER_ID))).is_ok());
+    assert!(ui.find("All hymnals").is_err());
+}
+
+#[test]
+fn rows_carry_a_library_tag_only_when_hits_are_mixed() {
+    let (_tmp, mut app) = two_libraries();
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find("IC").is_err(), "one library is listed");
+    drop(ui);
+
+    let _ = app.update(Msg::Search("1".into()));
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find("IC").is_ok());
+    assert!(ui.find("Tineret").is_ok());
+}
+
+#[test]
+fn no_library_shows_the_hint() {
+    let (_tmp, mut app) = two_libraries();
+    app.core.cfg.libraries.clear();
+    reindex(&mut app);
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(
+        ui.find("No hymnal yet. Open Hymnals to download one.")
+            .is_ok()
+    );
+    assert!(ui.find("No results.").is_err());
+}
+
+#[test]
+fn the_dialog_lists_the_catalog_and_the_filter_narrows_it() {
+    let (_tmp, mut app) = two_libraries();
+    app.hymnals.open = true;
+    app.hymnals.index = vec![
+        info("ro_ic", "Imnuri Creștine", "Română", 921),
+        info("it_cl", "Canti di lode", "Italiano", 561),
+        info("en_sdah", "SDA Hymnal", "English", 695),
+    ];
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find("Imnuri Creștine").is_ok());
+    assert!(ui.find("921 songs").is_ok());
+    assert!(ui.find("Italiano").is_ok());
+    assert!(ui.find("Remove").is_ok(), "ro_ic is installed");
+    assert!(ui.find("Download").is_ok(), "the others are not");
+    drop(ui);
+
+    assert_eq!(filtered(&app).len(), 3);
+    app.hymnals.filter = "ital".into();
+    assert_eq!(filtered(&app)[0].code, "it_cl");
+    app.hymnals.filter = "SDAH".into();
+    assert_eq!(filtered(&app)[0].code, "en_sdah");
+    app.hymnals.filter = "crestine".into();
+    assert_eq!(filtered(&app).len(), 1);
+
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find("Canti di lode").is_err());
+}
+
+#[test]
+fn the_dialog_shows_an_error_and_a_loading_line() {
+    let (_tmp, mut app) = two_libraries();
+    app.hymnals.open = true;
+    app.hymnals.busy = Some("index".into());
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find("Loading hymn library…").is_ok());
+    drop(ui);
+
+    app.hymnals.busy = None;
+    app.hymnals.error = Some("status code 404".into());
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find("status code 404").is_ok());
+}
+
+fn clicked(app: &App, label: &str) -> Vec<Msg> {
+    let mut ui = Simulator::new(app.view_operator());
+    ui.click(label).unwrap();
+    ui.into_messages().collect()
+}
+
+#[test]
+fn dialog_buttons_wait_for_a_running_sync_or_download() {
+    let (_tmp, mut app) = two_libraries();
+    app.hymnals.open = true;
+    app.hymnals.index = vec![
+        info("ro_ic", "Imnuri Creștine", "Română", 921),
+        info("it_cl", "Canti di lode", "Italiano", 561),
+    ];
+    let download = |m: &[Msg]| matches!(m, [Msg::Hymnals(HymnalsMsg::Download(c))] if c == "it_cl");
+    let remove = |m: &[Msg]| matches!(m, [Msg::Hymnals(HymnalsMsg::Remove(c))] if c == "ro_ic");
+    assert!(download(&clicked(&app, "Download")));
+    assert!(remove(&clicked(&app, "Remove")));
+
+    app.status.sync_busy = true;
+    assert!(clicked(&app, "Download").is_empty());
+    assert!(clicked(&app, "Remove").is_empty());
+
+    app.status.sync_busy = false;
+    app.hymnals.busy = Some("en_sdah".into());
+    assert!(clicked(&app, "Download").is_empty());
+    assert!(clicked(&app, "Remove").is_empty());
+}
+
+#[test]
+fn settings_lists_the_downloaded_hymnals() {
+    use sda_app::msg::SettingsMsg;
+    use sda_app::msg::settings::Section;
+    let (_tmp, mut app) = two_libraries();
+    let _ = app.update(Msg::Tab(Tab::Settings));
+    let _ = app.update(Msg::Settings(SettingsMsg::Section(Section::Library)));
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find("Imnuri · Română").is_ok());
+    ui.click("Hymnals").unwrap();
+    let msgs: Vec<Msg> = ui.into_messages().collect();
+    drain(&mut app, msgs);
+    assert!(app.hymnals.open);
+    assert_eq!(app.tab, Tab::Present);
 }

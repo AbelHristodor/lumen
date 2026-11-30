@@ -7,6 +7,7 @@ use crate::msg::{Msg, PresentMsg, ThemesMsg};
 use crate::shortcuts::Action;
 use crate::state::present::{self as st, MAX_THUMBS, relative_time};
 use crate::ui_theme::{self, SPACING};
+use crate::view::hymnals;
 use crate::view::shell::shorten;
 use crate::view::themes::theme_tile;
 use crate::widgets::card::card;
@@ -14,8 +15,8 @@ use crate::widgets::hint::labeled;
 use crate::widgets::icon::{self, Icon};
 use crate::widgets::scene_view::{key, scene_view};
 use iced::widget::{
-    Id, button, column, container, responsive, row, scrollable, space, stack, text, text_input,
-    toggler, tooltip,
+    Id, button, column, container, opaque, responsive, row, scrollable, space, stack, text,
+    text_input, toggler, tooltip,
 };
 use iced::{Alignment, Element, Fill, Shrink, Size};
 use sda_core::model::Hymn;
@@ -41,20 +42,25 @@ const THEME_ROW_H: f32 = THEME_THUMB.1 + 12.0;
 const SCROLL_GUTTER: f32 = 10.0;
 
 pub fn show(app: &App) -> Element<'_, Msg> {
-    row![
+    let page = row![
         container(search_panel(app)).width(LEFT_WIDTH),
         center_panel(app),
         container(side_panel(app)).width(RIGHT_WIDTH),
     ]
     .spacing(SPACING)
     .padding([0, SPACING as u16])
-    .height(Fill)
-    .into()
+    .height(Fill);
+    if app.hymnals.open {
+        stack![page, opaque(hymnals::modal(app))].into()
+    } else {
+        page.into()
+    }
 }
 
 fn search_panel(app: &App) -> Element<'_, Msg> {
     let s = &app.core.strings;
     let p = &app.present;
+    let bar = container(hymnals::bar(app)).padding(iced::Padding::ZERO.right(SCROLL_GUTTER));
     let search = container(
         text_input(&s.search_placeholder, &p.query)
             .id(Id::new(SEARCH_ID))
@@ -66,13 +72,21 @@ fn search_panel(app: &App) -> Element<'_, Msg> {
             .size(14),
     )
     .padding(iced::Padding::ZERO.right(SCROLL_GUTTER));
-    let many_libraries = app.core.cfg.libraries.iter().filter(|l| l.enabled).count() > 1;
+    let library_at = |pos| hymn_at(app, pos).map(|h| h.library.as_str());
+    let first = library_at(0);
+    let mixed = (1..p.hits.len()).any(|pos| library_at(pos) != first);
+    let any_library = app.core.cfg.libraries.iter().any(|l| l.enabled);
+    let empty_line = if any_library || !p.query.is_empty() {
+        &s.no_results
+    } else {
+        &s.hymnals_none
+    };
 
     let mut list = column![].spacing(2);
     if p.hits.is_empty() {
         list = list.push(
             container(
-                text(&s.no_results)
+                text(empty_line.as_str())
                     .size(13)
                     .color(ui_theme::palette().muted),
             )
@@ -83,7 +97,16 @@ fn search_panel(app: &App) -> Element<'_, Msg> {
     }
     for pos in 0..p.hits.len() {
         if let Some(hymn) = hymn_at(app, pos) {
-            list = list.push(hymn_row(hymn, p.selected == Some(pos), many_libraries, pos));
+            let tag = mixed.then(|| {
+                app.core
+                    .cfg
+                    .libraries
+                    .iter()
+                    .find(|l| l.name == hymn.library)
+                    .and_then(|l| l.abbreviation.as_deref())
+                    .unwrap_or(hymn.library.as_str())
+            });
+            list = list.push(hymn_row(hymn, p.selected == Some(pos), tag, pos));
         }
     }
     let results = scrollable(container(list).padding(iced::Padding::ZERO.right(SCROLL_GUTTER)))
@@ -96,7 +119,7 @@ fn search_panel(app: &App) -> Element<'_, Msg> {
         ))
         .height(Fill)
         .width(Fill);
-    card(column![search, results].spacing(SPACING).height(Fill))
+    card(column![bar, search, results].spacing(SPACING).height(Fill))
         .height(Fill)
         .into()
 }
@@ -106,7 +129,12 @@ fn hymn_at(app: &App, pos: usize) -> Option<&Hymn> {
     app.core.searcher.as_ref()?.entry(idx)
 }
 
-fn hymn_row(hymn: &Hymn, selected: bool, show_library: bool, pos: usize) -> Element<'_, Msg> {
+fn hymn_row<'a>(
+    hymn: &'a Hymn,
+    selected: bool,
+    tag: Option<&'a str>,
+    pos: usize,
+) -> Element<'a, Msg> {
     let number = text(hymn.number.clone().unwrap_or_default())
         .size(14)
         .font(ui_theme::BOLD)
@@ -120,9 +148,9 @@ fn hymn_row(hymn: &Hymn, selected: bool, show_library: bool, pos: usize) -> Elem
     .spacing(4)
     .height(Fill)
     .align_y(Alignment::Center);
-    if show_library {
+    if let Some(tag) = tag {
         line = line.push(space::horizontal()).push(
-            text(&hymn.library)
+            text(tag)
                 .size(11)
                 .color(ui_theme::palette().muted)
                 .wrapping(text::Wrapping::None),

@@ -2,7 +2,7 @@
 
 use crate::app::App;
 use crate::msg::settings::Section;
-use crate::msg::{Msg, SettingsMsg};
+use crate::msg::{HymnalsMsg, Msg, SettingsMsg};
 use crate::state::settings::{data_dir, installed_bibles};
 use crate::ui_theme::{self, AppTheme};
 use crate::widgets::card::card;
@@ -37,7 +37,7 @@ fn heading(label: &str) -> Element<'_, Msg> {
     ui_theme::section_label(label).into()
 }
 
-fn hint(label: &str) -> Element<'_, Msg> {
+fn hint<'a>(label: impl text::IntoFragment<'a>) -> Element<'a, Msg> {
     text(label).size(13).color(ui_theme::palette().muted).into()
 }
 
@@ -277,7 +277,20 @@ fn library_section(app: &App) -> Column<'_, Msg> {
     if let Some(detail) = &app.status.library_detail {
         sync_group.push(hint(detail));
     }
-    column![group(sync_group), group(folders_group)]
+    let mut hymnals_group = vec![heading(&s.hymnals)];
+    for lib in app.core.cfg.libraries.iter().filter(|l| l.code.is_some()) {
+        let line = match &lib.language {
+            Some(language) => format!("{} · {language}", lib.name),
+            None => lib.name.clone(),
+        };
+        hymnals_group.push(hint(line));
+    }
+    hymnals_group.push(ghost(&s.hymnals, Some(Msg::Hymnals(HymnalsMsg::Open))));
+    column![
+        group(sync_group),
+        group(hymnals_group),
+        group(folders_group)
+    ]
 }
 
 fn display(app: &App) -> Column<'_, Msg> {

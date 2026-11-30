@@ -299,6 +299,12 @@ pub struct Strings {
     pub sc_sheet: String,
     pub bible_filter_hint: String,
     pub verse_history_empty: String,
+    pub hymnals: String,
+    pub hymnals_filter_hint: String,
+    pub hymnal_scope_all: String,
+    pub hymnal_scope_one: String,
+    pub hymnal_songs_fmt: String, // one `{}` = song count
+    pub hymnals_none: String,
 }
 
 impl Strings {
@@ -547,6 +553,12 @@ impl Strings {
             &self.sc_sheet,
             &self.bible_filter_hint,
             &self.verse_history_empty,
+            &self.hymnals,
+            &self.hymnals_filter_hint,
+            &self.hymnal_scope_all,
+            &self.hymnal_scope_one,
+            &self.hymnal_songs_fmt,
+            &self.hymnals_none,
         ]
     }
 
@@ -786,6 +798,12 @@ impl Strings {
             sc_sheet: "Show this list".into(),
             bible_filter_hint: "Filter Bibles…".into(),
             verse_history_empty: "No verses presented yet".into(),
+            hymnals: "Hymnals".into(),
+            hymnals_filter_hint: "Filter hymnals…".into(),
+            hymnal_scope_all: "All hymnals".into(),
+            hymnal_scope_one: "This hymnal".into(),
+            hymnal_songs_fmt: "{} songs".into(),
+            hymnals_none: "No hymnal yet. Open Hymnals to download one.".into(),
         }
     }
 
@@ -1025,6 +1043,12 @@ impl Strings {
             sc_sheet: "Mostra questo elenco".into(),
             bible_filter_hint: "Filtra Bibbie…".into(),
             verse_history_empty: "Nessun versetto presentato".into(),
+            hymnals: "Innari".into(),
+            hymnals_filter_hint: "Filtra innari…".into(),
+            hymnal_scope_all: "Tutti gli innari".into(),
+            hymnal_scope_one: "Questo innario".into(),
+            hymnal_songs_fmt: "{} canti".into(),
+            hymnals_none: "Nessun innario. Apri Innari per scaricarne uno.".into(),
         }
     }
 
@@ -1264,6 +1288,12 @@ impl Strings {
             sc_sheet: "Arată aceasta listă".into(),
             bible_filter_hint: "Filtrează Bibliile…".into(),
             verse_history_empty: "Niciun verset prezentat".into(),
+            hymnals: "Imnare".into(),
+            hymnals_filter_hint: "Filtrează imnarele…".into(),
+            hymnal_scope_all: "Toate imnarele".into(),
+            hymnal_scope_one: "Acest imnar".into(),
+            hymnal_songs_fmt: "{} de cântări".into(),
+            hymnals_none: "Niciun imnar încă. Deschide Imnare și descarcă unul.".into(),
         }
     }
 }

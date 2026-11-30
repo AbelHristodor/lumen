@@ -272,7 +272,7 @@ const SCROLL_GUTTER: f32 = 10.0;
 /// Room under the last row so it is never cut by the card edge.
 const SCROLL_TAIL: f32 = ui_theme::SPACING;
 
-fn thin_scrollbar() -> scrollable::Direction {
+pub(crate) fn thin_scrollbar() -> scrollable::Direction {
     scrollable::Direction::Vertical(
         scrollable::Scrollbar::new()
             .width(6)
@@ -281,7 +281,7 @@ fn thin_scrollbar() -> scrollable::Direction {
     )
 }
 
-fn gutter<'a>(content: impl Into<Element<'a, Msg>>) -> Element<'a, Msg> {
+pub(crate) fn gutter<'a>(content: impl Into<Element<'a, Msg>>) -> Element<'a, Msg> {
     container(content)
         .padding(iced::Padding::ZERO.right(SCROLL_GUTTER).bottom(SCROLL_TAIL))
         .into()

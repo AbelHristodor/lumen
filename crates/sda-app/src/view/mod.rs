@@ -1,4 +1,5 @@
 pub mod bible;
+pub mod hymnals;
 pub mod live_strip;
 pub mod placeholder;
 pub mod present;
