@@ -443,6 +443,13 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   slide. `sync` is tested against
   a local `TcpListener` stub. `asis::detect` is tested with a fake `PATH`.
   Self update is not tested.
+- `crates/sda-app/tests/link_test.rs` checks the dynamic libraries of its
+  own test binary, which links the same native code as `lumen`. On macOS
+  every library must be under `/usr/lib` or `/System/Library`, on Linux it
+  must be glibc, libgcc_s, libxcb or libasound, and on Windows the binary
+  must not import VCRUNTIME140.dll. Native deps are therefore built in:
+  `xz2` with `static`, `zip` with only `deflate`, and `.cargo/config.toml`
+  sets `crt-static` for Windows.
 - Render tests live in `crates/sda-render/tests/golden_test.rs`. Each test
   renders a 320 by 180 scene through `headless::render_to_image` and compares
   it to `tests/golden/<name>.png`. Tolerance is 2 per channel and one pixel

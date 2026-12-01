@@ -6,6 +6,8 @@
 
 - The macOS app no longer quits at launch on a Mac without Homebrew. The Apple Silicon build needed Homebrew's liblzma, which now ships inside the app.
 - History rows open again after the move to downloaded hymnals. A row from an older version finds its hymn by number and title. The rows no longer show a date, so long titles fit.
+- The Linux tar.gz, AppImage and rpm no longer need the distro's libbz2 and liblzma. Fedora names libbz2 differently from Debian, so the app did not start there.
+- The Windows app no longer needs the Visual C++ runtime. A clean Windows install was missing VCRUNTIME140.dll.
 
 ## v2.4.1
 
