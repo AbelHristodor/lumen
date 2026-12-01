@@ -5,7 +5,7 @@
 use crate::app::App;
 use crate::msg::{Msg, PresentMsg, ThemesMsg};
 use crate::shortcuts::Action;
-use crate::state::present::{self as st, MAX_THUMBS, relative_time};
+use crate::state::present::{self as st, MAX_THUMBS};
 use crate::ui_theme::{self, SPACING};
 use crate::view::hymnals;
 use crate::view::shell::shorten;
@@ -31,8 +31,9 @@ const ROW_H: f32 = 36.0;
 const TITLE_CHARS: usize = 28;
 /// Longest library tag on a result row. A folder name can be any length.
 const TAG_CHARS: usize = 14;
-/// Longest title in a history row before the ellipsis.
-const HISTORY_TITLE_CHARS: usize = 22;
+/// Longest title in a history row before the ellipsis. The row has about
+/// 190 px for it at `RIGHT_WIDTH`.
+const HISTORY_TITLE_CHARS: usize = 26;
 const THUMB: (f32, f32) = (128.0, 72.0);
 /// Inset between the tile border and the slide, so the border shows.
 const THUMB_PAD: f32 = 3.0;
@@ -399,10 +400,6 @@ fn side_panel(app: &App) -> Element<'_, Msg> {
     )
     .width(Fill);
 
-    let unix_now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
     let mut rows = column![].spacing(2);
     if app.core.history.is_empty() {
         rows = rows.push(
@@ -433,9 +430,6 @@ fn side_panel(app: &App) -> Element<'_, Msg> {
                 .color(color)
                 .width(Fill)
                 .wrapping(text::Wrapping::None),
-            text(relative_time(s, e.opened_at, unix_now))
-                .size(11)
-                .color(ui_theme::palette().muted),
         ]
         .spacing(4)
         .height(Fill)

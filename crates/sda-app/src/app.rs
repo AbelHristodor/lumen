@@ -282,6 +282,7 @@ impl App {
         let searcher = handoff.take()?;
         let len = searcher.len();
         self.core.searcher = Some(searcher);
+        present::relink_history(self);
         present::run_search(self);
         Some(len)
     }

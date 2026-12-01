@@ -122,15 +122,28 @@ impl Searcher {
 
     /// True when a hymn at `path` is indexed.
     pub fn has_path(&self, path: &std::path::Path) -> bool {
-        self.items.iter().any(|it| it.entry.path == path)
+        self.hymn_at(path).is_some()
+    }
+
+    /// The indexed hymn at `path`.
+    pub fn hymn_at(&self, path: &std::path::Path) -> Option<&Hymn> {
+        self.items.iter().find(|it| it.entry.path == path).map(|it| &it.entry)
     }
 
     /// Name of the library that holds the hymn at `path`.
     pub fn library_of(&self, path: &std::path::Path) -> Option<&str> {
+        self.hymn_at(path).map(|h| h.library.as_str())
+    }
+
+    /// Path of the first indexed hymn with this number and title. Titles
+    /// compare folded, so the cedilla `ţ` of an old pptx matches the comma
+    /// below `ț` of its text song.
+    pub fn path_of(&self, number: Option<&str>, title: &str) -> Option<&std::path::Path> {
+        let title = fold(title);
         self.items
             .iter()
-            .find(|it| it.entry.path == path)
-            .map(|it| it.entry.library.as_str())
+            .find(|it| it.entry.number.as_deref() == number && fold(&it.entry.title) == title)
+            .map(|it| it.entry.path.as_path())
     }
 
     /// Display label for the entry at `index`, precomputed at construction.

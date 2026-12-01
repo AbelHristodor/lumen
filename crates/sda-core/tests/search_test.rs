@@ -211,3 +211,18 @@ fn library_of_finds_a_hymn_by_path() {
     assert_eq!(s.library_of(Path::new("/B/150.txt")), Some("B"));
     assert_eq!(s.library_of(Path::new("/nope.txt")), None);
 }
+
+#[test]
+fn path_of_finds_a_hymn_by_number_and_title() {
+    let s = two_libraries();
+    // Two libraries share number 1. The title picks the one in B.
+    assert_eq!(s.path_of(Some("1"), "Beta"), Some(Path::new("/B/1.txt")));
+    assert_eq!(s.path_of(Some("1"), "Gamma"), None);
+    assert_eq!(s.path_of(None, "Beta"), None);
+    // The old pptx titles use the cedilla ţ, the text songs the comma ț.
+    let s = Searcher::new(vec![hymn_in("A", "1", "Plecați-vă lui Dumnezeu!", &["x"])]);
+    assert_eq!(
+        s.path_of(Some("1"), "Plecaţi-vă lui Dumnezeu!"),
+        Some(Path::new("/A/1.txt"))
+    );
+}

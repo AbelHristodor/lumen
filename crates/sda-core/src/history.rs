@@ -23,6 +23,30 @@ pub fn record(list: &mut Vec<HistoryEntry>, entry: HistoryEntry) {
     list.truncate(MAX_ENTRIES);
 }
 
+/// Point every entry at the path `resolve` gives for it, for rows whose
+/// file moved. Two rows that land on one path keep the newer. True when
+/// anything changed.
+pub fn relink(
+    list: &mut Vec<HistoryEntry>,
+    resolve: impl Fn(&HistoryEntry) -> Option<PathBuf>,
+) -> bool {
+    let mut changed = false;
+    for e in list.iter_mut() {
+        match resolve(e) {
+            Some(p) if p != e.path => {
+                e.path = p;
+                changed = true;
+            }
+            _ => {}
+        }
+    }
+    if changed {
+        let mut seen = std::collections::HashSet::new();
+        list.retain(|e| seen.insert(e.path.clone()));
+    }
+    changed
+}
+
 /// One presented verse selection. A range presented together is one entry,
 /// so Genesis 1:1-3 comes back as one row that restores all three.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

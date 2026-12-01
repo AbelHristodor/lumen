@@ -340,7 +340,11 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   `list_themes` returns Default first, then by name.
 - `history.rs` keeps the last 50 opened hymns, newest first, one entry per
   path, and the last 50 presented verse selections in `verse_history.json`,
-  one entry per selection. `store.rs` loads small JSON files without failing and saves through a
+  one entry per selection. When an index is installed,
+  `state::present::relink_history` points hymn rows whose file is gone, as
+  after the move to downloaded hymnals, at the indexed hymn with the same
+  number and title and saves the list. Rows that land on one path merge.
+  A hymn row shows number and title only. `store.rs` loads small JSON files without failing and saves through a
   temp file and a rename.
 - `overrides.rs` keeps per hymn choices outside the hymn files. Today that is
   the as-is flag per path.
