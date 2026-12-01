@@ -15,9 +15,10 @@ pub enum SyncOutcome {
 }
 
 fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
-        .timeout(Duration::from_secs(300))
+    ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(300)))
         .build()
+        .into()
 }
 
 /// The text at `url`.
@@ -26,7 +27,8 @@ pub fn fetch_text(url: &str) -> Result<String> {
         .get(url)
         .call()
         .with_context(|| format!("GET {url}"))?
-        .into_string()
+        .body_mut()
+        .read_to_string()
         .with_context(|| format!("read {url}"))
 }
 
@@ -48,8 +50,10 @@ fn sync_file_if(url: &str, dest: &Path, stamp: &Path, present: bool) -> Result<S
         .call()
         .with_context(|| format!("HEAD {url}"))?;
     let etag = head
-        .header("etag")
-        .or_else(|| head.header("last-modified"))
+        .headers()
+        .get("etag")
+        .or_else(|| head.headers().get("last-modified"))
+        .and_then(|v| v.to_str().ok())
         .unwrap_or_default()
         .to_string();
     let last = std::fs::read_to_string(stamp).unwrap_or_default();
@@ -70,7 +74,7 @@ fn sync_file_if(url: &str, dest: &Path, stamp: &Path, present: bool) -> Result<S
             .call()
             .with_context(|| format!("GET {url}"))?;
         let mut file = std::fs::File::create(&part)?;
-        std::io::copy(&mut resp.into_reader(), &mut file)?;
+        std::io::copy(&mut resp.into_body().into_reader(), &mut file)?;
         std::fs::rename(&part, dest)?;
         std::fs::write(stamp, &etag)?;
         Ok(())
@@ -113,7 +117,7 @@ pub fn sync_hymns(url: &str, dest_dir: &Path, stamp: &Path) -> Result<SyncOutcom
 /// keeps its first 40 chars. Never a URL.
 pub fn short_reason(err: &str) -> String {
     if let Some(code) = err
-        .split("status code ")
+        .split("http status: ")
         .nth(1)
         .and_then(|rest| rest.split(|c: char| !c.is_ascii_digit()).next())
         .filter(|c| !c.is_empty())
@@ -121,11 +125,12 @@ pub fn short_reason(err: &str) -> String {
         return format!("HTTP {code}");
     }
     let network = [
-        "Dns Failed",
-        "Connection Failed",
-        "Network Error",
-        "timed out",
-        "Too Many Redirects",
+        "host not found",
+        "connection failed",
+        "timeout: ",
+        "too many redirects",
+        // ureq wraps a failed lookup or a refused connect as an io error.
+        "io: ",
     ];
     if network.iter().any(|n| err.contains(n)) {
         return "network".into();

@@ -1,8 +1,9 @@
 use crate::model::{Frame, Paragraph, ParsedSong, Run, Slide, TextBox};
 use crate::theme::{HAlign, Rgba};
 use anyhow::{Context, Result};
-use quick_xml::events::{BytesEnd, BytesStart, Event};
-use quick_xml::Reader;
+use quick_xml::escape::resolve_predefined_entity;
+use quick_xml::events::{BytesEnd, BytesRef, BytesStart, Event};
+use quick_xml::{Reader, XmlVersion};
 use std::collections::HashMap;
 use std::io::{Read, Seek};
 use std::path::Path;
@@ -35,7 +36,7 @@ pub fn extract(path: &Path) -> Result<ParsedSong> {
 
     // Collect slide XML paths and sort by numeric index in the filename.
     let mut slide_names: Vec<String> = (0..zip.len())
-        .filter_map(|i| zip.by_index(i).ok().map(|f| f.name().to_string()))
+        .filter_map(|i| Some(zip.by_index(i).ok()?.name().ok()?.into_owned()))
         .filter(|n| n.starts_with("ppt/slides/slide") && n.ends_with(".xml"))
         .collect();
     slide_names.sort_by_key(|n| slide_index(n));
@@ -112,24 +113,35 @@ fn slide_index(name: &str) -> u32 {
 }
 
 /// Value of the attribute with local name `key`, unescaped.
-fn attr(e: &BytesStart, key: &[u8]) -> Option<String> {
+fn attr(e: &BytesStart, key: &str) -> Option<String> {
     e.attributes()
         .flatten()
         .find(|a| a.key.local_name().as_ref() == key)
-        .and_then(|a| a.unescape_value().ok())
+        .and_then(|a| a.normalized_value(XmlVersion::Implicit1_0).ok())
         .map(|v| v.into_owned())
 }
 
-fn attr_f32(e: &BytesStart, key: &[u8]) -> Option<f32> {
+fn attr_f32(e: &BytesStart, key: &str) -> Option<f32> {
     attr(e, key)?.parse().ok()
 }
 
-fn attr_u32(e: &BytesStart, key: &[u8]) -> Option<u32> {
+fn attr_u32(e: &BytesStart, key: &str) -> Option<u32> {
     attr(e, key)?.parse().ok()
+}
+
+/// The text of `&amp;` or `&#233;`. quick-xml reports a reference as its own
+/// event, apart from the text around it.
+fn ref_text(r: &BytesRef) -> Result<String> {
+    if let Some(c) = r.resolve_char_ref()? {
+        return Ok(c.to_string());
+    }
+    resolve_predefined_entity(r)
+        .map(str::to_string)
+        .with_context(|| format!("unknown entity &{};", r.as_ref()))
 }
 
 /// Reader that reports self closing tags as a Start followed by an End, so
-/// the state machines below only handle Start, End, and Text.
+/// the state machines below only handle Start, End, Text, and GeneralRef.
 fn reader(xml: &str) -> Reader<&[u8]> {
     let mut r = Reader::from_str(xml);
     r.config_mut().expand_empty_elements = true;
@@ -246,28 +258,28 @@ fn parse_clr_scheme(xml: &str) -> HashMap<String, Rgba> {
     while let Ok(ev) = reader.read_event_into(&mut buf) {
         match ev {
             Event::Start(e) => match e.local_name().as_ref() {
-                b"clrScheme" => in_scheme = true,
-                b"srgbClr" if in_scheme => {
+                "clrScheme" => in_scheme = true,
+                "srgbClr" if in_scheme => {
                     if let (Some(name), Some(c)) =
-                        (&current, attr(&e, b"val").and_then(|v| Rgba::from_hex(&v)))
+                        (&current, attr(&e, "val").and_then(|v| Rgba::from_hex(&v)))
                     {
                         out.insert(name.clone(), c);
                     }
                 }
-                b"sysClr" if in_scheme => {
+                "sysClr" if in_scheme => {
                     if let (Some(name), Some(c)) = (
                         &current,
-                        attr(&e, b"lastClr").and_then(|v| Rgba::from_hex(&v)),
+                        attr(&e, "lastClr").and_then(|v| Rgba::from_hex(&v)),
                     ) {
                         out.insert(name.clone(), c);
                     }
                 }
                 name if in_scheme => {
-                    current = Some(String::from_utf8_lossy(name).into_owned());
+                    current = Some(name.to_string());
                 }
                 _ => {}
             },
-            Event::End(e) if e.local_name().as_ref() == b"clrScheme" => break,
+            Event::End(e) if e.local_name().as_ref() == "clrScheme" => break,
             Event::Eof => break,
             _ => {}
         }
@@ -282,13 +294,16 @@ fn parse_clr_map(xml: &str) -> HashMap<String, String> {
     let mut buf = Vec::new();
     while let Ok(ev) = reader.read_event_into(&mut buf) {
         match ev {
-            Event::Start(e) if e.local_name().as_ref() == b"clrMap" => {
+            Event::Start(e) if e.local_name().as_ref() == "clrMap" => {
                 return e
                     .attributes()
                     .flatten()
                     .filter_map(|a| {
-                        let k = String::from_utf8_lossy(a.key.local_name().as_ref()).into_owned();
-                        let v = a.unescape_value().ok()?.into_owned();
+                        let k = a.key.local_name().as_ref().to_string();
+                        let v = a
+                            .normalized_value(XmlVersion::Implicit1_0)
+                            .ok()?
+                            .into_owned();
                         Some((k, v))
                     })
                     .collect();
@@ -307,8 +322,8 @@ fn parse_slide_size(xml: &str) -> Option<(f32, f32)> {
     let mut buf = Vec::new();
     while let Ok(ev) = reader.read_event_into(&mut buf) {
         match ev {
-            Event::Start(e) if e.local_name().as_ref() == b"sldSz" => {
-                let (cx, cy) = (attr_f32(&e, b"cx")?, attr_f32(&e, b"cy")?);
+            Event::Start(e) if e.local_name().as_ref() == "sldSz" => {
+                let (cx, cy) = (attr_f32(&e, "cx")?, attr_f32(&e, "cy")?);
                 // A zero side would divide every frame by zero.
                 return (cx > 0.0 && cy > 0.0).then_some((cx, cy));
             }
@@ -327,8 +342,8 @@ fn parse_rels(xml: &str) -> Vec<(String, String)> {
     let mut buf = Vec::new();
     while let Ok(ev) = reader.read_event_into(&mut buf) {
         match ev {
-            Event::Start(e) if e.local_name().as_ref() == b"Relationship" => {
-                if let (Some(t), Some(target)) = (attr(&e, b"Type"), attr(&e, b"Target")) {
+            Event::Start(e) if e.local_name().as_ref() == "Relationship" => {
+                if let (Some(t), Some(target)) = (attr(&e, "Type"), attr(&e, "Target")) {
                     out.push((t, target));
                 }
             }
@@ -365,10 +380,10 @@ struct ColorAcc {
 impl ColorAcc {
     fn on_start(&mut self, e: &BytesStart) {
         match e.local_name().as_ref() {
-            b"srgbClr" => self.rgb = attr(e, b"val").and_then(|v| Rgba::from_hex(&v)),
-            b"schemeClr" => self.scheme = attr(e, b"val"),
-            b"lumMod" => self.lum_mod = attr_u32(e, b"val"),
-            b"lumOff" => self.lum_off = attr_u32(e, b"val"),
+            "srgbClr" => self.rgb = attr(e, "val").and_then(|v| Rgba::from_hex(&v)),
+            "schemeClr" => self.scheme = attr(e, "val"),
+            "lumMod" => self.lum_mod = attr_u32(e, "val"),
+            "lumOff" => self.lum_off = attr_u32(e, "val"),
             _ => {}
         }
     }
@@ -394,14 +409,14 @@ fn parse_background(xml: &str, scheme: &ColorScheme) -> Option<Rgba> {
     while let Ok(ev) = reader.read_event_into(&mut buf) {
         match ev {
             Event::Start(e) => match e.local_name().as_ref() {
-                b"bg" => in_bg = true,
-                b"solidFill" if in_bg => in_fill = true,
+                "bg" => in_bg = true,
+                "solidFill" if in_bg => in_fill = true,
                 _ if in_fill => acc.on_start(&e),
                 _ => {}
             },
             Event::End(e) => match e.local_name().as_ref() {
-                b"bg" => return acc.resolve(scheme),
-                b"solidFill" => in_fill = false,
+                "bg" => return acc.resolve(scheme),
+                "solidFill" => in_fill = false,
                 _ => {}
             },
             Event::Eof => break,
@@ -430,18 +445,19 @@ fn notes_text(xml: &str) -> Option<String> {
     while let Ok(ev) = reader.read_event_into(&mut buf) {
         match ev {
             Event::Start(e) => match e.local_name().as_ref() {
-                b"p" => current.clear(),
-                b"br" => end_line(&mut current),
-                b"t" => in_t = true,
+                "p" => current.clear(),
+                "br" => end_line(&mut current),
+                "t" => in_t = true,
                 _ => {}
             },
             Event::End(e) => match e.local_name().as_ref() {
-                b"p" => end_line(&mut current),
-                b"t" => in_t = false,
+                "p" => end_line(&mut current),
+                "t" => in_t = false,
                 _ => {}
             },
-            Event::Text(t) if in_t => {
-                if let Ok(s) = t.unescape() {
+            Event::Text(t) if in_t => current.push_str(&t.xml10_content()),
+            Event::GeneralRef(r) if in_t => {
+                if let Ok(s) = ref_text(&r) {
                     current.push_str(&s);
                 }
             }
@@ -505,7 +521,12 @@ fn walk_slide(
             Event::End(e) => slide_end(&mut w, &e, scheme, slide_size),
             Event::Text(t) if w.in_t => {
                 if let Some(run) = w.run.as_mut() {
-                    run.text.push_str(&t.unescape()?);
+                    run.text.push_str(&t.xml10_content());
+                }
+            }
+            Event::GeneralRef(r) if w.in_t => {
+                if let Some(run) = w.run.as_mut() {
+                    run.text.push_str(&ref_text(&r)?);
                 }
             }
             Event::Eof => break,
@@ -538,7 +559,7 @@ fn title_lines(xml: &str, scheme: &ColorScheme, slide_size: (f32, f32)) -> Resul
 fn slide_start(w: &mut SlideWalk, e: &BytesStart) {
     let name = e.local_name();
     match name.as_ref() {
-        b"sp" => {
+        "sp" => {
             w.text_box = Some(TextBox {
                 frame: None,
                 paragraphs: Vec::new(),
@@ -546,18 +567,18 @@ fn slide_start(w: &mut SlideWalk, e: &BytesStart) {
             w.off = None;
             w.ext = None;
         }
-        b"xfrm" if w.text_box.is_some() => w.in_xfrm = true,
-        b"off" if w.in_xfrm => w.off = attr_f32(e, b"x").zip(attr_f32(e, b"y")),
-        b"ext" if w.in_xfrm => w.ext = attr_f32(e, b"cx").zip(attr_f32(e, b"cy")),
-        b"p" if w.text_box.is_some() => {
+        "xfrm" if w.text_box.is_some() => w.in_xfrm = true,
+        "off" if w.in_xfrm => w.off = attr_f32(e, "x").zip(attr_f32(e, "y")),
+        "ext" if w.in_xfrm => w.ext = attr_f32(e, "cx").zip(attr_f32(e, "cy")),
+        "p" if w.text_box.is_some() => {
             w.para = Some(Paragraph {
                 align: None,
                 line_spacing: None,
                 runs: Vec::new(),
             });
         }
-        b"pPr" if w.para.is_some() => {
-            let align = match attr(e, b"algn").as_deref() {
+        "pPr" if w.para.is_some() => {
+            let align = match attr(e, "algn").as_deref() {
                 Some("l") => Some(HAlign::Left),
                 Some("ctr") => Some(HAlign::Center),
                 Some("r") => Some(HAlign::Right),
@@ -567,14 +588,14 @@ fn slide_start(w: &mut SlideWalk, e: &BytesStart) {
                 p.align = align;
             }
         }
-        b"lnSpc" if w.para.is_some() => w.in_ln_spc = true,
-        b"spcPct" if w.in_ln_spc => {
-            if let (Some(p), Some(v)) = (w.para.as_mut(), attr_f32(e, b"val")) {
+        "lnSpc" if w.para.is_some() => w.in_ln_spc = true,
+        "spcPct" if w.in_ln_spc => {
+            if let (Some(p), Some(v)) = (w.para.as_mut(), attr_f32(e, "val")) {
                 p.line_spacing = Some(v / 100_000.0);
             }
         }
-        b"r" | b"fld" if w.para.is_some() => w.run = Some(Run::default()),
-        b"br" if w.breaks_are_spaces => {
+        "r" | "fld" if w.para.is_some() => w.run = Some(Run::default()),
+        "br" if w.breaks_are_spaces => {
             if let Some(p) = w.para.as_mut() {
                 p.runs.push(Run {
                     text: " ".to_string(),
@@ -583,7 +604,7 @@ fn slide_start(w: &mut SlideWalk, e: &BytesStart) {
             }
         }
         // A soft line break ends the paragraph. The next line keeps its style.
-        b"br" if w.para.is_some() => {
+        "br" if w.para.is_some() => {
             if let (Some(b), Some(p)) = (w.text_box.as_mut(), w.para.take()) {
                 w.para = Some(Paragraph {
                     align: p.align,
@@ -595,24 +616,24 @@ fn slide_start(w: &mut SlideWalk, e: &BytesStart) {
                 }
             }
         }
-        b"rPr" if w.run.is_some() => {
+        "rPr" if w.run.is_some() => {
             w.in_rpr = true;
             w.color = ColorAcc::default();
             if let Some(run) = w.run.as_mut() {
-                run.size_pt = attr_f32(e, b"sz").map(|s| s / 100.0);
-                run.bold = attr(e, b"b").map(|b| b == "1" || b == "true");
-                run.italic = attr(e, b"i").map(|i| i == "1" || i == "true");
-                run.underline = attr(e, b"u").map(|u| u != "none");
+                run.size_pt = attr_f32(e, "sz").map(|s| s / 100.0);
+                run.bold = attr(e, "b").map(|b| b == "1" || b == "true");
+                run.italic = attr(e, "i").map(|i| i == "1" || i == "true");
+                run.underline = attr(e, "u").map(|u| u != "none");
             }
         }
-        b"ln" if w.in_rpr => w.in_ln = true,
-        b"solidFill" if w.in_rpr && !w.in_ln => w.in_fill = true,
-        b"latin" if w.in_rpr => {
+        "ln" if w.in_rpr => w.in_ln = true,
+        "solidFill" if w.in_rpr && !w.in_ln => w.in_fill = true,
+        "latin" if w.in_rpr => {
             if let Some(run) = w.run.as_mut() {
-                run.font = attr(e, b"typeface");
+                run.font = attr(e, "typeface");
             }
         }
-        b"t" if w.run.is_some() => w.in_t = true,
+        "t" if w.run.is_some() => w.in_t = true,
         _ if w.in_fill => w.color.on_start(e),
         _ => {}
     }
@@ -621,7 +642,7 @@ fn slide_start(w: &mut SlideWalk, e: &BytesStart) {
 fn slide_end(w: &mut SlideWalk, e: &BytesEnd, scheme: &ColorScheme, slide_size: (f32, f32)) {
     let name = e.local_name();
     match name.as_ref() {
-        b"sp" => {
+        "sp" => {
             if let Some(b) = w.text_box.take() {
                 let has_text = b.paragraphs.iter().any(|p| !paragraph_text(p).is_empty());
                 let all_chrome = b.paragraphs.iter().all(|p| is_chrome(&paragraph_text(p)));
@@ -630,7 +651,7 @@ fn slide_end(w: &mut SlideWalk, e: &BytesEnd, scheme: &ColorScheme, slide_size: 
                 }
             }
         }
-        b"xfrm" => {
+        "xfrm" => {
             w.in_xfrm = false;
             if let (Some(b), Some((x, y)), Some((cx, cy))) = (w.text_box.as_mut(), w.off, w.ext) {
                 b.frame = Some(Frame {
@@ -641,30 +662,30 @@ fn slide_end(w: &mut SlideWalk, e: &BytesEnd, scheme: &ColorScheme, slide_size: 
                 });
             }
         }
-        b"p" => {
+        "p" => {
             if let (Some(b), Some(p)) = (w.text_box.as_mut(), w.para.take()) {
                 if !paragraph_text(&p).is_empty() {
                     b.paragraphs.push(p);
                 }
             }
         }
-        b"lnSpc" => w.in_ln_spc = false,
-        b"r" | b"fld" => {
+        "lnSpc" => w.in_ln_spc = false,
+        "r" | "fld" => {
             if let (Some(p), Some(run)) = (w.para.as_mut(), w.run.take()) {
                 if !run.text.is_empty() {
                     p.runs.push(run);
                 }
             }
         }
-        b"rPr" => {
+        "rPr" => {
             w.in_rpr = false;
             if let Some(run) = w.run.as_mut() {
                 run.color = w.color.resolve(scheme);
             }
         }
-        b"ln" => w.in_ln = false,
-        b"solidFill" => w.in_fill = false,
-        b"t" => w.in_t = false,
+        "ln" => w.in_ln = false,
+        "solidFill" => w.in_fill = false,
+        "t" => w.in_t = false,
         _ => {}
     }
 }
@@ -765,6 +786,14 @@ mod tests {
         assert_eq!(title(spaced), "Un singur Nume vreau s-aud");
         let tight = r#"<a:r><a:t>sunt,</a:t></a:r><a:br><a:rPr lang="ro-RO"/></a:br><a:r><a:t>eu vin</a:t></a:r>"#;
         assert_eq!(title(tight), "sunt, eu vin");
+    }
+
+    #[test]
+    fn entity_and_character_references_join_the_text_around_them() {
+        let body = r#"<a:r><a:t>Tom &amp; Jerry &#233;&lt;</a:t></a:r>"#;
+        assert_eq!(paragraphs(body)[0].0, "Tom & Jerry é<");
+        let xml = r#"<p:notes xmlns:p="p" xmlns:a="a"><a:p><a:r><a:t>a &amp; b</a:t></a:r></a:p></p:notes>"#;
+        assert_eq!(notes_text(xml).as_deref(), Some("a & b"));
     }
 
     #[test]

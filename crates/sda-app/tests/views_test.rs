@@ -555,8 +555,7 @@ fn status_chip_colors_follow_the_library_state_and_cuts_long_text() {
 #[test]
 fn sync_error_chip_shows_a_short_reason_and_keeps_the_full_error() {
     let mut app = app();
-    let chain =
-        "HEAD https://github.com/x/hymns.zip: https://github.com/x/hymns.zip: status code 404";
+    let chain = "HEAD https://github.com/x/hymns.zip: http status: 404";
     let _ = app.update(Msg::Synced(0, Err(chain.into())));
     assert_eq!(
         app.status.library,

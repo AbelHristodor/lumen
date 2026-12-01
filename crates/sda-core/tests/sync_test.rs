@@ -180,12 +180,12 @@ fn download_replaces_previous_library_contents() {
 
 #[test]
 fn short_reason_hides_urls_and_names_the_failure() {
-    let chain = "HEAD https://github.com/AbelHristodor/lumen/releases/latest/download/hymns.zip: https://github.com/AbelHristodor/lumen/releases/latest/download/hymns.zip: status code 404";
+    let chain = "HEAD https://github.com/AbelHristodor/lumen/releases/latest/download/hymns.zip: http status: 404";
     assert_eq!(short_reason(chain), "HTTP 404");
-    let dns = "HEAD https://github.com/x/hymns.zip: https://github.com/x/hymns.zip: Dns Failed: resolve dns name 'github.com:443': failed to lookup address information";
+    let dns = "HEAD https://github.com/x/hymns.zip: io: failed to lookup address information: nodename nor servname provided, or not known";
     assert_eq!(short_reason(dns), "network");
     assert_eq!(
-        short_reason("HEAD https://a/b: Connection Failed: tcp connect error"),
+        short_reason("HEAD https://a/b: connection failed"),
         "network"
     );
     let other = "a".repeat(60);

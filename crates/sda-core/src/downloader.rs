@@ -220,7 +220,7 @@ fn which_in_path(stem: &str) -> Option<PathBuf> {
 fn download_to(agent: &ureq::Agent, url: &str, dest: &Path) -> anyhow::Result<()> {
     let result = (|| -> anyhow::Result<()> {
         let resp = agent.get(url).call()?;
-        let mut reader = resp.into_reader();
+        let mut reader = resp.into_body().into_reader();
         let mut file = std::fs::File::create(dest)?;
         std::io::copy(&mut reader, &mut file)?;
         Ok(())
@@ -347,9 +347,10 @@ pub fn ensure_ytdlp() -> anyhow::Result<PathBuf> {
     std::fs::create_dir_all(&dir)?;
     let dest = dir.join(binary_name("yt-dlp"));
     let url = format!("https://github.com/yt-dlp/yt-dlp/releases/latest/download/{asset}");
-    let agent = ureq::AgentBuilder::new()
-        .timeout(std::time::Duration::from_secs(120))
-        .build();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(120)))
+        .build()
+        .into();
     let tmp = dir.join(format!("{}.part", binary_name("yt-dlp")));
     // GitHub releases/latest/download issues a 302 to the CDN; ureq follows
     // redirects by default (do not disable that).
@@ -368,7 +369,7 @@ fn extract_ffmpeg_from_zip(archive: &Path, dest: &Path) -> anyhow::Result<()> {
         if !entry.is_file() {
             continue;
         }
-        let name = entry.name().to_string();
+        let name = entry.name()?.to_string();
         // Match the ffmpeg binary whether it's at the archive root (macOS) or
         // nested under bin/ (Windows builds).
         if name == target || name.ends_with(&format!("/{target}")) {
@@ -410,9 +411,10 @@ pub fn ensure_ffmpeg() -> anyhow::Result<PathBuf> {
     std::fs::create_dir_all(&dir)?;
     let dest = dir.join(binary_name("ffmpeg"));
     // ffmpeg archives are tens of MB; allow a generous timeout.
-    let agent = ureq::AgentBuilder::new()
-        .timeout(std::time::Duration::from_secs(300))
-        .build();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(300)))
+        .build()
+        .into();
     let tmp = dir.join(format!("{}.part", binary_name("ffmpeg")));
     if packaging == FfmpegPackaging::Raw {
         download_to(&agent, &url, &tmp)?;
