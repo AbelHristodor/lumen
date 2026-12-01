@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.4.2
 
 ### Fixes
 
