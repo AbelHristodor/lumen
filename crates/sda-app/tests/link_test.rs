@@ -66,11 +66,14 @@ fn links_only_system_libraries() {
     // An import table names its DLL in plain ASCII, so a dynamic VC++
     // runtime cannot hide. A clean Windows install has no VCRUNTIME140.dll.
     // shortcut: a byte search also fails on the name in a string literal,
-    // parse the PE import table if that ever happens.
+    // parse the PE import table if a dependency ever carries one.
     let bytes = std::fs::read(std::env::current_exe().unwrap()).unwrap();
-    let needle = b"VCRUNTIME140.dll";
+    // Built at run time, and kept out of the message, so this test's own
+    // text does not put the name in the binary.
+    let needle = "VCRUNTIME-140.dll".replace('-', "");
+    let needle = needle.as_bytes();
     assert!(
         !bytes.windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle)),
-        "the binary imports VCRUNTIME140.dll"
+        "the binary imports the Visual C++ runtime DLL"
     );
 }
