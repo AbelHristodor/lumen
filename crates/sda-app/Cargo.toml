@@ -19,16 +19,16 @@ wgpu = { version = "27", default-features = false }
 tokio = { version = "1", features = ["rt", "time"] }
 cosmic-text = "0.15"
 display-info = "0.5"
-rfd = "0.17"
+rfd = "0.18"
 open = "5"
-ureq = "2"
+ureq = "3"
 sys-locale = "0.3"
 tempfile = "3"
 anyhow = { workspace = true }
 serde = { workspace = true }
 log = "0.4"
 env_logger = "0.11"
-flexi_logger = "0.31"
+flexi_logger = "0.32"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff"] }
 
 [dev-dependencies]

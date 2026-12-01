@@ -920,12 +920,14 @@ fn thumbnail(url: String) -> Task<Msg> {
         async move {
             tokio::task::spawn_blocking(move || {
                 let mut bytes = Vec::new();
-                ureq::AgentBuilder::new()
-                    .timeout(Duration::from_secs(30))
+                ureq::Agent::config_builder()
+                    .timeout_global(Some(Duration::from_secs(30)))
                     .build()
+                    .new_agent()
                     .get(&url)
                     .call()
                     .ok()?
+                    .into_body()
                     .into_reader()
                     .read_to_end(&mut bytes)
                     .ok()?;

@@ -169,7 +169,7 @@ fn render_libreoffice(exe: &Path, pptx: &Path, out_dir: &Path, size: (u32, u32))
 /// Rasterize each page of the PDF to out_dir/<n>.png with width size.0.
 fn pdf_to_pngs(pdf_path: &Path, out_dir: &Path, size: (u32, u32)) -> Result<()> {
     let bytes = std::fs::read(pdf_path).with_context(|| pdf_path.display().to_string())?;
-    // hayro 0.8 exposes the document as hayro::hayro_syntax::Pdf and a free
+    // hayro exposes the document as hayro::hayro_syntax::Pdf and a free
     // hayro::render function that returns a vello Pixmap with its own png
     // encoder, so the image crate is not needed on this path.
     let pdf = hayro::hayro_syntax::Pdf::new(bytes).map_err(|e| anyhow::anyhow!("{e:?}"))?;

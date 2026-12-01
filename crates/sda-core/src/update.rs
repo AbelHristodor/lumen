@@ -99,25 +99,26 @@ pub fn check_and_stage_update() -> Result<UpdateOutcome> {
             .show_download_progress(false)
             .show_output(false);
         if let Some((target, marker)) = portable {
-            builder.target(target).identifier(marker);
+            builder.target(target).asset_identifier(marker);
         }
         let updater = builder.build()?;
         let latest = updater.get_latest_release()?;
-        if !self_update::version::bump_is_greater(current, &latest.version)? {
+        let Some(latest) = latest.latest().map(|r| r.version().to_string()) else {
+            return Ok(UpdateOutcome::UpToDate);
+        };
+        if !self_update::version::bump_is_greater(current, &latest)? {
             return Ok(UpdateOutcome::UpToDate);
         }
         // `update` skips major bumps, so those fall through to Available.
         if portable.is_some() && exe_dir_writable() {
             let status = updater.update()?;
-            if status.updated() {
+            if status.is_updated() {
                 return Ok(UpdateOutcome::Updated {
                     version: status.version().to_string(),
                 });
             }
         }
-        Ok(UpdateOutcome::Available {
-            version: latest.version,
-        })
+        Ok(UpdateOutcome::Available { version: latest })
     })();
 
     match result {
