@@ -19,6 +19,13 @@ on:
 permissions:
   contents: write
 
+# One release at a time. A second run waits for the first. It does not
+# cancel it, because a run stopped while it publishes leaves a release with
+# some of its files missing.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   test:
     name: Test ${{ matrix.os }}

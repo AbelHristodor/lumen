@@ -65,6 +65,11 @@ edition 2024 and let chains.
     `.tar.gz`. `packaging/linux/lumen.desktop` is the menu entry.
   - `release` adds `SHA256SUMS.txt` and takes the notes from the matching
     `CHANGELOG.md` section.
+- `.github/workflows/ci.yml` runs the tests and clippy on every pull request
+  and on every push to `main`. A push to another branch starts no run, so a
+  branch is tested once it has a pull request. A newer commit cancels the
+  older run of the same pull request or branch. Release runs go one at a
+  time. A second one waits and never cancels the first.
 - Self update in `update.rs` downloads only the portable files, matched by
   `portable_asset`. The macOS app, AppImage, deb, rpm, or a folder it cannot
   write report `UpdateOutcome::Available` and the chip opens the release
