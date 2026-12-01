@@ -5,6 +5,7 @@
 ### Fixes
 
 - The macOS app no longer quits at launch on a Mac without Homebrew. The Apple Silicon build needed Homebrew's liblzma, which now ships inside the app.
+- History rows open again after the move to downloaded hymnals. A row from an older version finds its hymn by number and title. The rows no longer show a date, so long titles fit.
 
 ## v2.4.1
 

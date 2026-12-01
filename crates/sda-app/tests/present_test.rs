@@ -319,6 +319,49 @@ fn history_card_lists_and_opens_hymns() {
     assert_eq!(hymn.path, path);
 }
 
+/// History written by an older version names files that moved. Installing
+/// an index points those rows at the hymn with the same number and title,
+/// saves them, and the row opens the hymn.
+#[test]
+fn a_history_row_with_a_moved_file_is_relinked_when_the_index_arrives() {
+    use sda_app::msg::Handoff;
+    use sda_core::search::Searcher;
+    let mut app = app();
+    let _ = app.update(Msg::Search("150".into()));
+    let _ = app.update(Msg::GoLive);
+    let real = app.core.history[0].path.clone();
+    app.core.history[0].path = "/old/hymns/100-199/150.pptx".into();
+    app.core.history.push(sda_core::history::HistoryEntry {
+        path: "/old/hymns/1-99/001.pptx".into(),
+        number: Some("1".into()),
+        title: "Not in the index".into(),
+        opened_at: 0,
+    });
+    let before = std::fs::read_to_string(&app.core.paths.history).ok();
+
+    let fixtures = std::path::Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../sda-core/tests/fixtures"
+    ));
+    let hymns = sda_core::index::refresh_index(fixtures, "test", &[]);
+    let generation = app.core.next_index_gen();
+    let _ = app.update(Msg::Reindexed(generation, Ok(Handoff::new(Searcher::new(hymns)))));
+
+    assert_eq!(app.core.history[0].path, real, "same number and title");
+    assert_eq!(
+        app.core.history[1].path.to_str(),
+        Some("/old/hymns/1-99/001.pptx"),
+        "no hymn with that title, the row stays as it was"
+    );
+    let after = std::fs::read_to_string(&app.core.paths.history).unwrap();
+    assert_ne!(before.as_deref(), Some(after.as_str()), "saved");
+    assert!(after.contains("150.pptx") && !after.contains("100-199"));
+
+    let _ = app.update(Msg::Search("@@@@@@".into()));
+    let _ = app.update(Msg::Present(PresentMsg::OpenHistory(real.clone())));
+    assert_eq!(sda_app::state::present::selected_hymn(&app).unwrap().1.path, real);
+}
+
 /// An app whose library is one text hymn in a temp folder, with a
 /// converter detected.
 fn text_app() -> (tempfile::TempDir, App) {

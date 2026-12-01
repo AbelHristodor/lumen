@@ -477,6 +477,24 @@ pub fn hit_position(app: &App, path: &Path) -> Option<usize> {
         .position(|&i| searcher.entry(i).is_some_and(|h| h.path == path))
 }
 
+/// Point history rows whose file moved, as after the move to downloaded
+/// hymnals, at the indexed hymn with the same number and title. Saves when
+/// any row moved.
+pub fn relink_history(app: &mut App) {
+    let Some(searcher) = app.core.searcher.as_ref() else {
+        return;
+    };
+    let moved = history::relink(&mut app.core.history, |e| {
+        if searcher.has_path(&e.path) {
+            return None;
+        }
+        searcher.path_of(e.number.as_deref(), &e.title).map(Path::to_path_buf)
+    });
+    if moved {
+        app.core.save_history();
+    }
+}
+
 /// Select the hymn at `path`. When the current hits do not hold it, search
 /// its number so it does, then select the hit.
 pub fn select_history(app: &mut App, path: &Path) {
