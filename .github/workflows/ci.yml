@@ -1,8 +1,16 @@
 name: CI
 
+# A branch gets its run from its pull request. A push starts a run only on
+# main, so one commit of a pull request does not run twice.
 on:
   push:
+    branches: [main]
   pull_request:
+
+# A newer commit on the same pull request or branch cancels the older run.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
