@@ -431,13 +431,7 @@ fn downloader(app: &App) -> Element<'_, Msg> {
             head = head.push(image(h.clone()).width(160));
         }
         col = col.push(head.push(text(&p.title).size(15)));
-        let mut qualities = row![
-            text(&s.videos_quality)
-                .size(13)
-                .color(ui_theme::palette().muted)
-        ]
-        .spacing(ui_theme::SPACING / 2.0)
-        .align_y(Alignment::Center);
+        let mut qualities = row![].spacing(ui_theme::SPACING / 2.0);
         for q in &p.qualities {
             let active = v.format_id.as_deref() == Some(q.format_id.as_str());
             qualities = qualities.push(
@@ -447,7 +441,21 @@ fn downloader(app: &App) -> Element<'_, Msg> {
                     .on_press(Msg::Videos(VideosMsg::Quality(q.format_id.clone()))),
             );
         }
-        col = col.push(qualities);
+        // A video can offer eight qualities and the panel fits about four,
+        // so they wrap. The label takes the padding of a button to sit on
+        // the first line.
+        col = col.push(
+            row![
+                container(
+                    text(&s.videos_quality)
+                        .size(13)
+                        .color(ui_theme::palette().muted)
+                )
+                .padding([6, 0]),
+                qualities.wrap().vertical_spacing(ui_theme::SPACING / 2.0),
+            ]
+            .spacing(ui_theme::SPACING / 2.0),
+        );
     }
 
     let dir = videos::dir(app).to_string_lossy().into_owned();
