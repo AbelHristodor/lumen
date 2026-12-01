@@ -34,6 +34,64 @@ fn quality_radio_sets_format_id() {
     assert_eq!(app.videos.format_id.as_deref(), Some("136"));
 }
 
+/// The Media tab after a probe that offers `labels` as its qualities.
+fn app_with_qualities(labels: &[&str]) -> App {
+    use sda_core::downloader::{Probe, Quality};
+    let mut app = videos_app();
+    let probe = Probe {
+        title: "A long video".into(),
+        thumbnail: None,
+        duration_secs: None,
+        qualities: labels
+            .iter()
+            .map(|l| Quality {
+                label: (*l).into(),
+                height: l.trim_end_matches('p').parse().unwrap(),
+                format_id: (*l).into(),
+                size_bytes: None,
+            })
+            .collect(),
+    };
+    let _ = app.update(Msg::Videos(VideosMsg::Url("https://youtu.be/x".into())));
+    let _ = app.update(Msg::Videos(VideosMsg::Probed(Ok(probe))));
+    app
+}
+
+/// A YouTube video offers up to eight qualities. The side panel fits about
+/// four in a line, so the rest must wrap. A row that does not wrap squeezes
+/// the last labels to no width and their text is then drawn over the edge.
+#[test]
+fn every_quality_of_a_long_list_is_whole_and_inside_the_panel() {
+    const LABELS: [&str; 8] = [
+        "2160p", "1440p", "1080p", "720p", "480p", "360p", "240p", "144p",
+    ];
+    let app = app_with_qualities(&LABELS);
+    let mut ui = Simulator::new(app.view_operator());
+    // The folder button sits at the right edge of the same card.
+    let choose = ui.find(&*app.core.strings.choose).unwrap().bounds();
+    let edge = choose.x + choose.width;
+    for label in LABELS {
+        let b = ui.find(label).unwrap().bounds();
+        // The width the label takes when it is the only one.
+        let alone = app_with_qualities(&[label]);
+        let natural = Simulator::new(alone.view_operator())
+            .find(label)
+            .unwrap()
+            .bounds()
+            .width;
+        assert!(
+            (b.width - natural).abs() < 0.5,
+            "{label} is {:.0} wide, it needs {natural:.0}",
+            b.width
+        );
+        assert!(
+            b.x + b.width <= edge,
+            "{label} ends at {:.0}, past the panel content at {edge:.0}",
+            b.x + b.width
+        );
+    }
+}
+
 #[test]
 fn download_button_disabled_until_probed() {
     let app = videos_app();

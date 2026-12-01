@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- The quality buttons of a video download wrap onto a second line. A video with five or more qualities pushed them over the edge of the panel.
+
 ## v2.4.2
 
 ### Fixes
