@@ -3,7 +3,8 @@ use iced::{Settings, Size};
 use iced_test::{Simulator, selector};
 use sda_app::msg::BibleMsg;
 use sda_app::{App, Msg, Tab};
-use sda_core::bible::{self, Bible};
+use sda_core::bible::{self, Bible, Coverage, VersionInfo};
+use sda_core::i18n::Language;
 use sda_core::present::Source;
 use sda_core::theme::Prop;
 use std::collections::BTreeSet;
@@ -446,7 +447,6 @@ fn escape_clears_the_selection_then_closes_the_dialog() {
 #[test]
 fn bibles_dialog_filter_narrows_the_list() {
     use sda_app::view::bible::filtered_versions;
-    use sda_core::bible::VersionInfo;
     let mut app = app();
     let v = |code: &str, lang: &str, name: &str| VersionInfo {
         code: code.into(),
@@ -461,13 +461,97 @@ fn bibles_dialog_filter_narrows_the_list() {
         v("ro_vdc", "Romanian", "Versiunea Dumitru Cornilescu"),
         v("it_riveduta", "Italian", "Riveduta"),
     ];
-    assert_eq!(filtered_versions(&app.bible).len(), 3);
+    assert_eq!(filtered_versions(&app.bible, Language::En).len(), 3);
     app.bible.manage_filter = "roman".into();
-    assert_eq!(filtered_versions(&app.bible)[0].code, "ro_vdc");
+    assert_eq!(
+        filtered_versions(&app.bible, Language::En)[0].code,
+        "ro_vdc"
+    );
     app.bible.manage_filter = "KJV".into();
-    assert_eq!(filtered_versions(&app.bible)[0].code, "en_kjv");
+    assert_eq!(
+        filtered_versions(&app.bible, Language::En)[0].code,
+        "en_kjv"
+    );
     app.bible.manage_filter = "cornilescu".into();
-    assert_eq!(filtered_versions(&app.bible).len(), 1);
+    assert_eq!(filtered_versions(&app.bible, Language::En).len(), 1);
+}
+
+fn entry(code: &str, lang: &str, abbr: &str, coverage: Option<Coverage>) -> VersionInfo {
+    VersionInfo {
+        code: code.into(),
+        language: lang.into(),
+        name: format!("Name {abbr}"),
+        abbreviation: abbr.into(),
+        public_domain: None,
+        coverage,
+    }
+}
+
+#[test]
+fn the_dialog_lists_the_app_language_first() {
+    use sda_app::view::bible::filtered_versions;
+    let mut app = app();
+    app.bible.index = vec![
+        entry("en_kjv", "English", "KJV", None),
+        entry("ro_ntr", "Romanian", "NTR", None),
+        entry("ro_vdc", "Romanian", "VDC", None),
+        entry("it_x", "Italian", "X", None),
+    ];
+    let codes = |lang| -> Vec<String> {
+        filtered_versions(&app.bible, lang)
+            .iter()
+            .map(|v| v.code.clone())
+            .collect()
+    };
+    assert_eq!(codes(Language::Ro), ["ro_ntr", "ro_vdc", "en_kjv", "it_x"]);
+    assert_eq!(codes(Language::En), ["en_kjv", "ro_ntr", "ro_vdc", "it_x"]);
+}
+
+#[test]
+fn the_dialog_draws_200_rows_and_then_the_hint() {
+    let mut app = app();
+    app.bible.index = (0..1048)
+        .map(|i| entry(&format!("aa_v{i:04}"), "L", &format!("V{i:04}"), None))
+        .collect();
+    app.bible
+        .index
+        .push(entry("ro_ntr", "Romanian", "NTR", None));
+    app.bible.manage_open = true;
+    let hint = app.core.strings.bible_narrow_hint.clone();
+    {
+        let mut ui = Simulator::new(app.view_operator());
+        assert!(ui.find("V0199").is_ok());
+        assert!(ui.find("V0200").is_err());
+        assert!(ui.find(hint.as_str()).is_ok());
+    }
+    app.bible.manage_filter = "ro_ntr".into();
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find("NTR").is_ok());
+    assert!(ui.find(hint.as_str()).is_err());
+}
+
+#[test]
+fn the_dialog_flags_coverage() {
+    let mut app = app();
+    app.bible.manage_open = true;
+    app.bible.index = vec![
+        entry("en_a", "English", "A", Some(Coverage::Nt)),
+        entry("en_b", "English", "B", Some(Coverage::Partial)),
+    ];
+    {
+        let mut ui = Simulator::new(app.view_operator());
+        assert!(ui.find("New Testament").is_ok());
+        assert!(ui.find("Incomplete").is_ok());
+    }
+    app.bible.index = vec![
+        entry("en_c", "English", "C", Some(Coverage::Full)),
+        entry("en_d", "English", "D", None),
+        entry("en_e", "English", "E", Some(Coverage::Other)),
+    ];
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find("Name E").is_ok());
+    assert!(ui.find("New Testament").is_err());
+    assert!(ui.find("Incomplete").is_err());
 }
 
 /// The fixture under another code. A worker loads it the same way.

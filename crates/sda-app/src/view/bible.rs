@@ -16,9 +16,10 @@ use iced::widget::{
 };
 use iced::{Alignment, Element, Fill};
 use sda_core::bible::{
-    MAX_VERSIONS, Reference, SEPARATOR_SYMBOLS, VersionInfo, book_name, format_reference, has_book,
+    Coverage, MAX_VERSIONS, Reference, SEPARATOR_SYMBOLS, VersionInfo, book_name, format_reference,
+    has_book,
 };
-use sda_core::i18n::Strings;
+use sda_core::i18n::{Language, Strings};
 use sda_core::resolve::SlideContent;
 use std::fmt;
 
@@ -662,7 +663,7 @@ fn manage_modal(app: &App) -> Element<'_, Msg> {
         .height(120)
         .into()
     } else {
-        scrollable(gutter(version_list(s, st)))
+        scrollable(gutter(version_list(s, st, app.core.language)))
             .direction(thin_scrollbar())
             .into()
     };
@@ -681,11 +682,15 @@ fn manage_modal(app: &App) -> Element<'_, Msg> {
     .into()
 }
 
+/// Rows the Bibles dialog draws at most. A longer list stalls the layout.
+pub const MAX_ROWS: usize = 200;
+
 /// Versions whose name, abbreviation, language, or code contain the filter,
-/// accents and case ignored.
-pub fn filtered_versions(st: &BibleState) -> Vec<&VersionInfo> {
+/// accents and case ignored. Versions in `app_lang` come first.
+pub fn filtered_versions(st: &BibleState, app_lang: Language) -> Vec<&VersionInfo> {
     let q = sda_core::fold::fold(st.manage_filter.trim());
-    st.index
+    let mut out: Vec<&VersionInfo> = st
+        .index
         .iter()
         .filter(|v| {
             q.is_empty()
@@ -693,13 +698,17 @@ pub fn filtered_versions(st: &BibleState) -> Vec<&VersionInfo> {
                     .iter()
                     .any(|f| sda_core::fold::fold(f).contains(&q))
         })
-        .collect()
+        .collect();
+    // A stable sort keeps the index order inside each group.
+    out.sort_by_key(|v| sda_core::hymnal::language_code(&v.code) != app_lang.code());
+    out
 }
 
-fn version_list<'a>(s: &'a Strings, st: &'a BibleState) -> Element<'a, Msg> {
+fn version_list<'a>(s: &'a Strings, st: &'a BibleState, app_lang: Language) -> Element<'a, Msg> {
     let mut col = Column::new().spacing(6);
     let mut language: Option<&str> = None;
-    for v in filtered_versions(st) {
+    let versions = filtered_versions(st, app_lang);
+    for v in versions.iter().take(MAX_ROWS) {
         if language != Some(v.language.as_str()) {
             language = Some(&v.language);
             col = col.push(
@@ -710,6 +719,13 @@ fn version_list<'a>(s: &'a Strings, st: &'a BibleState) -> Element<'a, Msg> {
             );
         }
         col = col.push(version_row(s, st, v));
+    }
+    if versions.len() > MAX_ROWS {
+        col = col.push(
+            text(&s.bible_narrow_hint)
+                .size(12)
+                .color(ui_theme::palette().muted),
+        );
     }
     col.into()
 }
@@ -723,6 +739,16 @@ fn version_row<'a>(s: &'a Strings, st: &'a BibleState, v: &'a VersionInfo) -> El
         } else {
             &s.bible_restricted
         };
+        container(text(label.as_str()).size(11))
+            .padding([2, 8])
+            .style(ui_theme::chip)
+    });
+    let coverage = match v.coverage {
+        Some(Coverage::Nt) => Some(&s.bible_new_testament),
+        Some(Coverage::Partial) => Some(&s.bible_incomplete),
+        _ => None,
+    }
+    .map(|label| {
         container(text(label.as_str()).size(11))
             .padding([2, 8])
             .style(ui_theme::chip)
@@ -748,7 +774,7 @@ fn version_row<'a>(s: &'a Strings, st: &'a BibleState, v: &'a VersionInfo) -> El
     ]
     .spacing(ui_theme::SPACING)
     .align_y(Alignment::Center);
-    if let Some(chip) = license {
+    for chip in [coverage, license].into_iter().flatten() {
         r = r.push(chip);
     }
     r.push(action).into()
