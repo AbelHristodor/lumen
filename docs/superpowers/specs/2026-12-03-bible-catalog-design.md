@@ -241,9 +241,10 @@ has no entry.
 
 `python3 tools/bibles.py build <xml dir>`
 
-For every entry that has no `bibles/<code>.zip` it converts the source file
-from the folder, writes the zip into `bibles` and sets `coverage` in the
-index. An entry that already has its zip is left alone and its source file
+For every entry that has no `bibles/<code>.zip` or no `coverage` it
+converts the source file from the folder, writes the zip into `bibles` and
+sets `coverage` in the index. A zip with no `coverage` is what a build that
+died half way leaves. Every other entry is left alone and its source file
 is not needed. `--all` converts every entry again. An entry with an empty
 code or a missing source file fails the build before anything is written.
 
