@@ -53,10 +53,15 @@ state nothing.
   New Testament only file has books 40 to 66.
 - A missing verse is stored as an empty `verse` element.
 - Files carry no book names and no language code.
-- The `bible` element has no fixed attributes. The display text is in one of
-  `translation` or `language` or `name` or `bible` or `title`. The copyright
-  text is in `status` or `version` or `Copyright` or `copyright`. 874 files
-  have a `link` to bible.com that ends in the short name such as
+- The `bible` element has no fixed attributes. Across the 1048 files it
+  uses `translation` and `language` and `name` and `bible` and `title` and
+  `status` and `version` and `info` and `Copyright` and `copyright` and
+  `site` and `link`. Every file has at least one of the first five.
+- 16 files have a `bible` attribute. There `bible` is the display text and
+  `translation` holds the copyright text. `IbanBible.xml` is one.
+- Some files have two copyright attributes. `Gujarati2016Bible.xml` has
+  `status` and `Copyright`.
+- 874 files have a `link` to bible.com that ends in the short name such as
   `.../GEN.19.NTR`.
 - Nine files were parsed in full. All 1048 headers were read.
 - A GitHub release holds at most 1000 files.
@@ -126,8 +131,13 @@ Rules for a new entry:
 - `code` is the language code plus `_` plus the abbreviation in lower case
   with other characters removed. On a clash the qualifier is appended. On a
   second clash a counter is appended.
-- `name` is the display text of the header as it is.
-- `copyright` is the copyright text of the header or an empty string.
+- `name` is the first attribute present in this order: `bible` then `title`
+  then `name` then `language` then `translation`. The ends are trimmed and
+  a trailing ` - No Year` is removed.
+- `copyright` joins with one space every attribute present in this order:
+  `status` then `Copyright` then `copyright` then `version` then `info`.
+  When the file has a `bible` attribute its `translation` is added last. It
+  is an empty string when none is present. `site` is ignored.
 - `public_domain` is `true` when the copyright text says public domain. It
   is `false` when the text states a copyright or a Creative Commons
   license or reserved rights. Else it is `null`.
@@ -197,7 +207,9 @@ The workflow `publish.yml` gets a path filter so it runs only when
 `hymnals/**` or its own file changes.
 
 The README of lumen-assets gets a Bibles section. It names the source and
-says that the copyright of each version belongs to its owner.
+says that the copyright of each version belongs to its owner. Its
+Publishing section is corrected. It says today that every push to `main`
+publishes the hymnals.
 
 ## Part 2. Lumen
 
@@ -276,6 +288,7 @@ Released apps keep reading thiagobodruk. Nothing breaks for them.
 - Only `ro_vdc` and `en_kjv` keep their old codes. Other old files stay on
   disk and keep working under their old code.
 - Creative Commons counts as not public domain for the chip.
+- The order of header attributes for `name` and `copyright`.
 - The dialog caps the list at 200 rows.
 - thiagobodruk is removed from the app and not kept as a second source.
 
