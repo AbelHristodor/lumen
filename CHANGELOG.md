@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Bible
+
+- Over a thousand Bible versions in more than 200 languages, from the Lumen Bible library. Versions in the app language come first in the Bibles dialog.
+- A version with only the New Testament or with missing books is marked in the Bibles dialog.
+- The book list shows only the books a version has.
+
 ## v2.4.3
 
 ### Fixes
