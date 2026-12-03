@@ -293,6 +293,17 @@ pub fn open_video(file: PathBuf, max: (u32, u32)) -> Task<Msg> {
     })
 }
 
+/// Open the sound of deck item `id` in the music player. It has no
+/// picture, so the frame size is the smallest.
+pub fn open_music(id: u64, file: PathBuf) -> Task<Msg> {
+    Task::perform(blocking(move || open_player(&file, (2, 2))), move |r| {
+        Msg::Videos(crate::msg::VideosMsg::MusicOpened(
+            id,
+            r.and_then(|inner| inner),
+        ))
+    })
+}
+
 /// Open the player the live video slide waits for. `Task::none()` when no
 /// slide waits.
 pub fn live_video(live: &mut LiveState, max: (u32, u32)) -> Task<Msg> {

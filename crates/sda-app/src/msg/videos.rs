@@ -63,6 +63,8 @@ pub enum VideosMsg {
     PptxRendered(u64, Result<Vec<Bitmap>, String>),
     /// The player for the picked file, or why it could not open.
     Opened(Result<Arc<sda_media::Player>, String>),
+    /// The music player for the sound row with this id, or why it could not open.
+    MusicOpened(u64, Result<Arc<sda_media::Player>, String>),
     /// Play or pause the preview player, which is the live one once presented.
     Toggle,
     /// The seek slider moved. Only stored, the seek waits for release.

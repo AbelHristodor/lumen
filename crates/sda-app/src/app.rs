@@ -183,6 +183,7 @@ impl App {
         self.live.player = None;
         self.live.video = None;
         self.videos.player = None;
+        self.videos.music = None;
         self.themes.preview.player = None;
         self.themes.preview.video = None;
     }

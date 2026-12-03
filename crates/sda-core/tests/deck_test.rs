@@ -34,14 +34,15 @@ fn an_image_and_a_video_are_one_slide_and_a_pptx_starts_empty() {
 }
 
 #[test]
-fn a_sound_is_one_video_slide() {
+fn a_sound_has_no_slide_and_the_deck_skips_it() {
     let mut d = Deck::default();
+    d.push(PathBuf::from("a.jpg"), Kind::Image);
     let id = d.push(PathBuf::from("song.mp3"), Kind::Audio);
+    assert!(d.items()[d.index_of(id).unwrap()].slides.is_empty());
     assert_eq!(
         d.slides(),
-        vec![SlideContent::Video(PathBuf::from("song.mp3"))]
+        vec![SlideContent::Image(PathBuf::from("a.jpg"))]
     );
-    assert_eq!(d.slide_range(d.index_of(id).unwrap()), 0..1);
 }
 
 #[test]

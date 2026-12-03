@@ -48,16 +48,16 @@ impl Deck {
         self.items.is_empty()
     }
 
-    /// Add `path` at the end. An image, a video and a sound have their one
-    /// slide at once. A sound is a `Video` slide so live plays it on black.
+    /// Add `path` at the end. An image and a video have their one slide at
+    /// once. A sound has no slide. It plays in the music player instead.
     /// A pptx gets its slides when it is parsed.
     pub fn push(&mut self, path: PathBuf, kind: Kind) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
         let slides = match kind {
             Kind::Image => vec![SlideContent::Image(path.clone())],
-            Kind::Video | Kind::Audio => vec![SlideContent::Video(path.clone())],
-            Kind::Pptx => Vec::new(),
+            Kind::Video => vec![SlideContent::Video(path.clone())],
+            Kind::Audio | Kind::Pptx => Vec::new(),
         };
         self.items.push(Item {
             id,

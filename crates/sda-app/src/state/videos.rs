@@ -47,6 +47,17 @@ pub struct Drag {
     pub before: Vec<u64>,
 }
 
+/// The sound loaded in the music player of the Live strip.
+pub struct Music {
+    /// The deck item it belongs to.
+    pub id: u64,
+    pub path: PathBuf,
+    /// `None` while it opens.
+    pub player: Option<Arc<sda_media::Player>>,
+    /// Seconds under the music seek bar while it is dragged.
+    pub scrub: Option<f32>,
+}
+
 pub struct VideosState {
     pub url: String,
     pub probe: Option<Probe>,
@@ -97,6 +108,9 @@ pub struct VideosState {
     pub volume: f32,
     /// Seconds under the seek slider while it is dragged.
     pub scrub: Option<f32>,
+    /// The sound row loaded in the music player. Only another sound row
+    /// replaces it.
+    pub music: Option<Music>,
     /// The resolved first page of the previewed pptx by item id and theme
     /// key, so the renderer sees one `Arc` and keeps its texture.
     preview_text: Mutex<Option<(PreviewKey, Arc<ResolvedSlide>)>>,
@@ -134,6 +148,7 @@ impl Default for VideosState {
             error: None,
             volume: 1.0,
             scrub: None,
+            music: None,
             preview_text: Mutex::new(None),
         }
     }
@@ -237,15 +252,17 @@ pub fn preview_scene(app: &App) -> Option<Arc<sda_render::Scene>> {
 }
 
 /// True while the selected item is still getting ready for its preview:
-/// a video or a sound that opens, an image that decodes, a pptx that loads.
+/// a video that opens, an image that decodes, a pptx that loads. A sound
+/// has no preview.
 pub fn preview_waiting(app: &App) -> bool {
     let v = &app.videos;
     let Some(item) = v.selected.and_then(|i| v.deck.items().get(i)) else {
         return false;
     };
-    item.error.is_none()
+    item.kind != Kind::Audio
+        && item.error.is_none()
         && v.error.is_none()
-        && (v.opening || !matches!(item.kind, Kind::Video | Kind::Audio))
+        && (v.opening || item.kind != Kind::Video)
 }
 
 fn selected_path(app: &App) -> Option<PathBuf> {
@@ -425,13 +442,16 @@ fn page_thumb(page: &RgbaImage) -> RgbaImage {
 }
 
 /// Select row `i` and get its preview ready. A video opens a preview
-/// player, or shares the live one when it is the live slide.
+/// player, or shares the live one when it is the live slide. A sound
+/// loads the music player instead.
 fn select(app: &mut App, i: usize) -> Task<Msg> {
     let Some(item) = app.videos.deck.items().get(i) else {
         return Task::none();
     };
-    let video = matches!(item.kind, Kind::Video | Kind::Audio) && item.error.is_none();
-    let path = item.path.clone();
+    let ok = item.error.is_none();
+    let sound = item.kind == Kind::Audio && ok;
+    let video = item.kind == Kind::Video && ok;
+    let (id, path) = (item.id, item.path.clone());
     let live = app
         .live
         .player
@@ -445,7 +465,16 @@ fn select(app: &mut App, i: usize) -> Task<Msg> {
     if !video {
         v.player = None;
         v.opening = false;
-        return Task::none();
+        if !sound || v.music.as_ref().is_some_and(|m| m.id == id) {
+            return Task::none();
+        }
+        v.music = Some(Music {
+            id,
+            path: path.clone(),
+            player: None,
+            scrub: None,
+        });
+        return crate::workers::open_music(id, path);
     }
     if let Some(p) = live {
         v.player = Some(p);
@@ -483,6 +512,9 @@ fn remove(app: &mut App, i: usize) -> Task<Msg> {
     };
     let v = &mut app.videos;
     v.confirm_clear = false;
+    if v.music.as_ref().is_some_and(|m| m.id == item.id) {
+        v.music = None;
+    }
     v.thumbs.remove(&item.id);
     v.durations.remove(&item.id);
     let pages = item.slides.iter().filter_map(|s| match s {
@@ -758,6 +790,7 @@ pub fn update(app: &mut App, msg: VideosMsg) -> Task<Msg> {
             v.player = None;
             v.opening = false;
             v.error = None;
+            v.music = None;
         }
         VideosMsg::ImageLoaded(id, result) => {
             v.loading = false;
@@ -853,6 +886,23 @@ pub fn update(app: &mut App, msg: VideosMsg) -> Task<Msg> {
             if v.opening {
                 v.opening = false;
                 v.error = Some(e);
+            }
+        }
+        // A result for a sound that is no longer loaded is dropped.
+        VideosMsg::MusicOpened(id, Ok(player)) => {
+            if let Some(m) = v
+                .music
+                .as_mut()
+                .filter(|m| m.id == id && m.player.is_none())
+            {
+                player.set_volume(v.volume);
+                m.player = Some(player);
+            }
+        }
+        VideosMsg::MusicOpened(id, Err(e)) => {
+            if v.music.as_ref().is_some_and(|m| m.id == id) {
+                v.music = None;
+                fail(app, id, e);
             }
         }
         VideosMsg::Toggle => {

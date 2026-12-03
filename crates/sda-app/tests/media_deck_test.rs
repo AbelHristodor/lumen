@@ -674,19 +674,6 @@ fn a_probe_for_a_removed_video_row_is_dropped() {
 }
 
 #[test]
-fn a_sound_is_a_row_that_opens_a_player_like_a_video() {
-    let mut app = app();
-    add(&mut app, &["a.jpg", "song.mp3"]);
-    let item = &app.videos.deck.items()[1];
-    assert_eq!(item.kind, sda_core::media::Kind::Audio);
-    assert_eq!(app.videos.deck.slides().len(), 2);
-    assert!(!app.videos.opening, "the image row opens no player");
-    let _ = app.update(v(VideosMsg::Select(1)));
-    assert!(app.videos.opening, "the sound row opens a player");
-    assert_eq!(app.videos.selected, Some(1));
-}
-
-#[test]
 fn a_sound_probe_stores_the_duration_and_no_thumb() {
     let mut app = app();
     add(&mut app, &["song.mp3"]);
