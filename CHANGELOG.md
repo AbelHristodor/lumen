@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.4.4
 
 ### Media
 
