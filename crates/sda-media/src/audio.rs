@@ -321,4 +321,18 @@ mod tests {
         drop(feeder);
         assert!(tx.send(vec![0.0, 0.0]).is_err(), "the receiver is gone");
     }
+
+    #[test]
+    fn a_stream_that_closes_with_no_chunk_ends_the_feeder() {
+        let (pcm, _clock) = pcm(&[]);
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<f32>>(1);
+        drop(tx);
+        let feeder = Feeder::start(pcm.queue.clone(), rx).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(1);
+        while !feeder.done() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(feeder.done(), "an empty stream is the end of the sound");
+        assert!(lock(&pcm.queue).frames.is_empty());
+    }
 }

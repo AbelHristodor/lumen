@@ -137,26 +137,25 @@ impl Player {
                 s.pause();
             }
             match decode::spawn_audio(&self.ffmpeg, &self.file, start) {
+                // A sound waits for no first chunk. A slow start would drop
+                // the sink and play silent, and the feeder ends an empty stream.
+                Ok((mut child, rx)) if self.sound_only => match s.feeder(rx) {
+                    Ok(f) => {
+                        sink = Some(s);
+                        feeder = Some((child, f));
+                    }
+                    Err(e) => {
+                        log::warn!("audio feeder failed, playing muted: {e}");
+                        kill(&mut child);
+                    }
+                },
                 // ponytail: waits up to 500 ms under the player lock, move the
                 // first chunk wait off the lock if seeks feel sticky.
                 Ok((mut child, rx)) => match rx.recv_timeout(Duration::from_millis(500)) {
                     Ok(first) => {
                         s.feed(first);
-                        if self.sound_only {
-                            match s.feeder(rx) {
-                                Ok(f) => {
-                                    sink = Some(s);
-                                    feeder = Some((child, f));
-                                }
-                                Err(e) => {
-                                    log::warn!("audio feeder failed, playing muted: {e}");
-                                    kill(&mut child);
-                                }
-                            }
-                        } else {
-                            sink = Some(s);
-                            audio = Some((child, rx));
-                        }
+                        sink = Some(s);
+                        audio = Some((child, rx));
                     }
                     // A stream that ends before one chunk has no sound to
                     // follow. The sink drops and the wall clock takes over.

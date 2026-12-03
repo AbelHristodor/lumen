@@ -4,7 +4,7 @@
 use iced::widget::Id;
 use iced_test::{Simulator, selector};
 use sda_app::msg::VideosMsg;
-use sda_app::view::live_strip::{MUSIC_ID, MUSIC_TOGGLE_ID};
+use sda_app::view::live_strip::{MUSIC_ID, MUSIC_MUTED_ID, MUSIC_TOGGLE_ID};
 use sda_app::{App, Msg, Tab};
 use sda_core::present::{Presentation, Source};
 use sda_core::resolve::SlideContent;
@@ -149,6 +149,34 @@ fn removing_the_music_row_or_clearing_unloads_it() {
     let (mut app, _p) = music_app();
     let _ = app.update(v(VideosMsg::Clear));
     let _ = app.update(v(VideosMsg::Clear));
+    assert!(app.videos.music.is_none());
+}
+
+#[test]
+fn removing_a_row_never_swaps_the_music() {
+    let _env = lock();
+    let (mut app, p) = music_app();
+    let id = music_id(&app);
+    add(&mut app, &["other.mp3"]);
+    let _ = app.update(v(VideosMsg::MusicToggle));
+    let _ = app.update(v(VideosMsg::Select(2)));
+    let _ = app.update(v(VideosMsg::Remove(2)));
+    assert_eq!(app.videos.deck.items()[2].name(), "other.mp3");
+    assert_eq!(app.videos.selected, Some(2), "the next row is selected");
+    assert_eq!(music_id(&app), id, "the operator did not choose the other sound");
+    assert_eq!(p.state(), State::Playing);
+}
+
+#[test]
+fn removing_the_music_row_loads_no_next_sound() {
+    let _env = lock();
+    let mut app = app();
+    add(&mut app, &["a.jpg", "song.mp3", "other.mp3"]);
+    let _ = app.update(v(VideosMsg::Select(1)));
+    let id = app.videos.deck.items()[1].id;
+    let _ = app.update(v(VideosMsg::MusicOpened(id, Ok(player("song.mp3")))));
+    let _ = app.update(v(VideosMsg::Remove(1)));
+    assert_eq!(app.videos.selected, Some(1), "other.mp3 is selected");
     assert!(app.videos.music.is_none());
 }
 
@@ -445,4 +473,13 @@ fn the_media_preview_names_a_sound_row_and_no_other_row() {
     assert!(Simulator::new(app.view_operator()).find(sound()).is_ok());
     let _ = app.update(v(VideosMsg::Select(0)));
     assert!(Simulator::new(app.view_operator()).find(sound()).is_err());
+}
+
+#[test]
+fn the_strip_shows_a_hint_when_the_music_has_no_sound_device() {
+    let _env = lock();
+    let (app, p) = music_app();
+    assert!(p.muted(), "LUMEN_NO_AUDIO opens no device");
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(selector::id(Id::new(MUSIC_MUTED_ID))).is_ok());
 }

@@ -409,7 +409,7 @@ fn add(app: &mut App, paths: Vec<PathBuf>) -> Task<Msg> {
     v.confirm_clear = false;
     v.queue.extend(ids);
     let first = v.selected.is_none() && !v.deck.is_empty();
-    let selected = if first { select(app, 0) } else { Task::none() };
+    let selected = if first { select(app, 0, true) } else { Task::none() };
     Task::batch([selected, load_next(app)])
 }
 
@@ -470,8 +470,8 @@ fn page_thumb(page: &RgbaImage) -> RgbaImage {
 
 /// Select row `i` and get its preview ready. A video opens a preview
 /// player, or shares the live one when it is the live slide. A sound
-/// loads the music player instead.
-fn select(app: &mut App, i: usize) -> Task<Msg> {
+/// loads the music player instead, but only when `music` is set.
+fn select(app: &mut App, i: usize, music: bool) -> Task<Msg> {
     let Some(item) = app.videos.deck.items().get(i) else {
         return Task::none();
     };
@@ -492,7 +492,7 @@ fn select(app: &mut App, i: usize) -> Task<Msg> {
     if !video {
         v.player = None;
         v.opening = false;
-        if !sound || v.music.as_ref().is_some_and(|m| m.id == id) {
+        if !sound || !music || v.music.as_ref().is_some_and(|m| m.id == id) {
             return Task::none();
         }
         v.music = Some(Music {
@@ -564,7 +564,8 @@ fn remove(app: &mut App, i: usize) -> Task<Msg> {
     }
     if sel == i {
         let next = i.min(v.deck.len() - 1);
-        return select(app, next);
+        // The operator never chose this row, so it never swaps the music.
+        return select(app, next, false);
     }
     if sel > i {
         v.selected = Some(sel - 1);
@@ -742,7 +743,7 @@ pub fn update(app: &mut App, msg: VideosMsg) -> Task<Msg> {
         VideosMsg::FilesChosen(paths) => return add(app, paths),
         VideosMsg::Select(i) => {
             v.confirm_clear = false;
-            return select(app, i);
+            return select(app, i, true);
         }
         VideosMsg::Press(i) => {
             v.confirm_clear = false;
@@ -753,7 +754,7 @@ pub fn update(app: &mut App, msg: VideosMsg) -> Task<Msg> {
                 id,
                 before: v.deck.ids(),
             });
-            return select(app, i);
+            return select(app, i, true);
         }
         VideosMsg::Enter(to) => {
             let Some(from) = v.drag.as_ref().and_then(|d| v.deck.index_of(d.id)) else {
@@ -779,7 +780,7 @@ pub fn update(app: &mut App, msg: VideosMsg) -> Task<Msg> {
             }
             let cur = v.selected.unwrap_or(0) as i64;
             let next = (cur + by as i64).clamp(0, len as i64 - 1) as usize;
-            return select(app, next);
+            return select(app, next, true);
         }
         VideosMsg::MoveSelected(by) => {
             let Some(from) = v.selected else {

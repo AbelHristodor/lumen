@@ -18,7 +18,7 @@ or from the Media preview with no controls on the other tabs.
 
 ## What exists
 
-This sits on the branch `feat/mp3-playback`. That work is not committed yet.
+This sits on the branch `feat/mp3-playback`. That work is commit `7cb3a77`.
 
 * `sda_core::media::Kind::Audio` covers mp3, wav, m4a, flac, ogg, aac and
   opus.

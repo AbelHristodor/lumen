@@ -21,6 +21,8 @@ use std::time::Duration;
 pub const MUSIC_ID: &str = "live-music";
 /// Id of its play and pause button.
 pub const MUSIC_TOGGLE_ID: &str = "live-music-toggle";
+/// Id of the hint shown when no sound device opened.
+pub const MUSIC_MUTED_ID: &str = "live-music-muted";
 /// The player keeps this room under the buttons, loaded or not.
 const MUSIC_H: f32 = 34.0;
 const MUSIC_W: f32 = 440.0;
@@ -231,7 +233,7 @@ fn music(app: &App) -> Element<'_, Msg> {
                     .color(pal.muted)
                     .wrapping(text::Wrapping::None)
             };
-            let line = row![
+            let mut line = row![
                 container(toggle).id(MUSIC_TOGGLE_ID),
                 mark,
                 text(short_name(&name, 22))
@@ -245,6 +247,18 @@ fn music(app: &App) -> Element<'_, Msg> {
             ]
             .spacing(8)
             .align_y(Alignment::Center);
+            if p.muted() {
+                line = line.push(
+                    container(tooltip(
+                        icon(Icon::EyeOff, 13.0).color(pal.muted),
+                        container(text(&app.core.strings.videos_muted_hint).size(12))
+                            .padding(6)
+                            .style(ui_theme::card),
+                        tooltip::Position::Top,
+                    ))
+                    .id(MUSIC_MUTED_ID),
+                );
+            }
             container(line)
                 .id(MUSIC_ID)
                 .padding([0, 6])
