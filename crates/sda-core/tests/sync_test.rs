@@ -1,4 +1,4 @@
-use sda_core::sync::{short_reason, sync_file, sync_hymns, SyncOutcome};
+use sda_core::sync::{short_reason, sync_bible, sync_file, sync_hymns, SyncOutcome};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
@@ -200,4 +200,78 @@ fn short_reason_hides_urls_and_names_the_failure() {
         ""
     );
     assert_eq!(short_reason("saw http://a and https://b"), "saw");
+}
+
+fn names(dir: &std::path::Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn a_bible_zip_becomes_one_json_file() {
+    let etag = Arc::new(Mutex::new("\"a\"".to_string()));
+    let body = Arc::new(Mutex::new(zip_with(&[("ro_ntr.json", b"[]")])));
+    let url = serve_shared(body.clone(), etag.clone());
+    let tmp = tempfile::tempdir().unwrap();
+    let dest = tmp.path().join("ro_ntr.json");
+    let stamp = tmp.path().join("ro_ntr.etag");
+
+    assert_eq!(
+        sync_bible(&url, &dest, &stamp).unwrap(),
+        SyncOutcome::Downloaded
+    );
+    assert_eq!(names(tmp.path()), ["ro_ntr.etag", "ro_ntr.json"]);
+    assert_eq!(read(&dest), b"[]");
+    assert_eq!(
+        sync_bible(&url, &dest, &stamp).unwrap(),
+        SyncOutcome::Unchanged
+    );
+
+    *etag.lock().unwrap() = "\"b\"".to_string();
+    *body.lock().unwrap() = zip_with(&[("ro_ntr.json", b"[[]]")]);
+    assert_eq!(
+        sync_bible(&url, &dest, &stamp).unwrap(),
+        SyncOutcome::Downloaded
+    );
+    assert_eq!(read(&dest), b"[[]]");
+    assert_eq!(names(tmp.path()), ["ro_ntr.etag", "ro_ntr.json"]);
+}
+
+#[test]
+fn a_bad_bible_zip_leaves_nothing() {
+    let etag = Arc::new(Mutex::new("\"a\"".to_string()));
+    let body = Arc::new(Mutex::new(b"not a zip".to_vec()));
+    let url = serve_shared(body.clone(), etag);
+    let tmp = tempfile::tempdir().unwrap();
+    let dest = tmp.path().join("ro_ntr.json");
+    let stamp = tmp.path().join("ro_ntr.etag");
+
+    assert!(sync_bible(&url, &dest, &stamp).is_err());
+    assert!(names(tmp.path()).is_empty());
+
+    *body.lock().unwrap() = zip_with(&[("other.json", b"[]")]);
+    let err = format!("{:#}", sync_bible(&url, &dest, &stamp).unwrap_err());
+    assert!(err.contains("ro_ntr.json"), "{err}");
+    assert!(names(tmp.path()).is_empty());
+}
+
+#[test]
+fn a_failed_update_keeps_the_old_bible() {
+    let etag = Arc::new(Mutex::new("\"a\"".to_string()));
+    let body = Arc::new(Mutex::new(zip_with(&[("ro_ntr.json", b"[]")])));
+    let url = serve_shared(body.clone(), etag.clone());
+    let tmp = tempfile::tempdir().unwrap();
+    let dest = tmp.path().join("ro_ntr.json");
+    let stamp = tmp.path().join("ro_ntr.etag");
+    sync_bible(&url, &dest, &stamp).unwrap();
+
+    *etag.lock().unwrap() = "\"b\"".to_string();
+    *body.lock().unwrap() = b"not a zip".to_vec();
+    assert!(sync_bible(&url, &dest, &stamp).is_err());
+    assert_eq!(read(&dest), b"[]");
+    assert_eq!(names(tmp.path()), ["ro_ntr.json"]);
 }

@@ -112,6 +112,46 @@ pub fn sync_hymns(url: &str, dest_dir: &Path, stamp: &Path) -> Result<SyncOutcom
     result.map(|_| SyncOutcome::Downloaded)
 }
 
+/// Ensure `dest`, a `<code>.json` file, holds the Bible published at `url`
+/// as a zip with one entry of the same name. The zip is removed after use.
+/// A failed extract keeps the old `dest`.
+pub fn sync_bible(url: &str, dest: &Path, stamp: &Path) -> Result<SyncOutcome> {
+    let zip_path = dest.with_extension("zip");
+    if sync_file_if(url, &zip_path, stamp, dest.exists())? == SyncOutcome::Unchanged {
+        return Ok(SyncOutcome::Unchanged);
+    }
+    let result = extract_bible(&zip_path, dest);
+    let _ = std::fs::remove_file(&zip_path);
+    if result.is_err() {
+        // The stamp already holds the new ETag. Drop it so the next try
+        // downloads again.
+        let _ = std::fs::remove_file(stamp);
+    }
+    result.map(|_| SyncOutcome::Downloaded)
+}
+
+/// Write the entry of `zip` named like the file name of `dest` to `dest`,
+/// through a temp file and a rename. Other entries are ignored.
+pub fn extract_bible(zip: &Path, dest: &Path) -> Result<()> {
+    let name = dest
+        .file_name()
+        .and_then(|n| n.to_str())
+        .context("bible file name")?;
+    let tmp = dest.with_extension("tmp");
+    let result = (|| -> Result<()> {
+        let file = std::fs::File::open(zip).with_context(|| format!("open {}", zip.display()))?;
+        let mut archive = zip::ZipArchive::new(file).context("read zip")?;
+        let mut entry = archive
+            .by_name(name)
+            .with_context(|| format!("zip has no {name}"))?;
+        std::io::copy(&mut entry, &mut std::fs::File::create(&tmp)?)?;
+        std::fs::rename(&tmp, dest)?;
+        Ok(())
+    })();
+    let _ = std::fs::remove_file(&tmp);
+    result
+}
+
 /// A few words for a status chip out of a sync error chain. A status code
 /// becomes `HTTP 404`, a transport failure becomes `network`, anything else
 /// keeps its first 40 chars. Never a URL.
