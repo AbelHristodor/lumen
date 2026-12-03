@@ -512,6 +512,7 @@ fn a_click_on_the_row_loads_a_closed_sound_again() {
     let (mut app, _p) = music_app();
     let id = music_id(&app);
     let _ = app.update(v(VideosMsg::MusicClose));
+    assert!(app.videos.music.is_none(), "the close unloads the slot");
     let _ = app.update(v(VideosMsg::Select(1)));
     assert_eq!(music_id(&app), id);
 }

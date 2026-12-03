@@ -125,6 +125,26 @@ The owner saw this list and said ok. They are not the owner's own words.
   a blank and play after the end.
 * The pause keeps the position. Play goes on from there.
 
+## Changed after the first build
+
+Settled with the owner on 2026-12-03 after he saw the strip in the app.
+
+* The empty room under the four buttons looked broken when no sound was
+  loaded. The strip now follows the control deck layout the owner picked
+  from three mockups: thumbnail, live info, a divider and a fixed
+  control deck 420 wide on the right.
+* The deck holds Prev and Next, then Blank and Stop, then the display picker
+  and the Projector button. It looks the same in every state.
+* The music player sits under the live title in the info column. It still
+  shows only while a sound is loaded.
+* The player has an X at its right end. It stops the sound and hides the
+  player. The row stays in the deck. A click on the row loads the sound
+  again. It does not ask first.
+* The subtitle and the slide counter share one line.
+* This replaces "The player is in the Live strip under the Prev and Next
+  buttons" of decision 2 and the lines of "The music player" that place it
+  in the controls column.
+
 ## How
 
 These are the parts the owner left to the designer. A builder may change

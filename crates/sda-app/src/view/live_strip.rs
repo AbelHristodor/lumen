@@ -79,7 +79,7 @@ pub fn show(app: &App) -> Element<'_, Msg> {
         .into()
     } else {
         container(text(&s.nothing_live).size(13).color(pal.muted))
-            .max_width(340)
+            .max_width(400)
             .into()
     };
     let mut info = column![top, space::vertical()].width(Fill).height(Fill);

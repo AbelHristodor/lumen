@@ -261,9 +261,14 @@ cost nothing.
   The slot belongs to that row by item id. Another kind of row keeps it,
   another sound row swaps it, and removing the row or Clear unloads it. A
   sound row whose open failed never loads.
-- The Live strip draws the music slot as a small player under the four live
-  buttons, on every tab, once its player is open. The room for it is always
-  there, so the buttons never move. Live controls and tab changes never
+- The Live strip is one row: the thumbnail, the live info, a divider and a
+  fixed control deck 420 wide. The deck holds Prev and Next, then Blank and
+  Stop, then the display picker and the Projector button. The strip has one
+  height in every state and the deck never moves.
+- The Live strip draws the music slot as a small player under the live
+  title, on every tab, once its player is open. Its X sends
+  `VideosMsg::MusicClose`, which unloads the slot and keeps the deck row. A
+  click on the row loads it again. Live controls and tab changes never
   touch the music. While it plays, `App::subscription` adds a 250 ms timer
   as `VideosMsg::MusicTick`. It never adds `window::frames` for the music.
 - One sound at a time. `videos::one_sound` runs after every `App::update`
