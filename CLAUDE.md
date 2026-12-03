@@ -396,7 +396,8 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   ISO language code. The Bibles dialog lists the app language first and
   draws at most `MAX_ROWS` rows. It fetches the index once per session when
   it opens. Until the fetch ends it shows the copy on disk. A failed fetch
-  keeps the shown index and shows the error. An installed file the index
+  keeps the shown index, shows the error and tries again at the next
+  open. An installed file the index
   does not list gets a row with its code and a Remove button.
 - `bible::parse_index` reads the index, a flat JSON list. An entry has
   `code`, `name`, `abbreviation`, `language`, `public_domain`, `copyright`,
