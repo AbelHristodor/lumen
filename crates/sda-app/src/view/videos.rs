@@ -78,7 +78,8 @@ pub fn short_name(name: &str, max: usize) -> String {
 fn kind_icon(kind: Kind) -> Icon {
     match kind {
         Kind::Image => Icon::Monitor,
-        Kind::Video => Icon::Play,
+        // shortcut: no sound glyph in the icon font, subset one in if rows read unclear.
+        Kind::Video | Kind::Audio => Icon::Play,
         Kind::Pptx => Icon::BookOpen,
     }
 }

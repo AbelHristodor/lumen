@@ -1,4 +1,4 @@
-//! Pure helpers for the media files of the deck: images, videos and pptx.
+//! Pure helpers for the media files of the deck: images, videos, sound and pptx.
 //! No process, no I/O beyond a directory read. The player itself lives in
 //! the `sda-media` crate.
 
@@ -13,12 +13,14 @@ pub const STEP: Duration = Duration::from_secs(10);
 pub enum Kind {
     Image,
     Video,
+    Audio,
     Pptx,
 }
 
 const VIDEO_EXTENSIONS: [&str; 13] = [
     "mp4", "mkv", "mov", "webm", "avi", "m4v", "mpg", "mpeg", "wmv", "flv", "ts", "3gp", "ogv",
 ];
+const AUDIO_EXTENSIONS: [&str; 7] = ["mp3", "wav", "m4a", "flac", "ogg", "aac", "opus"];
 const IMAGE_EXTENSIONS: [&str; 8] = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff"];
 
 /// The kind of `path` by extension, any case. `None` for anything else.
@@ -27,6 +29,8 @@ pub fn kind_of(path: &Path) -> Option<Kind> {
     let ext = ext.as_str();
     if VIDEO_EXTENSIONS.contains(&ext) {
         Some(Kind::Video)
+    } else if AUDIO_EXTENSIONS.contains(&ext) {
+        Some(Kind::Audio)
     } else if IMAGE_EXTENSIONS.contains(&ext) {
         Some(Kind::Image)
     } else if ext == "pptx" {

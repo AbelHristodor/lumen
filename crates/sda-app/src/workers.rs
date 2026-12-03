@@ -348,7 +348,25 @@ pub fn video_meta(id: u64, path: PathBuf) -> Task<Msg> {
         blocking(move || {
             let ffmpeg = downloader::ensure_ffmpeg().map_err(|e| e.to_string())?;
             sda_media::thumb(&ffmpeg, &path, THUMB)
-                .map(|(info, frame)| (info.duration, Arc::new(frame)))
+                .map(|(info, frame)| (info.duration, Some(Arc::new(frame))))
+                .map_err(|e| e.to_string())
+        }),
+        move |r| {
+            Msg::Videos(crate::msg::VideosMsg::VideoProbed(
+                id,
+                r.and_then(|inner| inner),
+            ))
+        },
+    )
+}
+
+/// The duration of the sound file of deck item `id`. A sound has no thumb.
+pub fn audio_meta(id: u64, path: PathBuf) -> Task<Msg> {
+    Task::perform(
+        blocking(move || {
+            let ffmpeg = downloader::ensure_ffmpeg().map_err(|e| e.to_string())?;
+            sda_media::probe::probe(&ffmpeg, &path)
+                .map(|info| (info.duration, None))
                 .map_err(|e| e.to_string())
         }),
         move |r| {

@@ -12,17 +12,83 @@ use rodio::Source;
 use rodio::stream::{DeviceSinkBuilder, MixerDeviceSink};
 use std::collections::VecDeque;
 use std::num::NonZero;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 pub const RATE: u32 = 48_000;
 pub const CHANNELS: u16 = 2;
+/// Samples kept ready in the sink before the feeder waits. 300 ms.
+pub const AHEAD: usize = (RATE as usize * 3 / 10) * CHANNELS as usize;
 
 /// Shared between the feeder and the device callback. One entry is one
 /// stereo frame, left then right.
 #[derive(Default)]
 struct Queue {
     frames: VecDeque<[f32; 2]>,
+}
+
+fn lock(queue: &Mutex<Queue>) -> std::sync::MutexGuard<'_, Queue> {
+    queue.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Moves PCM from ffmpeg into the queue on its own thread, so the sound
+/// plays on while no window draws and `tick` never runs. Dropping it
+/// stops and joins the thread, which then drops the receiver.
+pub struct Feeder {
+    stop: Arc<AtomicBool>,
+    done: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Feeder {
+    fn start(queue: Arc<Mutex<Queue>>, rx: Receiver<Vec<f32>>) -> std::io::Result<Feeder> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let done = Arc::new(AtomicBool::new(false));
+        let (s, d) = (stop.clone(), done.clone());
+        let thread = std::thread::Builder::new()
+            .name("audio feeder".into())
+            .spawn(move || {
+                let wait = Duration::from_millis(5);
+                while !s.load(Ordering::Relaxed) {
+                    if lock(&queue).frames.len() * CHANNELS as usize >= AHEAD {
+                        std::thread::sleep(wait);
+                        continue;
+                    }
+                    match rx.recv_timeout(wait) {
+                        Ok(chunk) => lock(&queue)
+                            .frames
+                            .extend(chunk.as_chunks::<2>().0.iter().copied()),
+                        Err(RecvTimeoutError::Timeout) => {}
+                        Err(RecvTimeoutError::Disconnected) => {
+                            d.store(true, Ordering::Relaxed);
+                            break;
+                        }
+                    }
+                }
+            })?;
+        Ok(Feeder {
+            stop,
+            done,
+            thread: Some(thread),
+        })
+    }
+
+    /// True once ffmpeg closed the stream and every chunk is queued.
+    pub fn done(&self) -> bool {
+        self.done.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for Feeder {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
 }
 
 /// A rodio source that plays whatever `feed` put in and silence when the
@@ -46,12 +112,7 @@ impl Iterator for Pcm {
         if self.clock.paused() {
             return Some(0.0);
         }
-        let frame = self
-            .queue
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .frames
-            .pop_front();
+        let frame = lock(&self.queue).frames.pop_front();
         let Some([left, right]) = frame else {
             return Some(0.0);
         };
@@ -121,31 +182,25 @@ impl Sink {
     /// Queue interleaved stereo samples. A trailing odd sample is dropped
     /// so frames stay whole.
     pub fn feed(&self, chunk: Vec<f32>) {
-        self.queue
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        lock(&self.queue)
             .frames
             .extend(chunk.as_chunks::<2>().0.iter().copied());
+    }
+
+    /// Feed from `rx` on a thread until it closes or the feeder drops.
+    pub fn feeder(&self, rx: Receiver<Vec<f32>>) -> std::io::Result<Feeder> {
+        Feeder::start(self.queue.clone(), rx)
     }
 
     /// Interleaved samples waiting to play. The feeder stops pulling from
     /// ffmpeg when this grows past a few hundred milliseconds.
     pub fn queued(&self) -> usize {
-        self.queue
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .frames
-            .len()
-            * CHANNELS as usize
+        lock(&self.queue).frames.len() * CHANNELS as usize
     }
 
     /// Drop every queued frame. A right sample already pending still plays.
     pub fn clear(&self) {
-        self.queue
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .frames
-            .clear();
+        lock(&self.queue).frames.clear();
     }
 
     pub fn set_volume(&self, v: f32) {
@@ -212,5 +267,58 @@ mod tests {
         assert_eq!(pcm.next(), Some(0.3), "left stays left after resume");
         assert_eq!(pcm.next(), Some(0.4));
         assert_eq!(clock.now(), frames(2));
+    }
+
+    #[test]
+    fn the_feeder_fills_the_device_queue_without_tick() {
+        let (mut pcm, _clock) = pcm(&[]);
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<f32>>(4);
+        let feeder = Feeder::start(pcm.queue.clone(), rx).unwrap();
+        // More than AHEAD in total, so the feeder must wait for the device.
+        let total = AHEAD * 2;
+        // Never zero, so a sample is told apart from the silence of a dry queue.
+        let sent: Vec<f32> = (1..=total).map(|i| i as f32).collect();
+        let chunks: Vec<Vec<f32>> = sent.chunks(960).map(<[f32]>::to_vec).collect();
+        let sender = std::thread::spawn(move || {
+            for c in chunks {
+                tx.send(c).unwrap();
+            }
+        });
+        let mut got = Vec::with_capacity(total);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while got.len() < total && std::time::Instant::now() < deadline {
+            match pcm.next().unwrap() {
+                0.0 => std::thread::sleep(Duration::from_micros(50)),
+                s => got.push(s),
+            }
+        }
+        sender.join().unwrap();
+        assert_eq!(got, sent, "every sample arrives in order");
+        let deadline = std::time::Instant::now() + Duration::from_secs(1);
+        while !feeder.done() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(feeder.done(), "done once the stream closed");
+    }
+
+    #[test]
+    fn the_feeder_thread_exits_on_stop_and_lets_go_of_the_stream() {
+        let (pcm, _clock) = pcm(&[]);
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<f32>>(1);
+        let feeder = Feeder::start(pcm.queue.clone(), rx).unwrap();
+        tx.send(vec![0.5, 0.5]).unwrap();
+        feeder.stop.store(true, Ordering::Relaxed);
+        let deadline = std::time::Instant::now() + Duration::from_secs(1);
+        let finished = || feeder.thread.as_ref().unwrap().is_finished();
+        while !finished() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(
+            finished(),
+            "the thread exits while the stream is still open"
+        );
+        assert!(!feeder.done(), "a stop is not the end of the sound");
+        drop(feeder);
+        assert!(tx.send(vec![0.0, 0.0]).is_err(), "the receiver is gone");
     }
 }

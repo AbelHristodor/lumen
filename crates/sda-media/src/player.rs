@@ -3,11 +3,15 @@
 //! the new time. `tick` moves frames into the `FrameSource` up to the
 //! clock and notices the end. All methods take `&self`, the state lives
 //! behind one mutex so the app can hold the player in an `Arc`.
+//!
+//! A sound file runs sound only. It starts no picture child, a thread
+//! feeds the sink, and the frame source stays black.
 
-use crate::audio::Sink;
+use crate::audio::{AHEAD, Feeder, Sink};
 use crate::clock::{Clock, WallClock};
 use crate::decode::{self, Timed};
 use crate::probe::{self, Info};
+use sda_core::media::{Kind, kind_of};
 use sda_render::FrameSource;
 use std::path::{Path, PathBuf};
 use std::process::Child;
@@ -25,11 +29,14 @@ pub enum State {
 /// The running children and channels for one start offset.
 struct Segment {
     start: Duration,
-    video: Child,
+    /// `None` in sound only mode.
+    video: Option<Child>,
     frames: Receiver<Timed>,
     /// Next frame pulled from the channel but not yet due.
     pending: Option<Timed>,
     audio: Option<(Child, Receiver<Vec<f32>>)>,
+    /// Sound only mode feeds the sink from this thread, not from `tick`.
+    feeder: Option<(Child, Feeder)>,
     sink: Option<Sink>,
     clock: Arc<dyn Clock>,
     /// True once the frame channel closed, the picture is over.
@@ -52,24 +59,33 @@ pub struct Player {
     file: PathBuf,
     info: Info,
     out: (u32, u32),
+    sound_only: bool,
     frames: Arc<FrameSource>,
     inner: Mutex<Inner>,
 }
-
-/// Samples kept ready in the sink before the feeder waits. 300 ms.
-const AHEAD: usize = (crate::audio::RATE as usize * 3 / 10) * crate::audio::CHANNELS as usize;
 
 impl Player {
     /// Probe `file`, then start a paused segment at zero so the first frame
     /// shows. `max` is the largest picture the output needs.
     pub fn open(ffmpeg: &Path, file: &Path, max: (u32, u32)) -> anyhow::Result<Player> {
         let info = probe::probe(ffmpeg, file)?;
-        let out = decode::fit_size(info.size, max);
+        // By extension, because cover art in an mp3 probes as a video stream.
+        let sound_only = kind_of(file) == Some(Kind::Audio);
+        let out = if sound_only {
+            anyhow::ensure!(info.has_audio, "no audio stream in {}", file.display());
+            (2, 2)
+        } else {
+            let size = info
+                .size
+                .ok_or_else(|| anyhow::anyhow!("no video stream"))?;
+            decode::fit_size(size, max)
+        };
         let player = Player {
             ffmpeg: ffmpeg.to_path_buf(),
             file: file.to_path_buf(),
             info,
             out,
+            sound_only,
             frames: FrameSource::new(out),
             inner: Mutex::new(Inner {
                 segment: None,
@@ -90,14 +106,16 @@ impl Player {
     /// is paused when the player is paused.
     fn restart(&self, start: Duration) -> anyhow::Result<()> {
         let mut inner = self.lock();
-        if let Some(mut old) = inner.segment.take() {
-            kill(&mut old.video);
-            if let Some((mut a, _)) = old.audio.take() {
-                kill(&mut a);
-            }
-        }
+        inner.segment = None;
         let playing = inner.state == State::Playing;
-        let (video, frames) = match decode::spawn_video(&self.ffmpeg, &self.file, start, self.out) {
+        let spawned = if self.sound_only {
+            // The sender drops at once, the channel only fills the field.
+            Ok((None, std::sync::mpsc::sync_channel(0).1))
+        } else {
+            decode::spawn_video(&self.ffmpeg, &self.file, start, self.out)
+                .map(|(c, rx)| (Some(c), rx))
+        };
+        let (video, frames) = match spawned {
             Ok(v) => v,
             Err(e) => {
                 // The old segment is gone. Sit paused and black at `start`.
@@ -108,6 +126,7 @@ impl Player {
             }
         };
         let mut audio = None;
+        let mut feeder = None;
         let mut sink = None;
         // The device comes first. Without one there is no sound to decode.
         if self.info.has_audio
@@ -123,8 +142,21 @@ impl Player {
                 Ok((mut child, rx)) => match rx.recv_timeout(Duration::from_millis(500)) {
                     Ok(first) => {
                         s.feed(first);
-                        sink = Some(s);
-                        audio = Some((child, rx));
+                        if self.sound_only {
+                            match s.feeder(rx) {
+                                Ok(f) => {
+                                    sink = Some(s);
+                                    feeder = Some((child, f));
+                                }
+                                Err(e) => {
+                                    log::warn!("audio feeder failed, playing muted: {e}");
+                                    kill(&mut child);
+                                }
+                            }
+                        } else {
+                            sink = Some(s);
+                            audio = Some((child, rx));
+                        }
                     }
                     // A stream that ends before one chunk has no sound to
                     // follow. The sink drops and the wall clock takes over.
@@ -150,9 +182,11 @@ impl Player {
             frames,
             pending: None,
             audio,
+            feeder,
             sink,
             clock,
-            frames_done: false,
+            // A sound has no picture to wait for.
+            frames_done: self.sound_only,
             held: false,
         });
         self.frames.push_none();
@@ -289,6 +323,18 @@ impl Player {
             return;
         };
 
+        if self.sound_only {
+            // Without a device the sound ends on the wall clock.
+            let over = match (&seg.feeder, &seg.sink) {
+                (Some((_, f)), Some(s)) => f.done() && s.queued() == 0,
+                _ => seg.clock.now() >= self.info.duration,
+            };
+            if playing && over {
+                self.finish(&mut inner);
+            }
+            return;
+        }
+
         // Sound first, so the clock never starves.
         let mut audio_over = false;
         if let (Some((_, rx)), Some(sink)) = (&seg.audio, &seg.sink) {
@@ -350,17 +396,21 @@ impl Player {
 
         // The end: the frame channel closed and nothing waits to be shown.
         if state == State::Playing && seg.frames_done && seg.pending.is_none() {
-            inner.frozen = self.info.duration;
-            inner.state = State::Ended;
-            if let Some(seg) = inner.segment.as_mut() {
-                seg.clock.pause();
-                if let Some(s) = &seg.sink {
-                    s.pause();
-                    s.clear();
-                }
-            }
-            self.frames.push_none();
+            self.finish(&mut inner);
         }
+    }
+
+    fn finish(&self, inner: &mut Inner) {
+        inner.frozen = self.info.duration;
+        inner.state = State::Ended;
+        if let Some(seg) = inner.segment.as_mut() {
+            seg.clock.pause();
+            if let Some(s) = &seg.sink {
+                s.pause();
+                s.clear();
+            }
+        }
+        self.frames.push_none();
     }
 }
 
@@ -370,14 +420,15 @@ impl std::fmt::Debug for Player {
     }
 }
 
-impl Drop for Player {
+impl Drop for Segment {
     fn drop(&mut self) {
-        let mut inner = self.lock();
-        if let Some(mut seg) = inner.segment.take() {
-            kill(&mut seg.video);
-            if let Some((mut a, _)) = seg.audio.take() {
-                kill(&mut a);
-            }
+        let children = [
+            self.video.as_mut(),
+            self.audio.as_mut().map(|(c, _)| c),
+            self.feeder.as_mut().map(|(c, _)| c),
+        ];
+        for child in children.into_iter().flatten() {
+            kill(child);
         }
     }
 }

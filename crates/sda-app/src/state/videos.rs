@@ -237,13 +237,15 @@ pub fn preview_scene(app: &App) -> Option<Arc<sda_render::Scene>> {
 }
 
 /// True while the selected item is still getting ready for its preview:
-/// a video that opens, an image that decodes, a pptx that loads.
+/// a video or a sound that opens, an image that decodes, a pptx that loads.
 pub fn preview_waiting(app: &App) -> bool {
     let v = &app.videos;
     let Some(item) = v.selected.and_then(|i| v.deck.items().get(i)) else {
         return false;
     };
-    item.error.is_none() && v.error.is_none() && (v.opening || item.kind != Kind::Video)
+    item.error.is_none()
+        && v.error.is_none()
+        && (v.opening || !matches!(item.kind, Kind::Video | Kind::Audio))
 }
 
 fn selected_path(app: &App) -> Option<PathBuf> {
@@ -383,6 +385,7 @@ fn load_next(app: &mut App) -> Task<Msg> {
         let task = match item.kind {
             Kind::Image => crate::workers::load_image(id, path, max),
             Kind::Video => crate::workers::video_meta(id, path),
+            Kind::Audio => crate::workers::audio_meta(id, path),
             Kind::Pptx => crate::workers::deck_pptx(id, path),
         };
         v.loading = true;
@@ -427,7 +430,7 @@ fn select(app: &mut App, i: usize) -> Task<Msg> {
     let Some(item) = app.videos.deck.items().get(i) else {
         return Task::none();
     };
-    let video = item.kind == Kind::Video && item.error.is_none();
+    let video = matches!(item.kind, Kind::Video | Kind::Audio) && item.error.is_none();
     let path = item.path.clone();
     let live = app
         .live
@@ -778,7 +781,9 @@ pub fn update(app: &mut App, msg: VideosMsg) -> Task<Msg> {
                 Ok((duration, frame)) => {
                     if v.deck.index_of(id).is_some() {
                         v.durations.insert(id, duration);
-                        v.thumbs.insert(id, thumb_handle(&frame));
+                        if let Some(frame) = frame {
+                            v.thumbs.insert(id, thumb_handle(&frame));
+                        }
                     }
                 }
                 Err(e) => fail(app, id, e),

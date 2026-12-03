@@ -55,8 +55,8 @@ pub enum VideosMsg {
     PresentFrom(usize),
     /// The decoded image of the item with this id.
     ImageLoaded(u64, Result<LoadedImage, String>),
-    /// Duration and one frame of the video with this id.
-    VideoProbed(u64, Result<(Duration, Arc<RgbaImage>), String>),
+    /// Duration and one frame of the video with this id. A sound has no frame.
+    VideoProbed(u64, Result<(Duration, Option<Arc<RgbaImage>>), String>),
     /// The parsed pages of the pptx with this id.
     PptxParsed(u64, Result<Vec<Slide>, String>),
     /// The rendered pages of the pptx with this id, one bitmap per page.

@@ -25,7 +25,7 @@ fn probe_reads_duration_size_and_audio() {
     let _env = env_lock();
     let info = sda_media::probe::probe(&fake_ffmpeg(), std::path::Path::new("clip.mp4")).unwrap();
     assert_eq!(info.duration, Duration::from_secs(2));
-    assert_eq!(info.size, (160, 90));
+    assert_eq!(info.size, Some((160, 90)));
     assert!(info.has_audio);
 }
 
@@ -234,4 +234,84 @@ fn a_paused_segment_with_no_frame_stops_waiting() {
     );
     assert!(player.frames().latest().is_none());
     assert_eq!(player.state(), State::Paused);
+}
+
+/// Callers hold the env lock. No device, so the wall clock drives it.
+fn open_song() -> Player {
+    unsafe { std::env::set_var("LUMEN_NO_AUDIO", "1") };
+    Player::open(&fake_ffmpeg(), std::path::Path::new("song.mp3"), (320, 180)).unwrap()
+}
+
+#[test]
+fn a_song_opens_paused_with_no_picture_to_wait_for() {
+    let _env = env_lock();
+    let p = open_song();
+    assert_eq!(p.state(), State::Paused);
+    assert!(!p.frame_pending(), "a song has no frame to wait for");
+    p.tick();
+    assert!(p.frames().latest().is_none(), "black");
+}
+
+#[test]
+fn a_song_with_cover_art_keeps_playing() {
+    let _env = env_lock();
+    let p = open_song();
+    p.play();
+    let end = std::time::Instant::now() + Duration::from_millis(300);
+    while std::time::Instant::now() < end {
+        p.tick();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(p.state(), State::Playing, "the cover art is not a video");
+    assert!(
+        p.position() >= Duration::from_millis(250),
+        "{:?}",
+        p.position()
+    );
+    assert!(p.frames().latest().is_none());
+}
+
+#[test]
+fn a_song_ends_at_its_duration_on_the_wall_clock() {
+    let _env = env_lock();
+    unsafe { std::env::set_var("FAKE_DURATION", "1") };
+    let p = open_song();
+    unsafe { std::env::remove_var("FAKE_DURATION") };
+    assert!(p.muted());
+    let started = std::time::Instant::now();
+    p.play();
+    while p.state() == State::Playing && started.elapsed() < Duration::from_secs(3) {
+        p.tick();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(p.state(), State::Ended);
+    assert!(
+        started.elapsed() >= Duration::from_millis(990),
+        "not before its end"
+    );
+    assert_eq!(p.position(), Duration::from_secs(1));
+    p.play();
+    assert_eq!(p.state(), State::Playing, "play after the end starts over");
+    assert!(p.position() < Duration::from_millis(500));
+}
+
+#[test]
+fn a_paused_song_seeks_and_steps() {
+    let _env = env_lock();
+    let p = open_song();
+    p.seek(Duration::from_millis(1500));
+    assert_eq!(p.state(), State::Paused);
+    assert_eq!(p.position(), Duration::from_millis(1500));
+    std::thread::sleep(Duration::from_millis(30));
+    p.tick();
+    assert_eq!(
+        p.position(),
+        Duration::from_millis(1500),
+        "paused stands still"
+    );
+    p.step(-10);
+    assert_eq!(p.position(), Duration::ZERO);
+    p.step(10);
+    assert_eq!(p.position(), Duration::from_secs(2));
+    assert_eq!(p.state(), State::Paused);
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Media
+
+- Sound files play from the deck: mp3, wav, m4a, flac, ogg, aac and opus. The projector shows black while the sound plays. The sound keeps playing when every window is hidden.
+
 ## v2.4.3
 
 ### Fixes

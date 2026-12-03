@@ -34,6 +34,17 @@ fn an_image_and_a_video_are_one_slide_and_a_pptx_starts_empty() {
 }
 
 #[test]
+fn a_sound_is_one_video_slide() {
+    let mut d = Deck::default();
+    let id = d.push(PathBuf::from("song.mp3"), Kind::Audio);
+    assert_eq!(
+        d.slides(),
+        vec![SlideContent::Video(PathBuf::from("song.mp3"))]
+    );
+    assert_eq!(d.slide_range(d.index_of(id).unwrap()), 0..1);
+}
+
+#[test]
 fn slides_flatten_in_item_order_with_ranges() {
     let d = deck();
     assert_eq!(d.slides().len(), 5);

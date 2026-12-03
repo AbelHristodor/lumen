@@ -60,9 +60,9 @@ search box. Type `plecati`, press Enter, and *Plecaţi-vă* is on the wall.
 - Put up to three versions on one slide. Each version starts on its own line.
 - The last 50 passages you presented stay in a history list.
 
-### Photos, videos and slides
+### Photos, videos, sounds and slides
 
-- Drop photos, videos and `.pptx` files on the window. Drag them into order
+- Drop photos, videos, sound files and `.pptx` files on the window. Drag them into order
   and present them with the same keys as a hymn.
 - Save a YouTube video to a folder. Paste the link and pick a quality.
 
