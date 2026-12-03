@@ -46,6 +46,9 @@ pub struct BibleState {
     /// Filter text of the Bibles dialog.
     pub manage_filter: String,
     pub index: Vec<VersionInfo>,
+    /// The index was fetched in this session. The library gains versions,
+    /// so the copy on disk is fetched again once per run.
+    pub index_fetched: bool,
     /// Codes of the version files on disk.
     pub installed: Vec<String>,
     /// Code of the version being downloaded or loaded.
@@ -76,6 +79,7 @@ impl Default for BibleState {
             manage_open: false,
             manage_filter: String::new(),
             index: Vec::new(),
+            index_fetched: false,
             installed: Vec::new(),
             busy: None,
             error: None,
@@ -224,12 +228,16 @@ pub fn bible_index(dir: PathBuf, base: String) -> Task<Msg> {
     Task::perform(
         blocking(move || {
             let dest = dir.join("index.json");
-            sync_file(&bible::index_url(&base), &dest, &dir.join("index.etag"))
-                .map_err(|e| e.to_string())?;
+            sync_file(&bible::index_url(&base), &dest, &dir.join("index.etag")).map_err(reason)?;
             read_index(&dest)
         }),
         |r| Msg::Bible(BibleMsg::IndexLoaded(flatten(r))),
     )
+}
+
+/// The cause of a sync error without its URL.
+fn reason(e: anyhow::Error) -> String {
+    sda_core::sync::short_reason(&format!("{e:#}"))
 }
 
 fn read_index(path: &Path) -> Result<Vec<VersionInfo>, String> {
@@ -247,7 +255,7 @@ pub fn bible_download(dir: PathBuf, code: String, base: String) -> Task<Msg> {
                 &stamp_path(&dir, &code),
             )
             .map(|_| code)
-            .map_err(|e| e.to_string())
+            .map_err(reason)
         }),
         |r| Msg::Bible(BibleMsg::Downloaded(flatten(r))),
     )
@@ -390,11 +398,15 @@ fn present(app: &mut App) {
     let Some(b) = app.bible.bible.clone() else {
         return;
     };
+    // While another version loads the old text must not go out under it.
+    if app.bible.version.as_ref().is_some_and(|v| *v != b.code) {
+        return;
+    }
     let slides = preview_slides(app);
     if slides.is_empty() {
         return;
     }
-    let reference = format_reference(&app.bible.reference(), app.bible.language());
+    let reference = format_reference(&shown_reference(app), app.bible.language());
     let version = app.bible.version.clone().unwrap_or_else(|| b.code.clone());
     let subtitle = std::iter::once(version.as_str())
         .chain(shown_extras(app).into_iter().map(|(c, _)| c.as_str()))
@@ -474,6 +486,21 @@ pub fn preview_slides(app: &App) -> Vec<SlideContent> {
     verse_slides(&r, &groups, app.bible.language(), stacked)
 }
 
+/// The selection as one reference, trimmed to the verses that have text,
+/// so a title never names a verse the slides leave out.
+pub fn shown_reference(app: &App) -> Reference {
+    let mut r = app.bible.reference();
+    if let (Some(b), Some(_)) = (&app.bible.bible, r.verses) {
+        let shown: Vec<u32> = bible::verses(b, &r)
+            .into_iter()
+            .map(|(n, _)| n)
+            .filter(|n| app.bible.selected.contains(n))
+            .collect();
+        r.verses = shown.first().zip(shown.last()).map(|(a, z)| (*a, *z));
+    }
+    r
+}
+
 /// A static scene of one verses slide under the live theme, same shape the
 /// Present preview uses.
 pub fn preview_scene(
@@ -485,7 +512,7 @@ pub fn preview_scene(
     // Same footer the projector draws: the presented title, empty dropped.
     let footer = theme
         .footer
-        .then(|| format_reference(&app.bible.reference(), app.bible.language()))
+        .then(|| format_reference(&shown_reference(app), app.bible.language()))
         .filter(|f| !f.is_empty());
     let mut h = DefaultHasher::new();
     theme.cache_key().hash(&mut h);
@@ -639,7 +666,7 @@ pub fn update(app: &mut App, msg: BibleMsg) -> Task<Msg> {
             app.bible.manage_open = true;
             app.bible.error = None;
             app.bible.installed = installed_versions(&dir);
-            if app.bible.index.is_empty() && app.bible.busy.is_none() {
+            if !app.bible.index_fetched && app.bible.busy.is_none() {
                 app.bible.busy = Some("index".into());
                 return bible_index(dir, app.core.cfg.bibles_url.clone());
             }
@@ -671,7 +698,10 @@ pub fn update(app: &mut App, msg: BibleMsg) -> Task<Msg> {
         BibleMsg::IndexLoaded(r) => {
             app.bible.busy = None;
             match r {
-                Ok(index) => app.bible.index = index,
+                Ok(index) => {
+                    app.bible.index = index;
+                    app.bible.index_fetched = true;
+                }
                 Err(e) => app.bible.error = Some(e),
             }
         }

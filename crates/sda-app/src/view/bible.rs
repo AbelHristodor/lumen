@@ -373,7 +373,9 @@ fn verses_pane(app: &App) -> Element<'_, Msg> {
     // Long abbreviations flow to a second line in a narrow window.
     let header = header.wrap().vertical_spacing(4);
 
-    let rows = Column::with_children(st.chapter_verses().into_iter().map(|(n, verse)| {
+    let verses = st.chapter_verses();
+    let empty = verses.is_empty();
+    let rows = Column::with_children(verses.into_iter().map(|(n, verse)| {
         let selected = st.selected.contains(&n);
         let line = row![
             text(n.to_string())
@@ -398,7 +400,7 @@ fn verses_pane(app: &App) -> Element<'_, Msg> {
         .into()
     }))
     .spacing(2);
-    let list: Element<'_, Msg> = if st.chapter_count() == 0 {
+    let list: Element<'_, Msg> = if empty {
         center(
             text(&s.bible_pick_chapter)
                 .size(13)
@@ -649,25 +651,26 @@ fn manage_modal(app: &App) -> Element<'_, Msg> {
     if let Some(e) = &st.error {
         col = col.push(text(e.as_str()).size(12).color(ui_theme::palette().muted));
     }
-    let list: Element<'_, Msg> = if st.index.is_empty() {
+    if st.index.is_empty() {
         let line = if st.busy.is_some() {
             &s.status_loading
         } else {
             &s.bible_download
         };
-        center(
-            text(line.as_str())
-                .size(13)
-                .color(ui_theme::palette().muted),
-        )
-        .height(120)
-        .into()
-    } else {
-        scrollable(gutter(version_list(s, st, app.core.language)))
-            .direction(thin_scrollbar())
-            .into()
-    };
-    col = col.push(list);
+        col = col.push(
+            center(
+                text(line.as_str())
+                    .size(13)
+                    .color(ui_theme::palette().muted),
+            )
+            .height(120),
+        );
+    }
+    if !st.index.is_empty() || !st.installed.is_empty() {
+        col = col.push(
+            scrollable(gutter(version_list(s, st, app.core.language))).direction(thin_scrollbar()),
+        );
+    }
     let dim = |_: &iced::Theme| container::Style {
         background: Some(iced::Color::from_rgba(0.0, 0.0, 0.0, 0.6).into()),
         ..container::Style::default()
@@ -704,6 +707,21 @@ pub fn filtered_versions(st: &BibleState, app_lang: Language) -> Vec<&VersionInf
     out
 }
 
+/// Installed codes the index does not list, under the dialog filter.
+pub fn unlisted_versions(st: &BibleState) -> Vec<&String> {
+    let q = sda_core::fold::fold(st.manage_filter.trim());
+    st.installed
+        .iter()
+        .filter(|c| !st.index.iter().any(|v| &v.code == *c))
+        .filter(|c| {
+            q.is_empty()
+                || [c.to_string(), st.abbreviation(c)]
+                    .iter()
+                    .any(|f| sda_core::fold::fold(f).contains(&q))
+        })
+        .collect()
+}
+
 fn version_list<'a>(s: &'a Strings, st: &'a BibleState, app_lang: Language) -> Element<'a, Msg> {
     let mut col = Column::new().spacing(6);
     let mut language: Option<&str> = None;
@@ -719,6 +737,22 @@ fn version_list<'a>(s: &'a Strings, st: &'a BibleState, app_lang: Language) -> E
             );
         }
         col = col.push(version_row(s, st, v));
+    }
+    // Files the index no longer lists still need a Remove.
+    for code in unlisted_versions(st) {
+        let busy = st.busy.as_deref() == Some(code.as_str());
+        col = col.push(
+            row![
+                text(st.abbreviation(code)).size(13).width(70),
+                text(code.as_str()).size(13).width(Fill),
+                button(text(&s.bible_remove).size(12))
+                    .padding([4, 10])
+                    .style(ui_theme::ghost_button)
+                    .on_press_maybe((!busy).then_some(b(BibleMsg::Remove(code.clone())))),
+            ]
+            .spacing(ui_theme::SPACING)
+            .align_y(Alignment::Center),
+        );
     }
     if versions.len() > MAX_ROWS {
         col = col.push(
