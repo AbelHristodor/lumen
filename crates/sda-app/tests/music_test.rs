@@ -1,7 +1,10 @@
 //! The music slot of the Media tab: a sound row loads it and no slide.
 #![cfg(unix)]
 
+use iced::widget::Id;
+use iced_test::{Simulator, selector};
 use sda_app::msg::VideosMsg;
+use sda_app::view::live_strip::{MUSIC_ID, MUSIC_TOGGLE_ID};
 use sda_app::{App, Msg, Tab};
 use sda_core::present::{Presentation, Source};
 use sda_core::resolve::SlideContent;
@@ -367,4 +370,79 @@ fn playing_music_needs_no_frame_clock() {
     let _ = app.update(v(VideosMsg::MusicToggle));
     assert!(sda_app::state::videos::music_playing(&app));
     assert!(!sda_app::state::videos::preview_playing(&app));
+}
+
+#[test]
+fn a_late_failed_open_leaves_the_loaded_music() {
+    let _env = lock();
+    let (mut app, p) = music_app();
+    let id = music_id(&app);
+    add(&mut app, &["bad.mp3"]);
+    let bad = app.videos.deck.items()[3].id;
+    let _ = app.update(v(VideosMsg::Select(3)));
+    let _ = app.update(v(VideosMsg::Select(1)));
+    let _ = app.update(v(VideosMsg::MusicOpened(id.unwrap(), Ok(p.clone()))));
+    let _ = app.update(v(VideosMsg::MusicOpened(bad, Err("Invalid data".into()))));
+    assert_eq!(
+        music_id(&app),
+        id,
+        "the late failure belongs to another row"
+    );
+    assert!(app.videos.music.as_ref().unwrap().player.is_some());
+}
+
+#[test]
+fn the_strip_shows_the_player_on_every_tab_only_while_a_sound_is_loaded() {
+    let _env = lock();
+    let (mut app, _p) = music_app();
+    for tab in [
+        Tab::Present,
+        Tab::Bible,
+        Tab::Videos,
+        Tab::Themes,
+        Tab::Settings,
+    ] {
+        let _ = app.update(Msg::Tab(tab));
+        let mut ui = Simulator::new(app.view_operator());
+        assert!(ui.find(selector::id(Id::new(MUSIC_ID))).is_ok());
+        assert!(ui.find("song.mp3").is_ok());
+    }
+    let _ = app.update(v(VideosMsg::Remove(1)));
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(selector::id(Id::new(MUSIC_ID))).is_err());
+}
+
+#[test]
+fn the_player_is_hidden_while_the_sound_still_opens() {
+    let _env = lock();
+    let mut app = app();
+    add(&mut app, &["song.mp3"]);
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(selector::id(Id::new(MUSIC_ID))).is_err());
+}
+
+#[test]
+fn the_play_button_of_the_strip_toggles_the_music() {
+    let _env = lock();
+    let (mut app, p) = music_app();
+    let _ = app.update(Msg::Tab(Tab::Present));
+    let msgs: Vec<Msg> = {
+        let mut ui = Simulator::new(app.view_operator());
+        ui.click(selector::id(Id::new(MUSIC_TOGGLE_ID))).unwrap();
+        ui.into_messages().collect()
+    };
+    for m in msgs {
+        let _ = app.update(m);
+    }
+    assert_eq!(p.state(), State::Playing);
+}
+
+#[test]
+fn the_media_preview_names_a_sound_row_and_no_other_row() {
+    let _env = lock();
+    let (mut app, _p) = music_app();
+    let sound = || selector::id(Id::new(sda_app::view::videos::SOUND_PREVIEW_ID));
+    assert!(Simulator::new(app.view_operator()).find(sound()).is_ok());
+    let _ = app.update(v(VideosMsg::Select(0)));
+    assert!(Simulator::new(app.view_operator()).find(sound()).is_err());
 }

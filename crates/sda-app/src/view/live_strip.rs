@@ -3,14 +3,27 @@
 
 use crate::app::App;
 use crate::displays;
-use crate::msg::Msg;
+use crate::msg::{Msg, VideosMsg};
 use crate::shortcuts::Action;
+use crate::state::videos::music_player;
 use crate::ui_theme;
+use crate::view::videos::short_name;
 use crate::widgets::hint::{labeled, labeled_end};
-use crate::widgets::icon::Icon;
+use crate::widgets::icon::{Icon, icon};
 use crate::widgets::scene_view::{key, scene_view};
-use iced::widget::{button, column, container, pick_list, row, space, text, tooltip};
+use iced::widget::{button, column, container, pick_list, row, slider, space, text, tooltip};
 use iced::{Alignment, Element, Fill};
+use sda_core::media::format_time;
+use sda_media::State;
+use std::time::Duration;
+
+/// Container id of the music player. Tests find it by this.
+pub const MUSIC_ID: &str = "live-music";
+/// Id of its play and pause button.
+pub const MUSIC_TOGGLE_ID: &str = "live-music-toggle";
+/// The player keeps this room under the buttons, loaded or not.
+const MUSIC_H: f32 = 34.0;
+const MUSIC_W: f32 = 440.0;
 
 pub fn show(app: &App) -> Element<'_, Msg> {
     let s = &app.core.strings;
@@ -144,12 +157,111 @@ pub fn show(app: &App) -> Element<'_, Msg> {
     };
 
     container(
-        row![thumb, info, controls, picker, toggle]
-            .spacing(ui_theme::SPACING)
-            .align_y(Alignment::Center),
+        row![
+            thumb,
+            info,
+            column![controls, music(app)].spacing(4),
+            picker,
+            toggle
+        ]
+        .spacing(ui_theme::SPACING)
+        .align_y(Alignment::Center),
     )
     .padding(ui_theme::SPACING)
     .width(Fill)
     .style(ui_theme::card)
     .into()
+}
+
+/// The music player under the live buttons. The room stays while no sound
+/// is open, so the buttons never move.
+fn music(app: &App) -> Element<'_, Msg> {
+    let body: Element<'_, Msg> = match (app.videos.music.as_ref(), music_player(app)) {
+        (Some(m), Some(p)) => {
+            let pal = ui_theme::palette();
+            let playing = p.state() == State::Playing;
+            let dur = p.duration();
+            // While dragging the bar shows the scrub value. The seek runs once on release.
+            let shown = m.scrub.unwrap_or(p.position().as_secs_f32());
+            let seek = slider(0.0..=dur.as_secs_f32().max(0.01), shown, |x| {
+                Msg::Videos(VideosMsg::MusicScrub(x))
+            })
+            .on_release(Msg::Videos(VideosMsg::MusicSeek(shown)))
+            .step(0.1_f32);
+            let volume = slider(0.0..=1.0, app.videos.volume, |x| {
+                Msg::Videos(VideosMsg::Volume(x))
+            })
+            .step(0.05_f32)
+            .width(64);
+            let glyph = if playing { Icon::Square } else { Icon::Play };
+            let toggle = button(icon(glyph, 11.0).center())
+                .width(24)
+                .height(24)
+                .padding(0)
+                .style(|t, st| button::Style {
+                    border: iced::Border {
+                        radius: 12.0.into(),
+                        ..Default::default()
+                    },
+                    ..ui_theme::accent_button(t, st)
+                })
+                .on_press(Msg::Videos(VideosMsg::MusicToggle));
+            // Three still bars. They never animate, only the color tells.
+            let tint = if playing { pal.accent } else { pal.muted };
+            let bar = |h: f32| {
+                container(space::horizontal())
+                    .width(3)
+                    .height(h)
+                    .style(move |_| container::Style {
+                        background: Some(tint.into()),
+                        border: iced::Border {
+                            radius: 1.0.into(),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    })
+            };
+            let mark = row![bar(8.0), bar(12.0), bar(6.0)]
+                .spacing(2)
+                .align_y(Alignment::End);
+            let name = m.path.file_name().unwrap_or_default().to_string_lossy();
+            let time = |d: Duration| {
+                text(format_time(d))
+                    .size(11)
+                    .color(pal.muted)
+                    .wrapping(text::Wrapping::None)
+            };
+            let line = row![
+                container(toggle).id(MUSIC_TOGGLE_ID),
+                mark,
+                text(short_name(&name, 22))
+                    .size(12)
+                    .color(pal.text)
+                    .wrapping(text::Wrapping::None),
+                time(Duration::from_secs_f32(shown.max(0.0))),
+                seek,
+                time(dur),
+                volume,
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center);
+            container(line)
+                .id(MUSIC_ID)
+                .padding([0, 6])
+                .width(Fill)
+                .height(Fill)
+                .align_y(iced::Center)
+                .style(|_| container::Style {
+                    background: Some(ui_theme::palette().bg.into()),
+                    border: iced::Border {
+                        radius: ui_theme::RADIUS.into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                })
+                .into()
+        }
+        _ => space::horizontal().into(),
+    };
+    container(body).width(MUSIC_W).height(MUSIC_H).into()
 }
