@@ -290,10 +290,13 @@ Config is a TOML file in the OS config directory:
 Point `hymnals_url` at your own hymnal catalog, pick a Bible version, or add
 libraries directly. A catalog address holds `hymnals.json` and one
 `<code>.zip` per hymnal. With no `hymnals_url`, Lumen reads the lumen-assets
-catalog:
+catalog. Point `bibles_url` at your own Bible library. It holds `index.json`
+and one `<code>.zip` per version. With no `bibles_url`, Lumen reads the
+Bibles of lumen-assets:
 
 ```toml
 hymnals_url = "https://example.com/hymnals"
+bibles_url = "https://example.com/bibles"
 bible_version = "en_kjv"
 
 [[libraries]]

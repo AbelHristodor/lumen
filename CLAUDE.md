@@ -394,7 +394,10 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   `main` of lumen-assets reaches every app with no app release.
 - A code is `<lang>_<version>` such as `ro_ntr`. The part before `_` is the
   ISO language code. The Bibles dialog lists the app language first and
-  draws at most `MAX_ROWS` rows.
+  draws at most `MAX_ROWS` rows. It fetches the index once per session when
+  it opens. Until the fetch ends it shows the copy on disk. A failed fetch
+  keeps the shown index and shows the error. An installed file the index
+  does not list gets a row with its code and a Remove button.
 - `bible::parse_index` reads the index, a flat JSON list. An entry has
   `code`, `name`, `abbreviation`, `language`, `public_domain`, `copyright`,
   `coverage` and `source`. The app reads all but `copyright` and `source`.
@@ -412,7 +415,8 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   with text. A verse it lacks is an empty string. `has_book` tells if a
   book has text and the books pane lists only those. `first_book` gives the
   book to land on when the current one is missing. `verses` leaves out an
-  empty verse. A file that an older version of the app downloaded still
+  empty verse. A chapter with no verse shows the empty state of the verses
+  pane. The title and the footer name only the verses on the slides. A file that an older version of the app downloaded still
   loads.
 - `bible/names.rs` has book names and aliases for en, it, and ro.
   `parse_reference` accepts `:`, `,`, or a space as in `mat 10 1` between
@@ -442,6 +446,8 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   hold 66 books. A file of an older download may hold fewer. Versions also
   split verses in other ways. An extra
   version is left out of a chapter where its books or verse counts differ.
+- While another version loads the old Bible stays on screen. Present does
+  nothing until the loaded Bible is the chosen version.
 
 ### As-is pipeline
 
@@ -471,7 +477,7 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   the same way. It checks that `bibles/index.json` lists every zip, that
   every entry has a code, name, abbreviation and language, and that every
   zip loads with 66 books and the coverage the index says. The workflow
-  Check Bibles of lumen-assets runs it. Run it locally with
+  `Check Bibles` of the repo lumen-assets runs it. Run it locally with
   `LUMEN_ASSETS=<path to lumen-assets> cargo test -p sda-core --test
   bible_catalog_test`. `sync` is tested against
   a local `TcpListener` stub. `asis::detect` is tested with a fake `PATH`.
