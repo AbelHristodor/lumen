@@ -10,6 +10,11 @@
 - The X on the music player puts it away. The file stays in the deck and a click on its row brings the player back.
 - The Live strip has a new layout. The live controls, the display picker and the Projector button sit in one block on the right.
 
+### Projector
+
+- The projector can show on several screens at once. Each screen shows the same slide at its own size.
+- Save a set of screens as a preset in Settings under Display. Pick the preset next to the Projector button.
+
 ### Bible
 
 - Over a thousand Bible versions in more than 200 languages, from the Lumen Bible library. Versions in the app language come first in the Bibles dialog.

@@ -56,6 +56,12 @@ pub enum SettingsMsg {
     /// Library path and its new enabled flag.
     EnableFolder(String, bool),
     DefaultDisplay(usize),
+    PresetAdd,
+    /// Preset index and its new name.
+    PresetName(usize, String),
+    /// Preset index and the display index to toggle in it.
+    PresetScreen(usize, usize),
+    PresetRemove(usize),
     Identify,
     DetectConverter,
     /// Result of the pptx converter detection.

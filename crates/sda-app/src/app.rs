@@ -80,7 +80,8 @@ pub struct App {
     pub themes: themes::ThemesState,
     pub settings: settings::SettingsState,
     pub operator: window::Id,
-    pub projector: Option<window::Id>,
+    /// Open projector windows and the `Display.index` each shows on.
+    pub projectors: Vec<(window::Id, usize)>,
     /// Index into `displays` the projector opens on.
     pub projector_display: Option<usize>,
     pub displays: Vec<Display>,
@@ -123,7 +124,7 @@ impl App {
             themes: themes::ThemesState::default(),
             settings: settings::SettingsState::default(),
             operator,
-            projector: None,
+            projectors: Vec::new(),
             projector_display: None,
             displays: Vec::new(),
             gpu_ok,
@@ -220,6 +221,7 @@ impl App {
         app.core.searcher = Some(Searcher::new(hymns));
         app.displays = vec![Display {
             index: 0,
+            name: "Built in".into(),
             label: "Display 1 · 1440x900".into(),
             rect: (0, 0, 1440, 900),
             scale: 2.0,
@@ -231,7 +233,7 @@ impl App {
     }
 
     pub fn title(&self, id: window::Id) -> String {
-        if Some(id) == self.projector {
+        if self.projectors.iter().any(|(w, _)| *w == id) {
             "Lumen Projector".into()
         } else {
             "Lumen".into()
@@ -239,8 +241,8 @@ impl App {
     }
 
     pub fn view(&self, id: window::Id) -> Element<'_, Msg> {
-        if Some(id) == self.projector {
-            view::projector::show(self)
+        if self.projectors.iter().any(|(w, _)| *w == id) {
+            view::projector::show(self, id)
         } else if let Some(n) = projector::identify_number(self, id) {
             view::projector::identify(n)
         } else {
@@ -444,6 +446,7 @@ impl App {
             }
             Msg::ProjectorToggle => return projector::toggle(self),
             Msg::ProjectorDisplay(i) => return projector::choose_display(self, i),
+            Msg::ProjectorPreset(i) => return projector::choose_preset(self, i),
             Msg::ProjectorClosed(id) => {
                 if id == self.operator {
                     self.release_media();

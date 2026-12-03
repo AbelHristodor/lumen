@@ -8,7 +8,8 @@ Lumen 2.4.3 is a desktop app for projecting hymns and Bible verses. It is
 written in Rust with Iced 0.14 and a wgpu renderer. There is one operator
 window with five tabs: Present, Bible, Media, Themes, Settings. A Live strip
 stays visible across tabs and shows what the projector shows. The projector is
-a second Iced window shown fullscreen on a chosen display.
+one fullscreen Iced window per output display. The outputs are
+one chosen display or the screens of a saved preset.
 
 Hymns are `.txt` song files or `.pptx` files. A text file wins over a pptx
 of the same name. Search matches number, title, filename, and lyrics. It
@@ -111,8 +112,9 @@ The app stays thin.
   PNGs. Modules: `background`, `composite`, `fonts`, `headless`, `layer`,
   `scene`, `text`, `video`. `Renderer` owns every pipeline. `prepare` uploads
   one scene under a caller chosen key and `render` draws it into a viewport
-  with a scissor. `trim` runs at the end of every frame and drops scenes not
-  prepared for two frames.
+  with a scissor. Iced shares the renderer across windows and runs `trim`
+  once per window draw. It drops scenes not prepared in the last eight
+  window draws.
   Scene backgrounds are one pipeline. `shaders/scene/common.wgsl`, one file
   per scene and `main.wgsl` are joined into one shader and the `kind` field
   of the uniform picks the scene.
@@ -148,7 +150,7 @@ view/            shell.rs, live_strip.rs, present.rs, bible.rs, hymnals.rs,
 widgets/         scene_view.rs, card.rs, segmented.rs, color_picker.rs
 ui_theme.rs      palette, container and button styles
 shortcuts.rs     event filter
-displays.rs      display-info wrapper
+displays.rs      display-info wrapper and `resolve` for saved screens
 workers.rs       Task builders for boot, sync, reindex, update, gpu probe,
                  backgrounds, converter detect, fonts list, open_video,
                  live_video, deck loaders load_image, video_meta,
@@ -221,13 +223,30 @@ cost nothing.
   for a deck picture, or `Video` for a video file. Theme properties are `Prop<T>`.
   `Set` wins, `Inherit` takes the pptx value when the file has one, and the
   fallback otherwise.
+- A preset is a name plus a list of saved screens. A saved screen is a
+  `ScreenRef` with a display name and a rectangle in logical points.
+  `Display` has a `name` because a display index changes after a replug.
+  The name drops the trailing number in parentheses that macOS adds to
+  equal monitors.
+  `displays::resolve` matches saved screens in two passes. Same name and
+  same rectangle wins first. Then same name and same size takes the first
+  free display. One display goes to one saved screen at most. Settings
+  Display has a Presets group. It shows with three or more displays or once
+  a preset exists. Its messages are `SettingsMsg::PresetAdd`, `PresetName`,
+  `PresetScreen` and `PresetRemove`. An edit moves open windows at once.
 - Auto text size uses `sda_core::fit`. Text is rasterized by `sda-render::text`
   with cosmic-text at the target size, so size is part of the texture key.
 - `LiveState` holds the `Presentation`, the theme, the outgoing slide, and the
   transition clock. The Live strip and the projector both build their `Scene`
   from it.
-- The projector is a second Iced window with no decorations. A close request
-  only comes from the OS and `Msg::ProjectorClosed` clears the state.
+- The projector is one Iced window per output display with no decorations.
+  `App.projectors` lists each window id and its display index.
+  `state/projector.rs` holds `outputs`, `retarget`, `choose_display`,
+  `choose_preset`, `display_of`, `Target`, `targets` and `active_target`.
+  A close request only comes from the OS and `Msg::ProjectorClosed` forgets
+  that window. The others stay open. Stop closes every window.
+- Each projector window draws the scene under its own key and at the size of
+  its own display. `videos::projector_size` is the largest output.
 - App palettes live in `ui_theme.rs` as `AppTheme` variants: Graphite,
   Lumen, Ember, Dawn. The active one is a process wide atomic read through
   `ui_theme::palette()`, saved as `Config.app_theme`, picked in Settings
@@ -265,6 +284,11 @@ cost nothing.
   fixed control deck 420 wide. The deck holds Prev and Next, then Blank and
   Stop, then the display picker and the Projector button. The strip has one
   height in every state and the deck never moves.
+- The display picker lists every display and then every preset with a
+  connected screen. A preset label is the name then found and total. A
+  change of the pick while the projector is on closes and opens only the
+  windows that differ. With no connected screen of the active preset the
+  app falls back to the single display.
 - The Live strip draws the music slot as a small player under the live
   title, on every tab, once its player is open. Its X sends
   `VideosMsg::MusicClose`, which unloads the slot and keeps the deck row. A
@@ -401,7 +425,10 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
 - Config paths are unchanged from 1.x. Config is TOML in the OS config dir.
   `Config` has `hymnals_url`, `bibles_url`, `hymnal`, `hymnal_only`, `libraries`,
   `download_dir`, `language`, `active_theme`, `output_display`,
-  `bible_version`, `bible_extra`, and `bible_separator`.
+  `output_presets`, `output_preset`, `bible_version`, `bible_extra`, and
+  `bible_separator`. `output_display` stays the single display choice.
+  `output_presets` is the list of presets. `output_preset` is the index of
+  the active one. A pick of a single display clears `output_preset`.
 - `i18n.rs` has a `Strings` struct per language, En, It, and Ro. A new UI
   string fails to compile until all three languages have it.
 - `downloader.rs` finds `yt-dlp` and `ffmpeg` on `PATH` or in the data
@@ -534,6 +561,8 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   by feeding events to `shortcuts::filter`. `media_deck_test.rs` covers the
   deck and `media_live_test.rs` the lazy live player. `music_test.rs`
   covers the music slot, the one sound rule and the strip player.
+  `projector_test.rs` covers the windows of a preset, the pick list and the
+  fallback. `settings_test.rs` covers the Presets group and its edits.
   `hymnals_test.rs`
   covers the picker, the scope switch and the dialog. The simulator does
   not see the text of a pick list and the Hymnals button is an icon, so

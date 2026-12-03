@@ -135,6 +135,8 @@ pub enum Msg {
     ToggleShortcuts,
     ProjectorToggle,
     ProjectorDisplay(usize),
+    /// Make the output preset at this index active.
+    ProjectorPreset(usize),
     ProjectorClosed(window::Id),
     Tick(Instant),
     /// The index generation the worker was started with, then its result.

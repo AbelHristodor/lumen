@@ -154,14 +154,17 @@ impl Default for VideosState {
     }
 }
 
-/// The largest picture the live output needs, the chosen display or 1080p.
+/// The largest picture the live output needs, the output with the most
+/// pixels or 1080p.
 pub fn projector_size(app: &App) -> (u32, u32) {
-    app.projector_display
-        .and_then(|i| app.displays.get(i))
+    crate::state::projector::outputs(app)
+        .into_iter()
+        .filter_map(|i| app.displays.iter().find(|d| d.index == i))
         .map(|d| {
             let (_, _, w, h) = d.rect;
             ((w as f32 * d.scale) as u32, (h as f32 * d.scale) as u32)
         })
+        .max_by_key(|(w, h)| *w as u64 * *h as u64)
         .unwrap_or((1920, 1080))
 }
 

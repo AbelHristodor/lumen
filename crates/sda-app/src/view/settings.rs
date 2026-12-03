@@ -1,14 +1,16 @@
 //! Settings tab view. Owned by the Settings tab task.
 
 use crate::app::App;
+use crate::displays;
 use crate::msg::settings::Section;
 use crate::msg::{HymnalsMsg, Msg, SettingsMsg};
 use crate::state::settings::{data_dir, installed_bibles};
 use crate::ui_theme::{self, AppTheme};
 use crate::widgets::card::card;
+use crate::widgets::icon::{Icon, icon};
 use crate::widgets::segmented::segmented_on_card;
 use iced::widget::{
-    Column, button, column, container, pick_list, row, scrollable, space, text, toggler,
+    Column, button, column, container, pick_list, row, scrollable, space, text, text_input, toggler,
 };
 use iced::{Alignment, Element, Fill};
 use sda_core::asis::Converter;
@@ -333,7 +335,57 @@ fn display(app: &App) -> Column<'_, Msg> {
     if app.displays.len() < 2 {
         items.push(hint(&s.single_display_hint));
     }
-    column![group(items)]
+    let mut col = column![group(items)];
+    if app.displays.len() >= 3 || !app.core.cfg.output_presets.is_empty() {
+        col = col.push(presets(app));
+    }
+    col
+}
+
+/// Id of the container around the button of display `display` in preset `preset`.
+pub fn preset_screen_id(preset: usize, display: usize) -> String {
+    format!("preset-{preset}-screen-{display}")
+}
+
+fn presets(app: &App) -> Element<'_, Msg> {
+    let s = &app.core.strings;
+    let mut items = vec![heading(&s.presets), hint(&s.presets_hint)];
+    for (p, preset) in app.core.cfg.output_presets.iter().enumerate() {
+        let hits = displays::resolve(&preset.screens, &app.displays);
+        let name = text_input(&s.preset_new, &preset.name)
+            .on_input(move |t| m(SettingsMsg::PresetName(p, t)))
+            .style(ui_theme::input)
+            .padding([6, 10])
+            .size(13)
+            .width(200);
+        let mut line = row![name]
+            .spacing(ui_theme::SPACING / 2.0)
+            .align_y(Alignment::Center);
+        for d in &app.displays {
+            let style = if hits.contains(&Some(d.index)) {
+                ui_theme::accent_button
+            } else {
+                ui_theme::ghost_button
+            };
+            let b = button(text((d.index + 1).to_string()).size(13))
+                .padding([6, 12])
+                .style(style)
+                .on_press(m(SettingsMsg::PresetScreen(p, d.index)));
+            line = line.push(container(b).id(iced::widget::Id::from(preset_screen_id(p, d.index))));
+        }
+        line = line.push(
+            button(icon(Icon::X, 13.0))
+                .padding(6)
+                .style(ui_theme::ghost_button)
+                .on_press(m(SettingsMsg::PresetRemove(p))),
+        );
+        items.push(line.into());
+        if hits.contains(&None) {
+            items.push(hint(&s.preset_missing));
+        }
+    }
+    items.push(ghost(&s.preset_new, Some(m(SettingsMsg::PresetAdd))));
+    group(items)
 }
 
 fn presenting(app: &App) -> Column<'_, Msg> {
