@@ -156,6 +156,13 @@ A committed table. One row per file name prefix:
 - `version` is the version word of the prefix in lower case or is absent.
 - English is `en` and Romanian is `ro` and Italian is `it`. Lumen has book
   names for these three.
+- A key may also be a prefix plus its qualifier, such as `Greek1550`. That
+  row wins over the row of the plain prefix. 20 prefixes hold files in
+  more than one language. `Greek` holds Modern Greek and Koine files. The
+  plain row fits the file with no qualifier and each other file of another
+  language gets its own row.
+- `MoldovianCyrillic` and `MoldovianLatin` are Gagauz, `gag`. The text of
+  the files showed that.
 
 ### Command `discover`
 

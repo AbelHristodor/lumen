@@ -309,7 +309,7 @@ Every `gh` call goes through one helper. When stderr mentions a rate limit the h
 
 - [ ] **Step 3: Download the SIL code table** from `https://iso639-3.sil.org/sites/iso639-3/files/downloads/iso-639-3.tab` into the temp folder. It is not committed.
 
-- [ ] **Step 4: Write `bibles/languages.json` with one row per prefix.** `code` is the two letter code from the `Part1` column when the language has one and else the three letter `Id`. `language` is the English name with a script or region kept when it tells entries apart. `version` is the version word in lower case when the prefix holds one, as in `GermanLuther` and `EnglishAmplified` and `FrenchDarby`. Required rows: `English` is `en`. `Romanian` is `ro`. `Italian` is `it`. `MoldovianCyrillic` and `MoldovianLatin` are `ro`.
+- [ ] **Step 4: Write `bibles/languages.json` with one row per prefix.** `code` is the two letter code from the `Part1` column when the language has one and else the three letter `Id`. `language` is the English name with a script or region kept when it tells entries apart. `version` is the version word in lower case when the prefix holds one, as in `GermanLuther` and `EnglishAmplified` and `FrenchDarby`. Required rows: `English` is `en`. `Romanian` is `ro`. `Italian` is `it`. Changed during the build: the Moldovian files are Gagauz, `gag`. A key may be a prefix plus its qualifier and that row wins, see the spec.
 
 - [ ] **Step 5: Verify with a throwaway script.** Every prefix has a row. Every `code` is an `Id` or a `Part1` of the SIL table. A row uses a three letter code only when its SIL line has an empty `Part1`. Print the rows where the SIL reference name and `language` share no word and check each of those by hand. Put the script output in the task report.
 
