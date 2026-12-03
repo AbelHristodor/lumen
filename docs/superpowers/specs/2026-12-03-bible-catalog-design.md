@@ -20,8 +20,11 @@ state nothing.
 ## Goals
 
 - Every Beblia version can be downloaded in Lumen. NTR 2021 is one of them.
-- A New Testament only version works.
+- Codes keep the form `<lang>_<version>` that Lumen uses today.
+- A New Testament only version works and shows only its books.
 - A version that lacks some verses works.
+- The Bibles dialog flags a version that is New Testament only or
+  incomplete.
 - A Bible file a user already downloaded keeps working with no action.
 - A push to lumen-assets reaches every app with no app release.
 
@@ -78,6 +81,7 @@ state nothing.
 
 - `bibles/index.json` is the catalog and is committed. It is the source of
   truth and may be edited by hand.
+- `bibles/languages.json` maps a file name prefix to a language.
 - `bibles/beblia.pin` holds the Beblia commit that every build reads. The
   first pin is the head of `master` on the day of the build. The tree seen
   in research was `61622da8959f66266a977e50effd9534e9093384`.
@@ -101,36 +105,79 @@ state nothing.
 }
 ```
 
-- `code` uses only ASCII letters and digits and `_`. The part before the
-  first `_` is the language code. Codes are unique.
 - `release` names the GitHub release that holds the file. It is set once
   and never changes.
 - The index is sorted by `language` and then by `code`.
+
+### The code system
+
+The owner asked on 2026-12-03 to keep the codes of today.
+
+- A code is `<lang>_<version>` and matches `^[a-z]{2,3}_[a-z0-9]+$`. Codes
+  are unique.
+- `<lang>` is the two letter ISO 639-1 code of the language. A language
+  with no two letter code uses its three letter ISO 639-3 code. This is
+  what thiagobodruk does, as in `ro_vdc` and `ckb_okss`.
+- `<version>` is the short name of the version in lower case ASCII letters
+  and digits, as in `ntr` or `niv` or `rvr1960`.
+- A version that thiagobodruk also has keeps the thiagobodruk code. The
+  builder matches these by hand for English and Romanian and Italian and
+  for any other language where the match is plain. `RomanianBible.xml` is
+  `ro_vdc`. `EnglishKJBible.xml` is `en_kjv`.
+
+Facts about the file names:
+
+- The part of a file name before the qualifier has 376 distinct values.
+  Many are a plain language such as `Romanian`. Many others hold a script
+  or a region or a version word, such as `UyghurCyrillic` and
+  `ArabicMorocco` and `GermanLuther` and `EnglishAmplified`.
+- 724 files have a bible.com short name. Some of those are not ASCII, such
+  as the Amharic and Arabic and Cyrillic ones.
+- 182 files have only a qualifier in the file name such as `NIV` or `2021`.
+- 142 files have neither.
+- Six pairs of files give the same language and short name.
+
+So the codes cannot all come from a rule. The first index is made by rule
+and then finished by hand.
+
+### `bibles/languages.json`
+
+A committed table. One row per file name prefix:
+
+```json
+{ "GermanLuther": { "code": "de", "language": "German", "version": "luther" } }
+```
+
+- `code` is the ISO code. The builder checks every row against the ISO 639
+  code tables of SIL and says so in the pull request.
+- `language` is the English name people see in the dialog. It keeps a
+  script or a region when that tells two entries apart, as in
+  `Uyghur Cyrillic`.
+- `version` is the version word of the prefix in lower case or is absent.
+- English is `en` and Romanian is `ro` and Italian is `it`. Lumen has book
+  names for these three.
 
 ### Command `discover`
 
 `python3 tools/bibles.py discover <beblia checkout>`
 
 It adds an entry for every XML file that no entry names as `source`. It
-never changes an entry that exists. It lists every entry whose source file
-is gone and exits with an error in that case.
+never changes an entry that exists. It fails and lists every entry whose
+source file is gone. It fails and lists every file whose prefix has no row
+in `languages.json`.
 
 Rules for a new entry:
 
-- `language` is the leading words of the file name split on capitals.
-  `Romanian2021Bible.xml` gives `Romanian`. `AdilabadGondiBible.xml` gives
-  `Adilabad Gondi`. The rest of the name before `Bible` is the qualifier,
-  `2021` or `NIV` or nothing.
-- The language code comes from a table in the script. English is `en` and
-  Romanian is `ro` and Italian is `it`. These three are required because
-  Lumen has book names for them. The builder fills the table for other
-  common languages with their two letter ISO code. A language with no row
-  uses its name in lower case letters.
-- `abbreviation` is the last dot part of a bible.com `link`. Else the
-  qualifier. Else the language code in upper case.
-- `code` is the language code plus `_` plus the abbreviation in lower case
-  with other characters removed. On a clash the qualifier is appended. On a
-  second clash a counter is appended.
+- `language` comes from `languages.json`.
+- `abbreviation` is what people see on a slide. It is the bible.com short
+  name with URL escapes decoded and it may be in any script. Else the
+  version word plus the qualifier. Else it is left empty.
+- The version part of `code` is the first of these that has a letter or a
+  digit once it is lower case with all but ASCII letters and digits
+  removed: the bible.com short name, then the version word plus the
+  qualifier. When neither gives one the code is left empty. When the code
+  is taken the qualifier is appended. When that is taken too the code is
+  left empty.
 - `name` is the first attribute present in this order: `bible` then `title`
   then `name` then `language` then `translation`. The ends are trimmed and
   a trailing ` - No Year` is removed.
@@ -143,8 +190,26 @@ Rules for a new entry:
   license or reserved rights. Else it is `null`.
 - `release` is the first of `bibles-1` and `bibles-2` and so on that has
   fewer than 900 entries.
-- Two codes are fixed by a small table so existing users keep them.
-  `RomanianBible.xml` is `ro_vdc`. `EnglishKJBible.xml` is `en_kjv`.
+
+### Finishing the index by hand
+
+The builder fills every empty `code` and `abbreviation`. The order of
+choice for the version part is a short name the version is known by, then
+the year of the edition, then a short word from its name. An abbreviation
+left empty becomes the version part in upper case.
+
+The builder gives the owner the full list of codes for Romanian and
+Italian and English to read before the push.
+
+### Command `check`
+
+`python3 tools/bibles.py check`
+
+It needs no Beblia checkout. It fails when a code does not match the
+pattern or repeats, when the language part of a code is not a `code` of
+`languages.json`, when a field is missing or empty apart from `copyright`,
+when a `source` repeats, when a release has more than 900 entries or when
+the index is not sorted. `build` runs it first.
 
 ### Command `build`
 
@@ -155,6 +220,13 @@ For every entry it writes `<out>/<release>/<code>.zip` that holds one file
 `source` and `release` and with a `url` per entry:
 
 `https://github.com/AbelHristodor/lumen-assets/releases/download/<release>/<code>.zip`
+
+Each entry of `bibles.json` also gets `coverage`. A book counts when one
+of its verses has text.
+
+- `full` when all 66 books count.
+- `nt` when books 40 to 66 all count and no other book does.
+- `partial` in every other case.
 
 A zip is byte for byte the same when its input is the same. So entry
 times inside the zip are fixed.
@@ -215,7 +287,7 @@ publishes the hymnals.
 
 ### Core
 
-- `bible::VersionInfo` gains `url`. `parse_index` reads the flat list of
+- `bible::VersionInfo` gains `url` and `coverage`. `parse_index` reads the flat list of
   `bibles.json`. It drops an entry whose code is not safe as a file name,
   the same rule as `hymnal::safe_code`.
 - The index address is `bibles.json` under `Config.hymnals_url`.
@@ -237,9 +309,17 @@ publishes the hymnals.
 - The dialog lists the versions of the app language first. It draws at most
   200 rows and then one line that asks to narrow the filter. That is new
   text in all three languages.
-- A book with no chapters does not crash anything. Picking it shows an
-  empty state. Hiding such books in the book list is the choice of the
-  builder.
+- A row of the dialog shows a chip for coverage. `nt` reads New Testament
+  and `partial` reads Incomplete. `full` shows no chip. That is new text in
+  all three languages. An entry with no `coverage` shows no chip.
+- The book list shows only the books the main version has. A reference
+  typed for a book it lacks finds nothing and shows the empty state.
+- With more than one version selected the main version drives the books.
+  An extra version is shown for a chapter when it has that chapter with
+  the same number of verses as the main version. That is the rule of
+  today. Inside such a chapter a verse the extra lacks is left out for
+  that extra and the others still show. An extra that lacks the book or
+  the chapter is left out and the slide shows the versions that have it.
 - An installed file whose code the catalog does not list keeps working and
   is never deleted.
 
@@ -262,8 +342,17 @@ Each test fails when its bug is present.
   checks 66 books and at least one verse with text.
 - App: the dialog with 1048 entries draws 200 rows and the hint. A filter
   finds `ro_ntr`.
+- App: a row with `nt` shows the New Testament chip and a row with `full`
+  shows none.
+- App: with a New Testament only main version the book list starts at
+  Matthew and has 27 books.
+- Core: a full main version with a New Testament only extra gives a
+  Genesis slide with the main text alone and a Matthew slide with both.
+- Core: an extra that lacks one verse of a chapter is left out for that
+  verse only.
 - Python: one small XML per rule in the conversion list and in the
-  discover list.
+  discover list. One case per coverage value. One case per failure of
+  `check`.
 
 ### Docs
 
@@ -271,7 +360,8 @@ CLAUDE.md and README.md and CHANGELOG.md say where Bibles come from now.
 
 ## Order of work
 
-1. lumen-assets: converter and tests and the index and the workflow.
+1. lumen-assets: converter and tests and the language table and the index
+   finished by hand and the workflow.
 2. Convert all 1048 files on this Mac at the pin. Fix every failure.
 3. Put the converted `ro_ntr.json` in the app data folder of this Mac and
    read John 3 16 in the running app.
@@ -285,8 +375,13 @@ Released apps keep reading thiagobodruk. Nothing breaks for them.
 - Files are zipped. That cuts the library from about 4 GB to about 1.3 GB.
 - Two or more releases hold the files because of the 1000 file limit.
 - `name` keeps the Beblia header text. It can be cleaned by hand later.
-- Only `ro_vdc` and `en_kjv` keep their old codes. Other old files stay on
-  disk and keep working under their old code.
+- An old file whose version got another code stays on disk and keeps
+  working under its old code.
+- Coverage looks at books only. A version that has every book and lacks
+  some verses counts as `full`.
+- An extra version still needs the same verse count in a chapter as the
+  main version. Another count often means another verse numbering and the
+  texts would pair wrong.
 - Creative Commons counts as not public domain for the chip.
 - The order of header attributes for `name` and `copyright`.
 - The dialog caps the list at 200 rows.
@@ -295,6 +390,4 @@ Released apps keep reading thiagobodruk. Nothing breaks for them.
 ## Left to the builder
 
 - The shape of the Python code and of the Rust download function.
-- The language code table beyond the three required rows.
-- Whether empty books are hidden in the book list.
 - How the workflow waits on the request limit.
