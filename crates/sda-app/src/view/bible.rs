@@ -16,7 +16,7 @@ use iced::widget::{
 };
 use iced::{Alignment, Element, Fill};
 use sda_core::bible::{
-    MAX_VERSIONS, Reference, SEPARATOR_SYMBOLS, VersionInfo, book_name, format_reference,
+    MAX_VERSIONS, Reference, SEPARATOR_SYMBOLS, VersionInfo, book_name, format_reference, has_book,
 };
 use sda_core::i18n::Strings;
 use sda_core::resolve::SlideContent;
@@ -291,13 +291,16 @@ fn books_pane(app: &App) -> Element<'_, Msg> {
     let s = &app.core.strings;
     let st = &app.bible;
     let lang = app.bible.language();
-    let count = st
+    let has: Vec<usize> = st
         .bible
         .as_ref()
-        .map(|bb| bb.books.len())
-        .unwrap_or(0)
-        .min(66);
-    let books = Column::with_children((0..count).map(|i| {
+        .map(|bb| {
+            (0..bb.books.len().min(66))
+                .filter(|&i| has_book(bb, i))
+                .collect()
+        })
+        .unwrap_or_default();
+    let books = Column::with_children(has.into_iter().map(|i| {
         button(text(book_name(i, lang)).size(13))
             .padding([4, 8])
             .width(Fill)

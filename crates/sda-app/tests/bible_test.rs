@@ -786,3 +786,117 @@ fn a_failed_extra_load_shows_its_error_over_the_loaded_bible() {
     );
     assert!(ui.find("bad json in en_two").is_ok());
 }
+
+fn nt() -> Arc<Bible> {
+    let path = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../sda-core/tests/fixtures/bible_nt.json"
+    ));
+    Arc::new(bible::load(path).expect("fixture bible"))
+}
+
+/// An app with the New Testament only fixture as the main version.
+fn nt_app() -> App {
+    let mut app = App::for_test();
+    app.bible.bible = Some(nt());
+    app.bible.version = Some("sq_x".into());
+    app.bible.installed = vec!["sq_x".into()];
+    let _ = app.update(Msg::Tab(Tab::Bible));
+    app
+}
+
+#[test]
+fn the_book_list_shows_only_books_the_version_has() {
+    let mut app = nt_app();
+    // Off Genesis so the verses title does not name it.
+    app.bible.book = 39;
+    let mut ui = Simulator::with_size(
+        Settings::default(),
+        Size::new(1400.0, 3000.0),
+        app.view_operator(),
+    );
+    assert!(ui.find("Matthew").is_ok());
+    assert!(ui.find("Genesis").is_err(), "a book with no text is hidden");
+    assert!(ui.find("Revelation").is_ok());
+}
+
+#[test]
+fn loading_a_version_without_the_current_book_moves_to_its_first_book() {
+    let mut app = app();
+    app.bible.chapter = 2;
+    app.bible.selected = BTreeSet::from([1]);
+    app.bible.version = Some("sq_x".into());
+    let _ = app.update(Msg::Bible(BibleMsg::Loaded("sq_x".into(), Ok(nt()))));
+    assert_eq!((app.bible.book, app.bible.chapter), (39, 1));
+    assert!(app.bible.selected.is_empty());
+}
+
+#[test]
+fn a_reference_or_a_history_row_for_a_missing_book_shows_nothing() {
+    use sda_app::state::bible::preview_slides;
+    let mut app = nt_app();
+    let _ = app.update(Msg::Bible(BibleMsg::Input("gen 1".into())));
+    let _ = app.update(Msg::Bible(BibleMsg::Submit));
+    assert!(app.bible.chapter_verses().is_empty());
+    assert!(preview_slides(&app).is_empty());
+    assert!(!app.live.present.is_loaded());
+
+    app.bible.book = 39;
+    app.core.verse_history.insert(
+        0,
+        sda_core::history::VerseHistoryEntry {
+            version: "sq_x".into(),
+            book: 0,
+            chapter: 1,
+            verses: vec![1],
+            presented_at: 0,
+        },
+    );
+    let _ = app.update(Msg::Bible(BibleMsg::OpenHistory(0)));
+    assert!(preview_slides(&app).is_empty());
+    let _ = Simulator::new(app.view_operator());
+}
+
+#[test]
+fn a_slide_shows_only_the_versions_that_have_the_passage() {
+    let mut app = app();
+    add_extra_bible(&mut app, "sq_x", nt());
+    app.bible.book = 0;
+    app.bible.chapter = 1;
+    app.bible.selected = BTreeSet::from([1]);
+    assert!(sda_app::state::bible::shown_extras(&app).is_empty());
+    let (stacked, text) = first_verse(&app);
+    assert!(!stacked);
+    assert!(!text.contains('\n'), "only the main text: {text}");
+}
+
+#[test]
+fn an_old_index_on_disk_gives_no_error_and_the_new_one_is_fetched() {
+    let mut app = App::for_test();
+    let dir = app.core.paths.bibles_dir.clone();
+    std::fs::create_dir_all(&dir).expect("bibles dir");
+    std::fs::write(
+        dir.join("index.json"),
+        r#"[{"language":"English","versions":[{"name":"KJV","abbreviation":"en_kjv"}]}]"#,
+    )
+    .expect("old index");
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../sda-core/tests/fixtures/bible_mini.json"
+        ),
+        dir.join("en_old.json"),
+    )
+    .expect("copy fixture");
+    let _ = app.update(Msg::Tab(Tab::Bible));
+    assert!(app.bible.index.is_empty());
+    assert_eq!(app.bible.error, None);
+    assert!(app.bible.installed.contains(&"en_old".to_string()));
+    // The saved version load finishes so the dialog may fetch the index.
+    let _ = app.update(Msg::Bible(BibleMsg::Loaded("en_old".into(), Ok(mini()))));
+    let _ = app.update(Msg::Bible(BibleMsg::ManageOpen));
+    assert_eq!(app.bible.busy.as_deref(), Some("index"));
+    assert_eq!(app.bible.error, None);
+    assert!(app.bible.installed.contains(&"en_old".to_string()));
+    assert!(dir.join("en_old.json").exists());
+}

@@ -13,7 +13,7 @@ use sda_core::history::{self, VerseHistoryEntry};
 use sda_core::i18n::Language;
 use sda_core::present::{Presentation, Source};
 use sda_core::resolve::{ResolvedSlide, SlideContent, verse_box_pt};
-use sda_core::sync::sync_file;
+use sda_core::sync::{sync_bible, sync_file};
 use std::collections::BTreeSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -237,11 +237,11 @@ fn read_index(path: &Path) -> Result<Vec<VersionInfo>, String> {
     bible::parse_index(&text).map_err(|e| e.to_string())
 }
 
-/// Download one version file.
-pub fn bible_download(dir: PathBuf, base: String, code: String) -> Task<Msg> {
+/// Download the zip of one version and keep its JSON file.
+pub fn bible_download(dir: PathBuf, code: String, base: String) -> Task<Msg> {
     Task::perform(
         blocking(move || {
-            sync_file(
+            sync_bible(
                 &bible::version_url(&base, &code),
                 &version_path(&dir, &code),
                 &stamp_path(&dir, &code),
@@ -652,7 +652,7 @@ pub fn update(app: &mut App, msg: BibleMsg) -> Task<Msg> {
             if app.bible.busy.is_none() {
                 app.bible.error = None;
                 app.bible.busy = Some(code.clone());
-                return bible_download(dir, app.core.cfg.bibles_url.clone(), code);
+                return bible_download(dir, code, app.core.cfg.bibles_url.clone());
             }
         }
         BibleMsg::Remove(code) => {
@@ -695,8 +695,8 @@ pub fn update(app: &mut App, msg: BibleMsg) -> Task<Msg> {
             app.bible.busy = None;
             match r {
                 Ok(b) => {
-                    if app.bible.book >= b.books.len() {
-                        app.bible.book = 0;
+                    if !bible::has_book(&b, app.bible.book) {
+                        app.bible.book = bible::first_book(&b);
                         app.bible.chapter = 1;
                         app.bible.selected.clear();
                         app.bible.anchor = None;
