@@ -213,7 +213,10 @@ the index is not sorted. `build` runs it first.
 
 ### Command `build`
 
-`python3 tools/bibles.py build <beblia checkout> <out dir>`
+`python3 tools/bibles.py build <beblia checkout> <out dir> [--base-url URL]`
+
+`--base-url` replaces the GitHub address in every `url`. It serves a check
+against a local server.
 
 For every entry it writes `<out>/<release>/<code>.zip` that holds one file
 `<code>.json`. It writes `<out>/bibles.json`. That is the index without
@@ -361,14 +364,19 @@ CLAUDE.md and README.md and CHANGELOG.md say where Bibles come from now.
 ## Order of work
 
 1. lumen-assets: converter and tests and the language table and the index
-   finished by hand and the workflow.
+   finished by hand and the workflow. Nothing is pushed.
 2. Convert all 1048 files on this Mac at the pin. Fix every failure.
-3. Put the converted `ro_ntr.json` in the app data folder of this Mac and
-   read John 3 16 in the running app.
-4. Push lumen-assets to `main` after the owner says go. That publishes.
-5. Lumen: the app change on branch `feat/bible-catalog` and a pull request.
+3. Lumen: the app change on branch `feat/bible-catalog`.
+4. Serve the converted files from this Mac and download `ro_ntr` in the
+   app built from the branch. Read John 3 16.
+5. The owner reads the codes for Romanian and Italian and English.
+6. Open the Lumen pull request. The owner merges it.
+7. Push lumen-assets to `main` after the owner says go. That publishes.
+   It comes after the merge because the workflow runs a test that the
+   pull request adds.
 
-Released apps keep reading thiagobodruk. Nothing breaks for them.
+Released apps keep reading thiagobodruk. Nothing breaks for them. A build
+from `main` between step 6 and step 7 shows an error in the Bibles dialog.
 
 ## Calls made by the author and not by the owner
 
