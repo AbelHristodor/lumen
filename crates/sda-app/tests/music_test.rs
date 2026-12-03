@@ -4,7 +4,7 @@
 use iced::widget::Id;
 use iced_test::{Simulator, selector};
 use sda_app::msg::VideosMsg;
-use sda_app::view::live_strip::{MUSIC_ID, MUSIC_MUTED_ID, MUSIC_TOGGLE_ID};
+use sda_app::view::live_strip::{MUSIC_CLOSE_ID, MUSIC_ID, MUSIC_MUTED_ID, MUSIC_TOGGLE_ID};
 use sda_app::{App, Msg, Tab};
 use sda_core::present::{Presentation, Source};
 use sda_core::resolve::SlideContent;
@@ -482,4 +482,45 @@ fn the_strip_shows_a_hint_when_the_music_has_no_sound_device() {
     assert!(p.muted(), "LUMEN_NO_AUDIO opens no device");
     let mut ui = Simulator::new(app.view_operator());
     assert!(ui.find(selector::id(Id::new(MUSIC_MUTED_ID))).is_ok());
+}
+
+#[test]
+fn the_close_button_puts_the_player_away_and_keeps_the_row() {
+    let _env = lock();
+    let (mut app, p) = music_app();
+    let _ = app.update(v(VideosMsg::MusicToggle));
+    let _ = app.update(Msg::Tab(Tab::Present));
+    let msgs: Vec<Msg> = {
+        let mut ui = Simulator::new(app.view_operator());
+        ui.click(selector::id(Id::new(MUSIC_CLOSE_ID))).unwrap();
+        ui.into_messages().collect()
+    };
+    for m in msgs {
+        let _ = app.update(m);
+    }
+    assert!(app.videos.music.is_none());
+    assert_eq!(Arc::strong_count(&p), 1, "nothing else holds the player, so the sound stops");
+    assert_eq!(app.videos.deck.len(), 3, "the file stays in the deck");
+    assert_eq!(app.videos.selected, Some(1));
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(selector::id(Id::new(MUSIC_ID))).is_err());
+}
+
+#[test]
+fn a_click_on_the_row_loads_a_closed_sound_again() {
+    let _env = lock();
+    let (mut app, _p) = music_app();
+    let id = music_id(&app);
+    let _ = app.update(v(VideosMsg::MusicClose));
+    let _ = app.update(v(VideosMsg::Select(1)));
+    assert_eq!(music_id(&app), id);
+}
+
+#[test]
+fn the_strip_has_no_close_button_without_a_sound() {
+    let _env = lock();
+    let mut app = app();
+    add(&mut app, &["a.jpg"]);
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(selector::id(Id::new(MUSIC_CLOSE_ID))).is_err());
 }

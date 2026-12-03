@@ -1000,6 +1000,7 @@ pub fn update(app: &mut App, msg: VideosMsg) -> Task<Msg> {
                 p.tick();
             }
         }
+        VideosMsg::MusicClose => v.music = None,
         VideosMsg::Present => {
             let i = v.selected.unwrap_or(0);
             return present_from(app, i);

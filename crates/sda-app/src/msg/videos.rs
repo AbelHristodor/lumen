@@ -82,6 +82,8 @@ pub enum VideosMsg {
     MusicSeek(f32),
     /// The slow refresh while the music plays. Checks the end.
     MusicTick,
+    /// Unload the music. The sound stops and its row stays in the deck.
+    MusicClose,
     /// Send the deck live starting at the selected item.
     Present,
 }
