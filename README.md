@@ -74,6 +74,8 @@ search box. Type `plecati`, press Enter, and *Plecaţi-vă* is on the wall.
   and looks the same on every system.
 - The Live strip stays visible on every tab. It shows what the projector
   shows.
+- Show the slides on several screens at once. Save a set of screens as a
+  preset and pick it next to the Projector button.
 - Every live action has a key.
 
 ### Themes
