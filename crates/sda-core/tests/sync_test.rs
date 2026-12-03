@@ -275,3 +275,17 @@ fn a_failed_update_keeps_the_old_bible() {
     assert_eq!(read(&dest), b"[]");
     assert_eq!(names(tmp.path()), ["ro_ntr.json"]);
 }
+
+#[test]
+fn a_failed_stamp_write_leaves_no_bible_zip() {
+    let etag = Arc::new(Mutex::new("\"a\"".to_string()));
+    let url = serve(zip_with(&[("ro_ntr.json", b"[]")]), etag);
+    let tmp = tempfile::tempdir().unwrap();
+    let dest = tmp.path().join("ro_ntr.json");
+    // A directory at the stamp path makes the stamp write fail.
+    let stamp = tmp.path().join("ro_ntr.etag");
+    std::fs::create_dir(&stamp).unwrap();
+
+    assert!(sync_bible(&url, &dest, &stamp).is_err());
+    assert_eq!(names(tmp.path()), ["ro_ntr.etag"]);
+}
