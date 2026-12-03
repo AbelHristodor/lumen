@@ -854,7 +854,41 @@ fn a_reference_or_a_history_row_for_a_missing_book_shows_nothing() {
     );
     let _ = app.update(Msg::Bible(BibleMsg::OpenHistory(0)));
     assert!(preview_slides(&app).is_empty());
-    let _ = Simulator::new(app.view_operator());
+    let pick = app.core.strings.bible_pick_chapter.clone();
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(pick.as_str()).is_ok(), "the empty chapter state");
+}
+
+#[test]
+fn a_history_row_for_a_version_without_its_book_lands_on_the_first_book() {
+    let mut app = app();
+    app.bible.installed = vec!["bible_mini".into(), "sq_x".into()];
+    app.core.verse_history.insert(
+        0,
+        sda_core::history::VerseHistoryEntry {
+            version: "sq_x".into(),
+            book: 0,
+            chapter: 1,
+            verses: vec![1],
+            presented_at: 0,
+        },
+    );
+    let _ = app.update(Msg::Bible(BibleMsg::OpenHistory(0)));
+    assert_eq!(app.bible.version.as_deref(), Some("sq_x"));
+    let _ = app.update(Msg::Bible(BibleMsg::Loaded("sq_x".into(), Ok(nt()))));
+    assert_eq!(app.bible.version.as_deref(), Some("sq_x"));
+    assert_eq!((app.bible.book, app.bible.chapter), (39, 1));
+    assert!(app.bible.selected.is_empty());
+    let genesis = bible::verses(
+        &mini(),
+        &bible::Reference {
+            book: 0,
+            chapter: 1,
+            verses: Some((1, 1)),
+        },
+    );
+    let slides = format!("{:?}", sda_app::state::bible::preview_slides(&app));
+    assert!(!slides.contains(&genesis[0].1), "no Genesis text of A");
 }
 
 #[test]
