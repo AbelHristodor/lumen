@@ -454,6 +454,7 @@ fn bibles_dialog_filter_narrows_the_list() {
         name: name.into(),
         abbreviation: code.rsplit('_').next().unwrap().into(),
         public_domain: None,
+        coverage: None,
     };
     app.bible.index = vec![
         v("en_kjv", "English", "King James Version"),

@@ -1,16 +1,11 @@
 use sda_core::bible::*;
 use sda_core::i18n::Language;
+use sda_core::library::Config;
 use sda_core::theme::{Prop, TextSize, Theme};
 use std::path::Path;
 
 fn mini() -> Bible {
     load(Path::new("tests/fixtures/bible_mini.json")).unwrap()
-}
-
-#[test]
-fn loads_66_books() {
-    assert_eq!(mini().books.len(), 66);
-    assert_eq!(mini().code, "bible_mini");
 }
 
 #[test]
@@ -164,30 +159,6 @@ fn verse_slides_carry_their_own_reference() {
 }
 
 #[test]
-fn index_parses_and_urls_are_pinned() {
-    // Real repo shape: the abbreviation already carries the language prefix.
-    let json = r#"[{"language":"English","versions":[{"name":"King James Version","abbreviation":"en_kjv"}]},{"language":"Romanian","versions":[{"name":"VDC","abbreviation":"ro_vdc"}]}]"#;
-    let v = parse_index(json).unwrap();
-    assert_eq!(v[0].code, "en_kjv");
-    assert_eq!(v[0].abbreviation, "kjv");
-    assert_eq!(v[0].public_domain, Some(true));
-    assert_eq!(v[1].code, "ro_vdc");
-    assert_eq!(v[1].abbreviation, "vdc");
-    assert_eq!(v[1].public_domain, Some(false));
-    assert!(version_url("en_kjv").contains(PIN));
-}
-
-#[test]
-fn index_parses_bare_abbreviations() {
-    let json = r#"[{"language":"English","versions":[{"name":"King James Version","abbreviation":"kjv"}]},{"language":"Romanian","versions":[{"name":"VDC","abbreviation":"vdc"}]}]"#;
-    let v = parse_index(json).unwrap();
-    assert_eq!(v[0].code, "en_kjv");
-    assert_eq!(v[0].abbreviation, "kjv");
-    assert_eq!(v[1].code, "ro_vdc");
-    assert_eq!(v[1].abbreviation, "vdc");
-}
-
-#[test]
 fn parses_space_separated_chapter_and_verses() {
     let r = |s: &str| parse_reference(s, Language::En);
     let mat = |chapter, verses| {
@@ -338,4 +309,117 @@ fn same_chapter_shape_needs_equal_books_and_verse_counts() {
         verses: None,
     };
     assert!(same_chapter_shape(&main, &short_chapter, &genesis_1));
+}
+
+fn nt() -> Bible {
+    load(Path::new("tests/fixtures/bible_nt.json")).unwrap()
+}
+
+fn at(book: usize, chapter: u32) -> Reference {
+    Reference {
+        book,
+        chapter,
+        verses: None,
+    }
+}
+
+#[test]
+fn index_is_a_flat_list_and_drops_unsafe_codes() {
+    let json = r#"[
+      {"code":"ro_ntr","name":"NTR 2021","abbreviation":"NTR","language":"Romanian",
+       "public_domain":false,"copyright":"c","coverage":"full","source":"Romanian2021Bible.xml"},
+      {"code":"sq_x","name":"n","abbreviation":"X","language":"Albanian","coverage":"nt"},
+      {"code":"aa_y","name":"n","abbreviation":"Y","language":"L","coverage":"later"},
+      {"code":"../evil","name":"n","abbreviation":"E","language":"L"}
+    ]"#;
+    let v = parse_index(json).unwrap();
+    assert_eq!(
+        v.iter().map(|x| x.code.as_str()).collect::<Vec<_>>(),
+        ["ro_ntr", "sq_x", "aa_y"]
+    );
+    assert_eq!(
+        (v[0].public_domain, v[0].coverage),
+        (Some(false), Some(Coverage::Full))
+    );
+    assert_eq!(
+        (v[1].public_domain, v[1].coverage),
+        (None, Some(Coverage::Nt))
+    );
+    assert_eq!(v[2].coverage, Some(Coverage::Other));
+    assert!(parse_index("\u{feff}[]").unwrap().is_empty());
+}
+
+#[test]
+fn the_old_thiagobodruk_index_is_an_error_not_a_panic() {
+    assert!(parse_index(
+        r#"[{"language":"English","versions":[{"name":"KJV","abbreviation":"en_kjv"}]}]"#
+    )
+    .is_err());
+}
+
+#[test]
+fn urls_join_the_base() {
+    assert_eq!(index_url("https://x/y"), "https://x/y/index.json");
+    assert_eq!(index_url("https://x/y/"), "https://x/y/index.json");
+    assert_eq!(
+        version_url("https://x/y/", "ro_ntr"),
+        "https://x/y/ro_ntr.zip"
+    );
+}
+
+#[test]
+fn default_config_points_at_the_bibles_folder() {
+    assert_eq!(
+        index_url(&Config::default().bibles_url),
+        "https://raw.githubusercontent.com/AbelHristodor/lumen-assets/main/bibles/index.json"
+    );
+}
+
+#[test]
+fn old_and_new_file_shapes_both_load() {
+    assert_eq!(mini().books.len(), 66);
+    assert_eq!(nt().books.len(), 66);
+    assert_eq!(nt().code, "bible_nt");
+}
+
+#[test]
+fn an_empty_verse_is_left_out_and_the_others_keep_their_numbers() {
+    let got = verses(&nt(), &at(39, 1));
+    assert_eq!(got, vec![(1, "m1".to_string()), (3, "m3".to_string())]);
+    let one = Reference {
+        book: 39,
+        chapter: 1,
+        verses: Some((2, 2)),
+    };
+    assert!(verses(&nt(), &one).is_empty());
+}
+
+#[test]
+fn a_new_testament_file_has_matthew_and_no_genesis() {
+    let b = nt();
+    assert!(verses(&b, &at(0, 1)).is_empty());
+    assert!(!has_book(&b, 0));
+    assert!(has_book(&b, 39));
+    assert!(!has_book(&b, 66));
+    assert_eq!(first_book(&b), 39);
+    assert_eq!(first_book(&mini()), 0);
+    assert!(search(&b, "m3", 10).iter().all(|(r, _)| r.book == 39));
+}
+
+#[test]
+fn an_extra_that_lacks_the_book_is_out_and_one_that_lacks_a_verse_is_out_for_that_verse() {
+    let mut main = nt();
+    main.books[0].chapters = vec![vec!["g1".into()]];
+    main.books[39].chapters[0] = vec!["a".into(), "b".into(), "c".into()];
+    assert!(!same_chapter_shape(&main, &nt(), &at(0, 1)));
+    assert!(same_chapter_shape(&main, &nt(), &at(39, 1)));
+    let merged = merge_versions(
+        &verses(&main, &at(39, 1)),
+        &[verses(&nt(), &at(39, 1))],
+        SEPARATOR_LINE,
+    );
+    assert_eq!(
+        merged,
+        vec![(1, "a\nm1".into()), (2, "b".into()), (3, "c\nm3".into())]
+    );
 }

@@ -219,12 +219,12 @@ fn flatten<T>(r: Result<Result<T, String>, String>) -> Result<T, String> {
     r.and_then(|inner| inner)
 }
 
-/// Download the pinned version index and parse it.
-pub fn bible_index(dir: PathBuf) -> Task<Msg> {
+/// Download the version index under `base` and parse it.
+pub fn bible_index(dir: PathBuf, base: String) -> Task<Msg> {
     Task::perform(
         blocking(move || {
             let dest = dir.join("index.json");
-            sync_file(&bible::index_url(), &dest, &dir.join("index.etag"))
+            sync_file(&bible::index_url(&base), &dest, &dir.join("index.etag"))
                 .map_err(|e| e.to_string())?;
             read_index(&dest)
         }),
@@ -232,28 +232,17 @@ pub fn bible_index(dir: PathBuf) -> Task<Msg> {
     )
 }
 
-/// Parse the index file. The real repository index stores the whole code
-/// in `abbreviation`, for example `en_kjv`, which `parse_index` then
-/// prefixes again. Undo that here so codes match the download URLs.
 fn read_index(path: &Path) -> Result<Vec<VersionInfo>, String> {
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    let mut versions = bible::parse_index(&text).map_err(|e| e.to_string())?;
-    for v in &mut versions {
-        if let Some((_, short)) = v.abbreviation.split_once('_') {
-            v.code = v.abbreviation.clone();
-            v.abbreviation = short.to_string();
-            v.public_domain = bible::public_domain(&v.code);
-        }
-    }
-    Ok(versions)
+    bible::parse_index(&text).map_err(|e| e.to_string())
 }
 
 /// Download one version file.
-pub fn bible_download(dir: PathBuf, code: String) -> Task<Msg> {
+pub fn bible_download(dir: PathBuf, base: String, code: String) -> Task<Msg> {
     Task::perform(
         blocking(move || {
             sync_file(
-                &bible::version_url(&code),
+                &bible::version_url(&base, &code),
                 &version_path(&dir, &code),
                 &stamp_path(&dir, &code),
             )
@@ -652,7 +641,7 @@ pub fn update(app: &mut App, msg: BibleMsg) -> Task<Msg> {
             app.bible.installed = installed_versions(&dir);
             if app.bible.index.is_empty() && app.bible.busy.is_none() {
                 app.bible.busy = Some("index".into());
-                return bible_index(dir);
+                return bible_index(dir, app.core.cfg.bibles_url.clone());
             }
         }
         BibleMsg::ManageClose => {
@@ -663,7 +652,7 @@ pub fn update(app: &mut App, msg: BibleMsg) -> Task<Msg> {
             if app.bible.busy.is_none() {
                 app.bible.error = None;
                 app.bible.busy = Some(code.clone());
-                return bible_download(dir, code);
+                return bible_download(dir, app.core.cfg.bibles_url.clone(), code);
             }
         }
         BibleMsg::Remove(code) => {
