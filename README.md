@@ -188,12 +188,16 @@ own songs that you add as a library.
 
 ## Bible versions and copyright
 
-Bible text comes from the
-[thiagobodruk/bible](https://github.com/thiagobodruk/bible) repository. The
-copyright of each version belongs to its owner. The app marks the versions it
-knows to be public domain, such as `en_kjv`. It also marks the ones it knows
-to be restricted, such as `en_niv`. An unmarked version is not known to be
-free. Check the license before you use a version in public.
+Bible text comes from the Lumen Bible library in the
+[lumen-assets](https://github.com/AbelHristodor/lumen-assets) repository. It
+holds over a thousand versions in more than 200 languages. They were
+converted from the
+[Beblia/Holy-Bible-XML-Format](https://github.com/Beblia/Holy-Bible-XML-Format)
+repository. The copyright of each version belongs to its owner. The app marks
+what the library knows. It marks the versions known to be public domain, such
+as `en_kjv`. It also marks the ones known to be restricted, such as `en_niv`.
+An unmarked version is not known to be free. Check the license before you use
+a version in public.
 
 ## Under the hood
 
@@ -288,10 +292,13 @@ Config is a TOML file in the OS config directory:
 Point `hymnals_url` at your own hymnal catalog, pick a Bible version, or add
 libraries directly. A catalog address holds `hymnals.json` and one
 `<code>.zip` per hymnal. With no `hymnals_url`, Lumen reads the lumen-assets
-catalog:
+catalog. Point `bibles_url` at your own Bible library. It holds `index.json`
+and one `<code>.zip` per version. With no `bibles_url`, Lumen reads the
+Bibles of lumen-assets:
 
 ```toml
 hymnals_url = "https://example.com/hymnals"
+bibles_url = "https://example.com/bibles"
 bible_version = "en_kjv"
 
 [[libraries]]

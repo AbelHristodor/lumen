@@ -15,6 +15,15 @@ fn default_hymnals_url() -> String {
     DEFAULT_HYMNALS_URL.to_string()
 }
 
+/// Base address of the Bible library. The index is `index.json` under it
+/// and a version is `<code>.zip`.
+pub const DEFAULT_BIBLES_URL: &str =
+    "https://raw.githubusercontent.com/AbelHristodor/lumen-assets/main/bibles";
+
+fn default_bibles_url() -> String {
+    DEFAULT_BIBLES_URL.to_string()
+}
+
 /// The default of 2.4.0, when the catalog shipped with the app releases. A
 /// config that saved it moves to the new default.
 const OLD_HYMNALS_URL: &str = "https://github.com/AbelHristodor/lumen/releases/latest/download";
@@ -49,6 +58,9 @@ pub struct Config {
     /// are ignored when a config loads.
     #[serde(default = "default_hymnals_url")]
     pub hymnals_url: String,
+    /// Base address of the Bible library.
+    #[serde(default = "default_bibles_url")]
+    pub bibles_url: String,
     pub libraries: Vec<Library>,
     /// Name of the current library. `None` means the first hymnal.
     #[serde(default)]
@@ -93,6 +105,7 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             hymnals_url: default_hymnals_url(),
+            bibles_url: default_bibles_url(),
             libraries: Vec::new(),
             hymnal: None,
             hymnal_only: false,

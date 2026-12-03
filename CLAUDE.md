@@ -16,7 +16,7 @@ is fuzzy and ignores accents, so `plecati` finds *Plecaţi-vă*. Hymns come
 from the hymnal catalog in the repo `AbelHristodor/lumen-assets`. A catalog
 index lists the hymnals, the user downloads the ones they want, and each is
 checked by ETag on boot. Bibles
-come from the thiagobodruk/bible repository pinned at one commit. The app also
+come from the Bible library in the same repo, under `bibles/`. The app also
 checks GitHub Releases for new versions.
 
 ## Commands
@@ -399,7 +399,7 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
 - A config that saved the catalog address of 2.4.0 moves to
   `DEFAULT_HYMNALS_URL` when it loads. Any other saved address is kept.
 - Config paths are unchanged from 1.x. Config is TOML in the OS config dir.
-  `Config` has `hymnals_url`, `hymnal`, `hymnal_only`, `libraries`,
+  `Config` has `hymnals_url`, `bibles_url`, `hymnal`, `hymnal_only`, `libraries`,
   `download_dir`, `language`, `active_theme`, `output_display`,
   `bible_version`, `bible_extra`, and `bible_separator`.
 - `i18n.rs` has a `Strings` struct per language, En, It, and Ro. A new UI
@@ -410,15 +410,40 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
 
 ### Bible data and license
 
-- `bible/mod.rs` loads the JSON files of the thiagobodruk/bible repository.
-  Every download URL points at the commit in `bible::PIN`. Files live in the
-  `bibles` dir as `<code>.json` with a `<code>.etag` stamp through the `sync`
-  module.
-- `bible::public_domain(code)` is a small built in list. `Some(true)` for known
-  public domain versions like `en_kjv`, `Some(false)` for known restricted
-  ones like `en_niv`, `None` when unknown. The copyright of each version
-  belongs to its owner. The app only marks what it knows. Do not present an
-  unknown version as free.
+- The Bible library is the `bibles` folder of lumen-assets. It holds
+  `index.json` and one `<code>.zip` per version with one `<code>.json`
+  inside. It has 1048 versions in more than 200 languages. They were
+  converted once from `Beblia/Holy-Bible-XML-Format` and are committed
+  there. The app reads them through `raw.githubusercontent.com` at
+  `Config.bibles_url`, whose default is `DEFAULT_BIBLES_URL`. A push to
+  `main` of lumen-assets reaches every app with no app release.
+- A code is `<lang>_<version>` such as `ro_ntr`. The part before `_` is the
+  ISO language code. The Bibles dialog lists the app language first and
+  draws at most `MAX_ROWS` rows. It fetches the index once per session when
+  it opens. Until the fetch ends it shows the copy on disk. A failed fetch
+  keeps the shown index, shows the error and tries again at the next
+  open. An installed file the index
+  does not list gets a row with its code and a Remove button.
+- `bible::parse_index` reads the index, a flat JSON list. An entry has
+  `code`, `name`, `abbreviation`, `language`, `public_domain`, `copyright`,
+  `coverage` and `source`. The app reads all but `copyright` and `source`.
+  An entry whose code is not safe as a file name is dropped.
+- `coverage` is `full`, `nt` or `partial`. The dialog shows a chip for `nt`
+  and for `partial`.
+- `public_domain` is true, false or null and comes only from the index. The
+  copyright of each version belongs to its owner. The app only marks what
+  the library knows. Do not present an unknown version as free.
+- A Bible downloads only when the user asks, from the Bibles dialog.
+  `sync::sync_bible` downloads the zip and keeps its one JSON file. Files
+  live in the `bibles` dir as `<code>.json` with a `<code>.etag` stamp.
+- A Bible file is an array of 66 books in canon order, each
+  `{"chapters": [[verse, ...]]}`. A book the version lacks has no verse
+  with text. A verse it lacks is an empty string. `has_book` tells if a
+  book has text and the books pane lists only those. `first_book` gives the
+  book to land on when the current one is missing. `verses` leaves out an
+  empty verse. A chapter with no verse shows the empty state of the verses
+  pane. The title and the footer name only the verses on the slides. A file that an older version of the app downloaded still
+  loads.
 - `bible/names.rs` has book names and aliases for en, it, and ro.
   `parse_reference` accepts `:`, `,`, or a space as in `mat 10 1` between
   chapter and verse and `-` for ranges, after folding. `search` folds both
@@ -443,9 +468,12 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
 - `same_chapter_shape` decides if an extra fits the current chapter. It
   needs the same book count and the same verse count in that chapter as the
   main version. `state::bible::shown_extras` keeps only those. The slides,
-  the Live strip subtitle, and the verses pane chips use it. Most files hold
-  66 books. Some have fewer or split verses another way. An extra
+  the Live strip subtitle, and the verses pane chips use it. Library files
+  hold 66 books. A file of an older download may hold fewer. Versions also
+  split verses in other ways. An extra
   version is left out of a chapter where its books or verse counts differ.
+- While another version loads the old Bible stays on screen. Present does
+  nothing until the loaded Bible is the chosen version.
 
 ### As-is pipeline
 
@@ -464,13 +492,20 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
 - Core tests live in `crates/sda-core/tests/` and use real `.pptx` fixtures in
   `tests/fixtures/`: `001.pptx`, `150.pptx`, `356.pptx`, and `664b.pptx`. The
   last one covers letter suffixes. `bible_mini.json` is a small Bible fixture.
+  `bible_nt.json` is a New Testament only Bible.
   `ytdlp_probe.json` is a saved `yt-dlp -J` output. `hymnal_test.rs` checks
   the catalog of lumen-assets. It reads the checkout that `LUMEN_ASSETS`
   names, else one beside this repo, and skips with a message when there is
   none. It checks that `hymnals/index.json` lists every folder of `hymnals`
   with its song count, and checks every song file: the strict form, a label
   on every slide, verses that count up from 1 and at most twelve lines on a
-  slide. `sync` is tested against
+  slide. `bible_catalog_test.rs` checks the Bible library of lumen-assets
+  the same way. It checks that `bibles/index.json` lists every zip, that
+  every entry has a code, name, abbreviation and language, and that every
+  zip loads with 66 books and the coverage the index says. The workflow
+  `Check Bibles` of the repo lumen-assets runs it. Run it locally with
+  `LUMEN_ASSETS=<path to lumen-assets> cargo test -p sda-core --test
+  bible_catalog_test`. `sync` is tested against
   a local `TcpListener` stub. `asis::detect` is tested with a fake `PATH`.
   Self update is not tested.
 - `crates/sda-app/tests/link_test.rs` checks the dynamic libraries of its

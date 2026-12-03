@@ -1,7 +1,8 @@
 //! Bible loader, localized references, verse search, and verse slides.
 //!
-//! Bibles are the JSON files of the thiagobodruk/bible repository pinned at
-//! [`PIN`]. Most files hold 66 books in canon order. An extra version with
+//! Bibles come from the `bibles` folder of the lumen-assets repository. A
+//! file holds 66 books in canon order. A book the version lacks has no
+//! chapters and a verse it lacks is an empty string. An extra version with
 //! another shape is left out of a slide, see [`same_chapter_shape`].
 
 mod names;
@@ -20,16 +21,10 @@ use crate::theme::{Prop, TextSize, Theme};
 pub use names::{EN, IT, RO};
 pub use reference::{book_name, format_reference, parse_reference, Reference};
 
-/// Git commit of thiagobodruk/bible that every download URL points at.
-pub const PIN: &str = "0e8fd65a89727f5b73e9f88edb220da8e0d5daba";
-
-const RAW_BASE: &str = "https://raw.githubusercontent.com/thiagobodruk/bible";
-
-/// One book as stored in the repository JSON.
+/// One book. A book the version lacks has no chapters. Files of older
+/// downloads also carry `abbrev` and `name`, which are ignored.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Book {
-    pub abbrev: String,
-    pub name: String,
     pub chapters: Vec<Vec<String>>,
 }
 
@@ -40,110 +35,65 @@ pub struct Bible {
     pub books: Vec<Book>,
 }
 
-/// One downloadable version from the repository index.
+/// How much of the canon a version holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Coverage {
+    Full,
+    Nt,
+    Partial,
+    #[serde(other)]
+    Other,
+}
+
+/// One downloadable version from the library index.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VersionInfo {
     pub code: String,
     pub language: String,
     pub name: String,
     pub abbreviation: String,
+    /// `None` when the index does not know.
+    #[serde(default)]
     pub public_domain: Option<bool>,
+    #[serde(default)]
+    pub coverage: Option<Coverage>,
 }
 
-/// URL of the pinned version index.
-pub fn index_url() -> String {
-    format!("{RAW_BASE}/{PIN}/json/index.json")
+/// Address of the version index under `base`.
+pub fn index_url(base: &str) -> String {
+    format!("{}/index.json", base.trim_end_matches('/'))
 }
 
-/// URL of one pinned version file.
-pub fn version_url(code: &str) -> String {
-    format!("{RAW_BASE}/{PIN}/json/{code}.json")
+/// Address of the zip of one version under `base`.
+pub fn version_url(base: &str, code: &str) -> String {
+    format!("{}/{code}.zip", base.trim_end_matches('/'))
 }
 
-/// Known licensing status of a version code. `None` means unknown.
-pub fn public_domain(code: &str) -> Option<bool> {
-    const FREE: &[&str] = &[
-        "en_kjv", "en_kjva", "en_asv", "en_darby", "en_dra", "en_ylt98", "en_gnv", "en_web",
-        "en_bsb", "la_vulg", "cs_bkr", "hu_hunk", "eo_esp", "tl_abtag",
-    ];
-    const RESTRICTED: &[&str] = &[
-        "en_niv",
-        "en_esv",
-        "en_nlt",
-        "en_nasb",
-        "en_nkjv",
-        "en_csb",
-        "en_amp",
-        "en_gnt",
-        "en_cev",
-        "it_irb20",
-        "ro_vdc",
-        "es_rvr1960",
-        "de_sch1951",
-    ];
-    if FREE.contains(&code) {
-        Some(true)
-    } else if RESTRICTED.contains(&code) {
-        Some(false)
-    } else {
-        None
-    }
-}
-
-#[derive(Deserialize)]
-struct IndexLanguage {
-    language: String,
-    versions: Vec<IndexVersion>,
-}
-
-#[derive(Deserialize)]
-struct IndexVersion {
-    name: String,
-    abbreviation: String,
-}
-
-/// Parse the repository `index.json` into a flat version list.
+/// Parse the index. An entry whose code is not safe as a file name is
+/// dropped.
 pub fn parse_index(json: &str) -> Result<Vec<VersionInfo>> {
-    let langs: Vec<IndexLanguage> =
+    let all: Vec<VersionInfo> =
         serde_json::from_str(strip_bom(json)).context("bible index json")?;
-    let mut out = Vec::new();
-    for lang in langs {
-        let prefix = language_prefix(&lang.language);
-        for v in lang.versions {
-            let (code, abbreviation) = match v.abbreviation.split_once('_') {
-                Some((_, short)) => (v.abbreviation.clone(), short.to_string()),
-                None => (format!("{prefix}_{}", v.abbreviation), v.abbreviation),
-            };
-            out.push(VersionInfo {
-                public_domain: public_domain(&code),
-                code,
-                language: lang.language.clone(),
-                name: v.name,
-                abbreviation,
-            });
-        }
-    }
-    Ok(out)
+    Ok(all
+        .into_iter()
+        .filter(|v| crate::hymnal::safe_code(&v.code))
+        .collect())
 }
 
-fn language_prefix(display: &str) -> String {
-    const TABLE: &[(&str, &str)] = &[
-        ("English", "en"),
-        ("Romanian", "ro"),
-        ("Italian", "it"),
-        ("Portuguese", "pt"),
-        ("Spanish", "es"),
-        ("German", "de"),
-        ("French", "fr"),
-    ];
-    if let Some((_, p)) = TABLE.iter().find(|(d, _)| *d == display) {
-        return p.to_string();
-    }
-    display
-        .chars()
-        .take(2)
-        .flat_map(char::to_lowercase)
-        .collect()
+/// True when a verse of `book` has text.
+pub fn has_book(bible: &Bible, book: usize) -> bool {
+    bible
+        .books
+        .get(book)
+        .is_some_and(|b| b.chapters.iter().flatten().any(|v| !v.is_empty()))
+}
+
+/// The first book that has text, or 0.
+pub fn first_book(bible: &Bible) -> usize {
+    (0..bible.books.len())
+        .find(|&b| has_book(bible, b))
+        .unwrap_or(0)
 }
 
 fn strip_bom(s: &str) -> &str {
@@ -163,7 +113,8 @@ pub fn load(path: &Path) -> Result<Bible> {
 }
 
 /// Verses for a reference as `(number, text)`. The range is clamped to the
-/// chapter. A missing book or chapter yields an empty list.
+/// chapter. A missing book or chapter yields an empty list and an empty
+/// verse is left out.
 pub fn verses(bible: &Bible, r: &Reference) -> Vec<(u32, String)> {
     let Some(chapter) = bible
         .books
@@ -182,6 +133,7 @@ pub fn verses(bible: &Bible, r: &Reference) -> Vec<(u32, String)> {
     }
     (start..=end)
         .map(|n| (n, chapter[(n - 1) as usize].clone()))
+        .filter(|(_, t)| !t.is_empty())
         .collect()
 }
 

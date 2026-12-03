@@ -3,7 +3,8 @@ use iced::{Settings, Size};
 use iced_test::{Simulator, selector};
 use sda_app::msg::BibleMsg;
 use sda_app::{App, Msg, Tab};
-use sda_core::bible::{self, Bible};
+use sda_core::bible::{self, Bible, Coverage, VersionInfo};
+use sda_core::i18n::Language;
 use sda_core::present::Source;
 use sda_core::theme::Prop;
 use std::collections::BTreeSet;
@@ -331,7 +332,8 @@ fn preview_scene_reuses_the_resolved_slide() {
     let b = text_layer(&scene(&app, &slides));
     assert!(Arc::ptr_eq(&a, &b), "same slide keeps its Arc");
 
-    press(&mut app, 19);
+    // John 3 of the fixture ends at 18, so drop 18 to change the slide.
+    press(&mut app, 18);
     let slides = sda_app::state::bible::preview_slides(&app);
     let c = text_layer(&scene(&app, &slides));
     assert!(!Arc::ptr_eq(&a, &c), "a new selection resolves anew");
@@ -446,7 +448,6 @@ fn escape_clears_the_selection_then_closes_the_dialog() {
 #[test]
 fn bibles_dialog_filter_narrows_the_list() {
     use sda_app::view::bible::filtered_versions;
-    use sda_core::bible::VersionInfo;
     let mut app = app();
     let v = |code: &str, lang: &str, name: &str| VersionInfo {
         code: code.into(),
@@ -454,19 +455,104 @@ fn bibles_dialog_filter_narrows_the_list() {
         name: name.into(),
         abbreviation: code.rsplit('_').next().unwrap().into(),
         public_domain: None,
+        coverage: None,
     };
     app.bible.index = vec![
         v("en_kjv", "English", "King James Version"),
         v("ro_vdc", "Romanian", "Versiunea Dumitru Cornilescu"),
         v("it_riveduta", "Italian", "Riveduta"),
     ];
-    assert_eq!(filtered_versions(&app.bible).len(), 3);
+    assert_eq!(filtered_versions(&app.bible, Language::En).len(), 3);
     app.bible.manage_filter = "roman".into();
-    assert_eq!(filtered_versions(&app.bible)[0].code, "ro_vdc");
+    assert_eq!(
+        filtered_versions(&app.bible, Language::En)[0].code,
+        "ro_vdc"
+    );
     app.bible.manage_filter = "KJV".into();
-    assert_eq!(filtered_versions(&app.bible)[0].code, "en_kjv");
+    assert_eq!(
+        filtered_versions(&app.bible, Language::En)[0].code,
+        "en_kjv"
+    );
     app.bible.manage_filter = "cornilescu".into();
-    assert_eq!(filtered_versions(&app.bible).len(), 1);
+    assert_eq!(filtered_versions(&app.bible, Language::En).len(), 1);
+}
+
+fn entry(code: &str, lang: &str, abbr: &str, coverage: Option<Coverage>) -> VersionInfo {
+    VersionInfo {
+        code: code.into(),
+        language: lang.into(),
+        name: format!("Name {abbr}"),
+        abbreviation: abbr.into(),
+        public_domain: None,
+        coverage,
+    }
+}
+
+#[test]
+fn the_dialog_lists_the_app_language_first() {
+    use sda_app::view::bible::filtered_versions;
+    let mut app = app();
+    app.bible.index = vec![
+        entry("en_kjv", "English", "KJV", None),
+        entry("ro_ntr", "Romanian", "NTR", None),
+        entry("ro_vdc", "Romanian", "VDC", None),
+        entry("it_x", "Italian", "X", None),
+    ];
+    let codes = |lang| -> Vec<String> {
+        filtered_versions(&app.bible, lang)
+            .iter()
+            .map(|v| v.code.clone())
+            .collect()
+    };
+    assert_eq!(codes(Language::Ro), ["ro_ntr", "ro_vdc", "en_kjv", "it_x"]);
+    assert_eq!(codes(Language::En), ["en_kjv", "ro_ntr", "ro_vdc", "it_x"]);
+}
+
+#[test]
+fn the_dialog_draws_200_rows_and_then_the_hint() {
+    let mut app = app();
+    app.bible.index = (0..1048)
+        .map(|i| entry(&format!("aa_v{i:04}"), "L", &format!("V{i:04}"), None))
+        .collect();
+    app.bible
+        .index
+        .push(entry("ro_ntr", "Romanian", "NTR", None));
+    app.bible.manage_open = true;
+    let hint = app.core.strings.bible_narrow_hint.clone();
+    {
+        let mut ui = Simulator::new(app.view_operator());
+        assert!(ui.find("V0199").is_ok());
+        assert!(ui.find("V0200").is_err());
+        assert!(ui.find(hint.as_str()).is_ok());
+    }
+    app.bible.manage_filter = "ro_ntr".into();
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find("NTR").is_ok());
+    assert!(ui.find(hint.as_str()).is_err());
+}
+
+#[test]
+fn the_dialog_flags_coverage() {
+    let mut app = app();
+    app.bible.manage_open = true;
+    app.bible.index = vec![
+        entry("en_a", "English", "A", Some(Coverage::Nt)),
+        entry("en_b", "English", "B", Some(Coverage::Partial)),
+    ];
+    {
+        let mut ui = Simulator::new(app.view_operator());
+        assert!(ui.find("New Testament").is_ok());
+        assert!(ui.find("Incomplete").is_ok());
+    }
+    app.bible.index = vec![
+        entry("en_c", "English", "C", Some(Coverage::Full)),
+        entry("en_d", "English", "D", None),
+        entry("en_e", "English", "E", Some(Coverage::Other)),
+    ];
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find("Name E").is_ok());
+    assert!(ui.find("New Testament").is_err());
+    assert!(ui.find("Incomplete").is_err());
 }
 
 /// The fixture under another code. A worker loads it the same way.
@@ -784,4 +870,261 @@ fn a_failed_extra_load_shows_its_error_over_the_loaded_bible() {
         app.view_operator(),
     );
     assert!(ui.find("bad json in en_two").is_ok());
+}
+
+fn nt() -> Arc<Bible> {
+    let path = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../sda-core/tests/fixtures/bible_nt.json"
+    ));
+    // Named like the version `nt_app` loads, as a worker names it.
+    let mut b = bible::load(path).expect("fixture bible");
+    b.code = "sq_x".into();
+    Arc::new(b)
+}
+
+/// An app with the New Testament only fixture as the main version.
+fn nt_app() -> App {
+    let mut app = App::for_test();
+    app.bible.bible = Some(nt());
+    app.bible.version = Some("sq_x".into());
+    app.bible.installed = vec!["sq_x".into()];
+    let _ = app.update(Msg::Tab(Tab::Bible));
+    app
+}
+
+#[test]
+fn the_book_list_shows_only_books_the_version_has() {
+    let mut app = nt_app();
+    // Off Genesis so the verses title does not name it.
+    app.bible.book = 39;
+    let mut ui = Simulator::with_size(
+        Settings::default(),
+        Size::new(1400.0, 3000.0),
+        app.view_operator(),
+    );
+    assert!(ui.find("Matthew").is_ok());
+    assert!(ui.find("Genesis").is_err(), "a book with no text is hidden");
+    assert!(ui.find("Revelation").is_ok());
+    for gone in ["Exodus", "Psalms", "Malachi"] {
+        assert!(ui.find(gone).is_err(), "{gone} is hidden");
+    }
+    for shown in ["Mark", "Jude"] {
+        assert!(ui.find(shown).is_ok(), "{shown} shows");
+    }
+}
+
+#[test]
+fn loading_a_version_without_the_current_book_moves_to_its_first_book() {
+    let mut app = app();
+    app.bible.chapter = 2;
+    app.bible.selected = BTreeSet::from([1]);
+    app.bible.version = Some("sq_x".into());
+    let _ = app.update(Msg::Bible(BibleMsg::Loaded("sq_x".into(), Ok(nt()))));
+    assert_eq!((app.bible.book, app.bible.chapter), (39, 1));
+    assert!(app.bible.selected.is_empty());
+}
+
+#[test]
+fn a_reference_or_a_history_row_for_a_missing_book_shows_nothing() {
+    use sda_app::state::bible::preview_slides;
+    let mut app = nt_app();
+    let _ = app.update(Msg::Bible(BibleMsg::Input("gen 1".into())));
+    let _ = app.update(Msg::Bible(BibleMsg::Submit));
+    assert!(app.bible.chapter_verses().is_empty());
+    assert!(preview_slides(&app).is_empty());
+    assert!(!app.live.present.is_loaded());
+
+    app.bible.book = 39;
+    app.core.verse_history.insert(
+        0,
+        sda_core::history::VerseHistoryEntry {
+            version: "sq_x".into(),
+            book: 0,
+            chapter: 1,
+            verses: vec![1],
+            presented_at: 0,
+        },
+    );
+    let _ = app.update(Msg::Bible(BibleMsg::OpenHistory(0)));
+    assert!(preview_slides(&app).is_empty());
+    let pick = app.core.strings.bible_pick_chapter.clone();
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(pick.as_str()).is_ok(), "the empty chapter state");
+}
+
+#[test]
+fn a_history_row_for_a_version_without_its_book_lands_on_the_first_book() {
+    let mut app = app();
+    app.bible.installed = vec!["bible_mini".into(), "sq_x".into()];
+    app.core.verse_history.insert(
+        0,
+        sda_core::history::VerseHistoryEntry {
+            version: "sq_x".into(),
+            book: 0,
+            chapter: 1,
+            verses: vec![1],
+            presented_at: 0,
+        },
+    );
+    let _ = app.update(Msg::Bible(BibleMsg::OpenHistory(0)));
+    assert_eq!(app.bible.version.as_deref(), Some("sq_x"));
+    let _ = app.update(Msg::Bible(BibleMsg::Loaded("sq_x".into(), Ok(nt()))));
+    assert_eq!(app.bible.version.as_deref(), Some("sq_x"));
+    assert_eq!((app.bible.book, app.bible.chapter), (39, 1));
+    assert!(app.bible.selected.is_empty());
+    let genesis = bible::verses(
+        &mini(),
+        &bible::Reference {
+            book: 0,
+            chapter: 1,
+            verses: Some((1, 1)),
+        },
+    );
+    let slides = format!("{:?}", sda_app::state::bible::preview_slides(&app));
+    assert!(!slides.contains(&genesis[0].1), "no Genesis text of A");
+}
+
+#[test]
+fn a_slide_shows_only_the_versions_that_have_the_passage() {
+    let mut app = app();
+    add_extra_bible(&mut app, "sq_x", nt());
+    app.bible.book = 0;
+    app.bible.chapter = 1;
+    app.bible.selected = BTreeSet::from([1]);
+    assert!(sda_app::state::bible::shown_extras(&app).is_empty());
+    let (stacked, text) = first_verse(&app);
+    assert!(!stacked);
+    assert!(!text.contains('\n'), "only the main text: {text}");
+
+    // Matthew 1 has the same shape in both, so both show.
+    let mut app = nt_app();
+    let mut other = (*nt()).clone();
+    other.code = "sq_y".into();
+    add_extra_bible(&mut app, "sq_y", Arc::new(other));
+    app.bible.book = 39;
+    app.bible.chapter = 1;
+    app.bible.selected = BTreeSet::from([3]);
+    assert_eq!(first_verse(&app), (true, "m3\nm3".to_string()));
+}
+
+#[test]
+fn the_bibles_dialog_fetches_the_index_once_per_session() {
+    let mut app = App::for_test();
+    let dir = app.core.paths.bibles_dir.clone();
+    std::fs::create_dir_all(&dir).expect("bibles dir");
+    std::fs::write(dir.join("index.json"), NEW_INDEX).expect("index");
+    let _ = app.update(Msg::Tab(Tab::Bible));
+    assert_eq!(app.bible.index.len(), 1, "the index on disk loads");
+    let _ = app.update(Msg::Bible(BibleMsg::ManageOpen));
+    assert_eq!(app.bible.busy.as_deref(), Some("index"), "fetched anyway");
+    assert_eq!(app.bible.index.len(), 1, "the disk index stays meanwhile");
+    let fresh = app.bible.index.clone();
+    let _ = app.update(Msg::Bible(BibleMsg::IndexLoaded(Ok(fresh))));
+    let _ = app.update(Msg::Bible(BibleMsg::ManageClose));
+    let _ = app.update(Msg::Bible(BibleMsg::ManageOpen));
+    assert_eq!(app.bible.busy, None, "no second fetch in one session");
+}
+
+const NEW_INDEX: &str =
+    r#"[{"code":"en_kjv","language":"English","name":"King James","abbreviation":"KJV"}]"#;
+
+#[test]
+fn a_failed_index_fetch_keeps_the_loaded_index_and_shows_why() {
+    let mut app = App::for_test();
+    let _ = app.update(Msg::Tab(Tab::Bible));
+    app.bible.index = bible::parse_index(NEW_INDEX).expect("index");
+    let _ = app.update(Msg::Bible(BibleMsg::ManageOpen));
+    let _ = app.update(Msg::Bible(BibleMsg::IndexLoaded(Err("HTTP 404".into()))));
+    assert_eq!(app.bible.index.len(), 1);
+    assert_eq!(app.bible.error.as_deref(), Some("HTTP 404"));
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find("HTTP 404").is_ok());
+    assert!(ui.find("King James").is_ok());
+}
+
+#[test]
+fn the_title_and_footer_name_only_verses_on_the_slide() {
+    let mut app = nt_app();
+    app.bible.book = 39;
+    app.bible.chapter = 1;
+    // Verse 2 of the fixture is empty.
+    app.bible.selected = BTreeSet::from([2, 3]);
+    app.live.theme.footer = true;
+    let slides = sda_app::state::bible::preview_slides(&app);
+    let scene =
+        sda_app::state::bible::preview_scene(&app, &slides[0], (320, 180)).expect("preview scene");
+    assert_eq!(text_layer(&scene).footer.as_deref(), Some("Matthew 1:3"));
+    let _ = app.update(Msg::Bible(BibleMsg::Present));
+    assert_eq!(app.live.present.title, "Matthew 1:3");
+}
+
+#[test]
+fn an_empty_chapter_shows_the_empty_state() {
+    let mut app = nt_app();
+    app.bible.book = 39;
+    app.bible.chapter = 2;
+    let pick = app.core.strings.bible_pick_chapter.clone();
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(pick.as_str()).is_ok());
+}
+
+#[test]
+fn an_installed_version_the_index_lacks_can_be_removed() {
+    let mut app = App::for_test();
+    let _ = app.update(Msg::Tab(Tab::Bible));
+    app.bible.index = bible::parse_index(NEW_INDEX).expect("index");
+    app.bible.installed = vec!["en_old".into()];
+    app.bible.manage_open = true;
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find("OLD").is_ok(), "a row for en_old");
+    ui.click("Remove").expect("its Remove button");
+    let msgs: Vec<Msg> = ui.into_messages().collect();
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Bible(BibleMsg::Remove(c)) if c == "en_old"))
+    );
+    app.bible.manage_filter = "kjv".into();
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find("OLD").is_err(), "the filter applies to it too");
+}
+
+#[test]
+fn nothing_goes_live_while_another_version_loads() {
+    let mut app = app();
+    at_john_3_16(&mut app);
+    app.bible.version = Some("en_two".into());
+    let _ = app.update(Msg::Bible(BibleMsg::Present));
+    assert!(!app.live.present.is_loaded());
+}
+
+#[test]
+fn an_old_index_on_disk_gives_no_error_and_the_new_one_is_fetched() {
+    let mut app = App::for_test();
+    let dir = app.core.paths.bibles_dir.clone();
+    std::fs::create_dir_all(&dir).expect("bibles dir");
+    std::fs::write(
+        dir.join("index.json"),
+        r#"[{"language":"English","versions":[{"name":"KJV","abbreviation":"en_kjv"}]}]"#,
+    )
+    .expect("old index");
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../sda-core/tests/fixtures/bible_mini.json"
+        ),
+        dir.join("en_old.json"),
+    )
+    .expect("copy fixture");
+    let _ = app.update(Msg::Tab(Tab::Bible));
+    assert!(app.bible.index.is_empty());
+    assert_eq!(app.bible.error, None);
+    assert!(app.bible.installed.contains(&"en_old".to_string()));
+    // The saved version load finishes so the dialog may fetch the index.
+    let _ = app.update(Msg::Bible(BibleMsg::Loaded("en_old".into(), Ok(mini()))));
+    let _ = app.update(Msg::Bible(BibleMsg::ManageOpen));
+    assert_eq!(app.bible.busy.as_deref(), Some("index"));
+    assert_eq!(app.bible.error, None);
+    assert!(app.bible.installed.contains(&"en_old".to_string()));
+    assert!(dir.join("en_old.json").exists());
 }
