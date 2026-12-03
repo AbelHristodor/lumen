@@ -195,6 +195,7 @@ mod tests {
     fn d(i: usize, rect: (i32, i32, u32, u32)) -> Display {
         Display {
             index: i,
+            name: String::new(),
             label: String::new(),
             rect,
             scale: 1.0,

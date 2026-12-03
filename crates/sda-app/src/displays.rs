@@ -1,8 +1,12 @@
 //! Connected displays, for the projector picker.
 
+use sda_core::library::ScreenRef;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Display {
     pub index: usize,
+    /// The OS name of the screen. It stays the same when the screen moves.
+    pub name: String,
     pub label: String,
     /// x, y, width, height in logical points.
     pub rect: (i32, i32, u32, u32),
@@ -24,6 +28,11 @@ pub fn list() -> Vec<Display> {
             .enumerate()
             .map(|(i, d)| Display {
                 index: i,
+                name: if d.friendly_name.is_empty() {
+                    d.name.clone()
+                } else {
+                    d.friendly_name.clone()
+                },
                 label: format!("Display {} · {}x{}", i + 1, d.width, d.height),
                 rect: logical_rect((d.x, d.y, d.width, d.height), d.scale_factor),
                 scale: d.scale_factor,
@@ -65,6 +74,44 @@ pub fn default_display(displays: &[Display]) -> Option<usize> {
     displays.iter().position(|d| !d.is_primary)
 }
 
+impl Display {
+    pub fn screen_ref(&self) -> ScreenRef {
+        ScreenRef {
+            name: self.name.clone(),
+            rect: self.rect,
+        }
+    }
+}
+
+/// Match each saved screen to a connected display. A display goes to one
+/// ref at most. An exact name and rect match wins first. Then a ref takes
+/// the first free display with its name and size, so a moved screen is
+/// found. Each entry holds a `Display.index` or `None` when nothing fits.
+pub fn resolve(refs: &[ScreenRef], displays: &[Display]) -> Vec<Option<usize>> {
+    let mut out: Vec<Option<usize>> = vec![None; refs.len()];
+    let mut taken = vec![false; displays.len()];
+    for exact in [true, false] {
+        for (r, slot) in refs.iter().zip(out.iter_mut()) {
+            if slot.is_some() {
+                continue;
+            }
+            let fits = |d: &Display| {
+                d.name == r.name
+                    && if exact {
+                        d.rect == r.rect
+                    } else {
+                        (d.rect.2, d.rect.3) == (r.rect.2, r.rect.3)
+                    }
+            };
+            if let Some(j) = (0..displays.len()).find(|&j| !taken[j] && fits(&displays[j])) {
+                taken[j] = true;
+                *slot = Some(displays[j].index);
+            }
+        }
+    }
+    out
+}
+
 /// Debug switch. `SDA_ALLOW_SINGLE_DISPLAY=1` lets the projector open
 /// fullscreen on the only screen so it can be tried on a laptop.
 pub fn single_display_allowed() -> bool {
@@ -73,7 +120,73 @@ pub fn single_display_allowed() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::to_logical;
+    use super::{Display, resolve, to_logical};
+    use sda_core::library::ScreenRef;
+
+    fn d(i: usize, name: &str, rect: (i32, i32, u32, u32)) -> Display {
+        Display {
+            index: i,
+            name: name.into(),
+            label: String::new(),
+            rect,
+            scale: 1.0,
+            is_primary: i == 0,
+        }
+    }
+    fn r(name: &str, rect: (i32, i32, u32, u32)) -> ScreenRef {
+        ScreenRef {
+            name: name.into(),
+            rect,
+        }
+    }
+    const A: (i32, i32, u32, u32) = (1440, 0, 1920, 1080);
+    const B: (i32, i32, u32, u32) = (3360, 0, 1920, 1080);
+
+    #[test]
+    fn resolve_finds_a_screen_that_moved() {
+        let displays = [d(0, "Built in", (0, 0, 1440, 900)), d(1, "BenQ", A)];
+        let saved_on_the_left = [r("BenQ", (-1920, 0, 1920, 1080))];
+        assert_eq!(resolve(&saved_on_the_left, &displays), vec![Some(1)]);
+    }
+
+    #[test]
+    fn resolve_tells_two_equal_screens_apart_by_position() {
+        let displays = [
+            d(0, "Built in", (0, 0, 1440, 900)),
+            d(1, "BenQ", A),
+            d(2, "BenQ", B),
+        ];
+        assert_eq!(resolve(&[r("BenQ", B)], &displays), vec![Some(2)]);
+        assert_eq!(
+            resolve(&[r("BenQ", B), r("BenQ", A)], &displays),
+            vec![Some(2), Some(1)]
+        );
+    }
+
+    #[test]
+    fn resolve_gives_one_display_to_one_ref_and_marks_the_missing() {
+        let displays = [d(0, "Built in", (0, 0, 1440, 900)), d(1, "BenQ", A)];
+        let refs = [r("BenQ", B), r("BenQ", A), r("Epson", (0, 0, 1280, 800))];
+        assert_eq!(resolve(&refs, &displays), vec![None, Some(1), None]);
+    }
+
+    #[test]
+    fn resolve_ignores_a_same_name_with_another_size() {
+        let displays = [
+            d(0, "Built in", (0, 0, 1440, 900)),
+            d(1, "BenQ", (1440, 0, 1280, 720)),
+        ];
+        assert_eq!(resolve(&[r("BenQ", A)], &displays), vec![None]);
+    }
+
+    #[test]
+    fn screen_ref_round_trips_through_resolve() {
+        let displays = [d(0, "Built in", (0, 0, 1440, 900)), d(1, "BenQ", A)];
+        assert_eq!(
+            resolve(&[displays[1].screen_ref()], &displays),
+            vec![Some(1)]
+        );
+    }
 
     #[test]
     fn to_logical_divides_by_scale() {

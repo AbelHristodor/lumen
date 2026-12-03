@@ -261,6 +261,7 @@ fn default_display_prefers_a_non_primary_screen() {
     use sda_app::displays::{Display, default_display};
     let d = |i: usize, primary: bool| Display {
         index: i,
+        name: String::new(),
         label: format!("Display {}", i + 1),
         rect: (0, 0, 100, 100),
         scale: 1.0,

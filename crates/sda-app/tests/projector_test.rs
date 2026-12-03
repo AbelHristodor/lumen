@@ -7,6 +7,7 @@ fn two_displays() -> Vec<Display> {
     vec![
         Display {
             index: 0,
+            name: "Built in".into(),
             label: "Display 1 · 1440x900".into(),
             rect: (0, 0, 1440, 900),
             scale: 2.0,
@@ -14,6 +15,7 @@ fn two_displays() -> Vec<Display> {
         },
         Display {
             index: 1,
+            name: "External".into(),
             label: "Display 2 1920x1080".into(),
             rect: (1440, 0, 1920, 1080),
             scale: 1.0,
