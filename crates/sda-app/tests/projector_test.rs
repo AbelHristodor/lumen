@@ -1,5 +1,6 @@
 use iced::{event, keyboard, window};
 use sda_app::displays::Display;
+use sda_app::state::projector::{self, Target};
 use sda_app::{App, Msg, Tab};
 use sda_core::library::{OutputPreset, ScreenRef};
 use std::time::{Duration, Instant};
@@ -306,4 +307,49 @@ fn video_size_is_the_largest_output() {
     app.displays[2].rect = (3360, 0, 3840, 2160);
     app.core.cfg.output_presets[0].screens[1] = app.displays[2].screen_ref();
     assert_eq!(sda_app::state::videos::projector_size(&app), (3840, 2160));
+}
+
+#[test]
+fn the_pick_list_holds_every_display_then_the_presets_that_can_show() {
+    let mut app = preset_app();
+    let half = vec![app.displays[2].screen_ref(), epson()];
+    app.core.cfg.output_presets.push(OutputPreset {
+        name: "Gone".into(),
+        screens: vec![epson()],
+    });
+    app.core.cfg.output_presets.push(OutputPreset {
+        name: "Half".into(),
+        screens: half,
+    });
+    let t = projector::targets(&app);
+    assert_eq!(t.len(), 5);
+    assert_eq!(t[2], Target::Screen(2, "Display 3 · 1920x1080".into()));
+    assert_eq!(t[3], Target::Preset(0, "Both · 2/2".into()));
+    assert_eq!(t[4], Target::Preset(2, "Half · 1/2".into()));
+    assert_eq!(t[4].to_string(), "Half · 1/2");
+}
+
+#[test]
+fn the_selected_pick_is_the_preset_or_the_display_it_fell_back_to() {
+    let mut app = preset_app();
+    let active = projector::active_target(&app).unwrap();
+    assert_eq!(active, Target::Preset(0, "Both · 2/2".into()));
+    assert!(projector::targets(&app).contains(&active));
+
+    app.core.cfg.output_presets[0].screens = vec![epson()];
+    assert!(matches!(
+        projector::active_target(&app),
+        Some(Target::Screen(1, _))
+    ));
+    app.core.cfg.output_preset = None;
+    assert!(matches!(
+        projector::active_target(&app),
+        Some(Target::Screen(1, _))
+    ));
+}
+
+#[test]
+fn two_displays_and_no_preset_list_two_displays() {
+    let app = app();
+    assert_eq!(projector::targets(&app).len(), 2);
 }

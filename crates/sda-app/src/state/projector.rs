@@ -59,6 +59,60 @@ pub fn outputs(app: &App) -> Vec<usize> {
         .collect()
 }
 
+/// One entry of the display pick list.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Target {
+    /// A display index and its label.
+    Screen(usize, String),
+    /// A preset index and its label.
+    Preset(usize, String),
+}
+
+impl std::fmt::Display for Target {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (Target::Screen(_, label) | Target::Preset(_, label)) = self;
+        f.write_str(label)
+    }
+}
+
+/// Every display, then every preset with at least one connected screen.
+pub fn targets(app: &App) -> Vec<Target> {
+    let screens = app
+        .displays
+        .iter()
+        .map(|d| Target::Screen(d.index, d.label.clone()));
+    let presets = app
+        .core
+        .cfg
+        .output_presets
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| {
+            let found = displays::resolve(&p.screens, &app.displays)
+                .iter()
+                .flatten()
+                .count();
+            (found > 0)
+                .then(|| Target::Preset(i, format!("{} · {}/{}", p.name, found, p.screens.len())))
+        });
+    screens.chain(presets).collect()
+}
+
+/// The pick list entry in use. The active preset when it can show, else the
+/// single display choice.
+pub fn active_target(app: &App) -> Option<Target> {
+    let all = targets(app);
+    let preset = app.core.cfg.output_preset;
+    let display = app.projector_display;
+    all.iter()
+        .find(|t| matches!(t, Target::Preset(i, _) if Some(*i) == preset))
+        .or_else(|| {
+            all.iter()
+                .find(|t| matches!(t, Target::Screen(i, _) if Some(*i) == display))
+        })
+        .cloned()
+}
+
 fn open_on(app: &mut App, index: usize) -> Task<Msg> {
     match app.displays.iter().find(|d| d.index == index).cloned() {
         Some(d) => open(app, &d),

@@ -5,6 +5,7 @@ use crate::app::App;
 use crate::displays;
 use crate::msg::{Msg, VideosMsg};
 use crate::shortcuts::Action;
+use crate::state::projector::{self, Target};
 use crate::state::videos::music_player;
 use crate::ui_theme;
 use crate::view::videos::short_name;
@@ -127,10 +128,14 @@ pub fn show(app: &App) -> Element<'_, Msg> {
     ]
     .spacing(gap);
 
-    let selected = app.projector_display.and_then(|i| app.displays.get(i));
-    let picker = pick_list(app.displays.as_slice(), selected, |d| {
-        Msg::ProjectorDisplay(d.index)
-    })
+    let picker = pick_list(
+        projector::targets(app),
+        projector::active_target(app),
+        |t| match t {
+            Target::Screen(i, _) => Msg::ProjectorDisplay(i),
+            Target::Preset(i, _) => Msg::ProjectorPreset(i),
+        },
+    )
     .placeholder(s.display.as_str())
     .style(ui_theme::picker)
     .text_size(13)
