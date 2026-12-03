@@ -46,6 +46,7 @@ fn index_is_sound() {
     let zips: HashSet<String> = std::fs::read_dir(&dir)
         .unwrap()
         .flatten()
+        .filter(|e| e.path().is_file())
         .filter_map(|e| {
             e.file_name()
                 .to_str()?
@@ -62,8 +63,10 @@ fn every_bible_loads() {
     let Some(dir) = bibles_dir() else { return };
     let text = std::fs::read_to_string(dir.join("index.json")).unwrap();
     let tmp = tempfile::tempdir().unwrap();
+    let index = parse_index(&text).unwrap();
+    assert!(!index.is_empty(), "the index lists no Bible");
     let mut failures = Vec::new();
-    for v in parse_index(&text).unwrap() {
+    for v in index {
         let json = tmp.path().join(format!("{}.json", v.code));
         let checked =
             extract_bible(&dir.join(format!("{}.zip", v.code)), &json).and_then(|()| load(&json));
