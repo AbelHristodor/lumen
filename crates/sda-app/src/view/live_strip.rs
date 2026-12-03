@@ -137,15 +137,15 @@ pub fn show(app: &App) -> Element<'_, Msg> {
     .padding([6, 10])
     .width(Fill);
 
-    let toggle_label = if app.projector.is_some() {
+    let toggle_label = if !app.projectors.is_empty() {
         &s.projector_off
     } else {
         &s.projector_on
     };
     let enough =
         app.displays.len() >= 2 || (displays::single_display_allowed() && !app.displays.is_empty());
-    let can_project = app.gpu_ok && (enough || app.projector.is_some());
-    let toggle_icon = if app.projector.is_some() {
+    let can_project = app.gpu_ok && (enough || !app.projectors.is_empty());
+    let toggle_icon = if !app.projectors.is_empty() {
         Icon::MonitorOff
     } else {
         Icon::Monitor
