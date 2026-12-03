@@ -74,6 +74,14 @@ pub enum VideosMsg {
     /// Step by seconds, the arrows and the step buttons.
     Step(i64),
     Volume(f32),
+    /// Play or pause the music. Play pauses a playing video.
+    MusicToggle,
+    /// The music seek bar moved. Only stored, the seek waits for release.
+    MusicScrub(f32),
+    /// Seek the music to a position in seconds, on release.
+    MusicSeek(f32),
+    /// The slow refresh while the music plays. Checks the end.
+    MusicTick,
     /// Send the deck live starting at the selected item.
     Present,
 }

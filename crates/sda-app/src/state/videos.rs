@@ -174,6 +174,33 @@ pub fn preview_playing(app: &App) -> bool {
         .is_some_and(|p| p.state() == sda_media::State::Playing || p.frame_pending())
 }
 
+/// How often the strip refreshes while the music plays.
+pub const MUSIC_TICK: Duration = Duration::from_millis(250);
+
+/// The open player of the loaded sound.
+pub fn music_player(app: &App) -> Option<&Arc<sda_media::Player>> {
+    app.videos.music.as_ref()?.player.as_ref()
+}
+
+pub fn music_playing(app: &App) -> bool {
+    music_player(app).is_some_and(|p| p.state() == sda_media::State::Playing)
+}
+
+fn plays(p: &Option<Arc<sda_media::Player>>) -> bool {
+    p.as_ref()
+        .is_some_and(|p| p.state() == sda_media::State::Playing)
+}
+
+/// Pause the music when the preview video or the live video plays.
+pub fn one_sound(app: &mut App) {
+    if music_playing(app)
+        && (plays(&app.videos.player) || plays(&app.live.player))
+        && let Some(p) = music_player(app)
+    {
+        p.pause();
+    }
+}
+
 /// Per frame. The live state ticks the same player when it is live. A
 /// second tick in one frame is harmless.
 pub fn tick(app: &App) {
@@ -930,8 +957,47 @@ pub fn update(app: &mut App, msg: VideosMsg) -> Task<Msg> {
             if let Some(p) = &v.player {
                 p.set_volume(v.volume);
             }
+            if let Some(p) = v.music.as_ref().and_then(|m| m.player.as_ref()) {
+                p.set_volume(v.volume);
+            }
             app.core.cfg.video_volume = v.volume;
             app.core.save_cfg();
+        }
+        VideosMsg::MusicToggle => {
+            let Some(m) = v.music.as_mut() else {
+                return Task::none();
+            };
+            m.scrub = None;
+            let Some(p) = m.player.clone() else {
+                return Task::none();
+            };
+            if p.state() == sda_media::State::Playing {
+                p.pause();
+            } else {
+                for other in [&v.player, &app.live.player].into_iter().flatten() {
+                    other.pause();
+                }
+                p.play();
+            }
+        }
+        VideosMsg::MusicScrub(secs) => {
+            if let Some(m) = v.music.as_mut() {
+                m.scrub = Some(secs);
+            }
+        }
+        VideosMsg::MusicSeek(secs) => {
+            if let Some(m) = v.music.as_mut() {
+                // The release value can lag the last scrub in one batch.
+                let target = m.scrub.take().unwrap_or(secs);
+                if let Some(p) = &m.player {
+                    p.seek(Duration::from_secs_f32(target.max(0.0)));
+                }
+            }
+        }
+        VideosMsg::MusicTick => {
+            if let Some(p) = music_player(app) {
+                p.tick();
+            }
         }
         VideosMsg::Present => {
             let i = v.selected.unwrap_or(0);
