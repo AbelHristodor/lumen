@@ -51,6 +51,21 @@ pub struct Library {
     pub abbreviation: Option<String>,
 }
 
+/// One screen of an output preset, found again by name and place.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ScreenRef {
+    pub name: String,
+    /// X, y, width and height in logical points.
+    pub rect: (i32, i32, u32, u32),
+}
+
+/// A saved set of screens the projector shows on together.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct OutputPreset {
+    pub name: String,
+    pub screens: Vec<ScreenRef>,
+}
+
 /// Persisted application configuration.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Config {
@@ -81,6 +96,12 @@ pub struct Config {
     /// Index of the last-used output display. `None` => auto-pick.
     #[serde(default)]
     pub output_display: Option<i32>,
+    /// Saved output presets.
+    #[serde(default)]
+    pub output_presets: Vec<OutputPreset>,
+    /// Index into `output_presets` of the chosen preset. `None` => no preset.
+    #[serde(default)]
+    pub output_preset: Option<usize>,
     /// Id of the chosen Bible translation. `None` => none picked yet.
     #[serde(default)]
     pub bible_version: Option<String>,
@@ -113,6 +134,8 @@ impl Default for Config {
             language: None,
             active_theme: None,
             output_display: None,
+            output_presets: Vec::new(),
+            output_preset: None,
             bible_version: None,
             bible_extra: Vec::new(),
             bible_separator: None,
@@ -331,6 +354,38 @@ pub fn remove_user_library(cfg: &mut Config, path: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn config_persists_output_presets() {
+        let cfg = Config {
+            output_presets: vec![OutputPreset {
+                name: "Both walls".into(),
+                screens: vec![
+                    ScreenRef {
+                        name: "BenQ".into(),
+                        rect: (1440, 0, 1920, 1080),
+                    },
+                    ScreenRef {
+                        name: "BenQ".into(),
+                        rect: (-1920, -40, 1920, 1080),
+                    },
+                ],
+            }],
+            output_preset: Some(0),
+            output_display: Some(1),
+            ..Config::default()
+        };
+        let back = Config::from_toml(&cfg.to_toml().unwrap()).unwrap();
+        assert_eq!(back, cfg);
+    }
+
+    #[test]
+    fn config_without_output_presets_loads_empty() {
+        let back = Config::from_toml("libraries = []\noutput_display = 1\n").unwrap();
+        assert!(back.output_presets.is_empty());
+        assert_eq!(back.output_preset, None);
+        assert_eq!(back.output_display, Some(1));
+    }
 
     #[test]
     fn config_toml_round_trips() {
