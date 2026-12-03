@@ -218,7 +218,7 @@ cost nothing.
 - A slide is resolved by `sda_core::resolve` from a `Theme` plus a
   `SlideContent`. `SlideContent` is `Styled` for parsed hymns, text songs
   and pptx, `Verses` for Bible verses, `Bitmap` for as-is pages, `Image`
-  for a deck picture, or `Video` for a video or sound file. Theme properties are `Prop<T>`.
+  for a deck picture, or `Video` for a video file. Theme properties are `Prop<T>`.
   `Set` wins, `Inherit` takes the pptx value when the file has one, and the
   fallback otherwise.
 - Auto text size uses `sda_core::fit`. Text is rasterized by `sda-render::text`
@@ -245,17 +245,31 @@ cost nothing.
   or a click outside closes it.
 - The Media tab holds a deck, `sda_core::deck::Deck`, of images, videos,
   sound files and pptx files. It flattens into one `Presentation` with `Source::Deck`. An
-  image is `SlideContent::Image`, drawn contained on black. A video or a
-  sound is `SlideContent::Video`. A sound gets no row thumb, `audio_meta`
-  only probes its duration. A pptx is one `Styled` slide per page, or one
+  image is `SlideContent::Image`, drawn contained on black. A video is
+  `SlideContent::Video`. A pptx is one `Styled` slide per page, or one
   `Bitmap` per page once the as-is converter rendered it. `LiveState` keeps
-  one `Player`. `video_pending` names the video or sound slide that needs one and
+  one `Player`. `video_pending` names the video slide that needs one and
   `workers::live_video` opens it, the same pattern as `background_pending`.
   Left and Right change the slide. Every deck edit goes through
   `videos::edit_deck`, which keeps a live deck on the same slide. Deck files
   load one at a time through `load_next`. Pptx renders run one at a time
   through `render_next`. Two rows of one file then never write the same
   cache folder together. The deck lives in memory only.
+- A sound file is a deck row with no slide. It never takes the projector.
+  It gets no row thumb, `audio_meta` only probes its duration. Selecting a
+  sound row loads it paused into `VideosState.music`, the one music slot.
+  The slot belongs to that row by item id. Another kind of row keeps it,
+  another sound row swaps it, and removing the row or Clear unloads it. A
+  sound row whose open failed never loads.
+- The Live strip draws the music slot as a small player under the four live
+  buttons, on every tab, once its player is open. The room for it is always
+  there, so the buttons never move. Live controls and tab changes never
+  touch the music. While it plays, `App::subscription` adds a 250 ms timer
+  as `VideosMsg::MusicTick`. It never adds `window::frames` for the music.
+- One sound at a time. `videos::one_sound` runs after every `App::update`
+  and pauses the music when the preview video or the live video plays. Play
+  on the music pauses those two first. A video background of a theme and
+  the Themes preview do not count. Music and video share one volume.
 
 ### Keyboard
 
@@ -478,7 +492,9 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   `Simulator` on `App::for_test()`. They click and type into views, collect
   the messages, and feed them back through `App::update`. Shortcuts are tested
   by feeding events to `shortcuts::filter`. `media_deck_test.rs` covers the
-  deck and `media_live_test.rs` the lazy live player. `hymnals_test.rs`
+  deck and `media_live_test.rs` the lazy live player. `music_test.rs`
+  covers the music slot, the one sound rule and the strip player.
+  `hymnals_test.rs`
   covers the picker, the scope switch and the dialog. The simulator does
   not see the text of a pick list and the Hymnals button is an icon, so
   those tests find them by container id.

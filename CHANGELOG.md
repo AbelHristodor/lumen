@@ -4,7 +4,9 @@
 
 ### Media
 
-- Sound files play from the deck: mp3, wav, m4a, flac, ogg, aac and opus. The projector shows black while the sound plays. The sound keeps playing when every window is hidden.
+- Music under hymns and verses. Add a sound file to the deck and select it. A small player then shows in the Live strip on every tab, with play, seek and volume. It takes mp3, wav, m4a, flac, ogg, aac and opus.
+- The music keeps playing when a slide changes, when the tab changes and when every window is hidden.
+- A deck video and the music never play together. The one you start last plays and the other pauses.
 
 ## v2.4.3
 

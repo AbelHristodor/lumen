@@ -62,8 +62,10 @@ search box. Type `plecati`, press Enter, and *Plecaţi-vă* is on the wall.
 
 ### Photos, videos, sounds and slides
 
-- Drop photos, videos, sound files and `.pptx` files on the window. Drag them into order
+- Drop photos, videos and `.pptx` files on the window. Drag them into order
   and present them with the same keys as a hymn.
+- Drop a sound file and select it to play music under hymns and verses. Its
+  player sits in the Live strip on every tab.
 - Save a YouTube video to a folder. Paste the link and pick a quality.
 
 ### On the screen

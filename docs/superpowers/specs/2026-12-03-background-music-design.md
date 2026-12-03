@@ -1,6 +1,6 @@
 # Background music
 
-Status: design 2026-12-03. Not built.
+Status: built 2026-12-03. Plan in `docs/superpowers/plans/2026-12-03-background-music.md`.
 
 ## Goal
 
