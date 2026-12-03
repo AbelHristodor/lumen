@@ -6,3 +6,4 @@ Cargo.lock
 .superpowers/
 .omo/
 dist/
+.playwright-mcp/
