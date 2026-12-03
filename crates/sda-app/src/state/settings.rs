@@ -1,12 +1,13 @@
 //! Settings tab state. Owned by the Settings tab task.
 
 use crate::app::App;
+use crate::displays;
 use crate::msg::settings::Section;
 use crate::msg::{Msg, SettingsMsg};
 use crate::state::projector;
 use crate::workers;
 use iced::Task;
-use sda_core::library;
+use sda_core::library::{self, OutputPreset};
 use std::path::PathBuf;
 
 #[derive(Default)]
@@ -64,6 +65,12 @@ fn folders_changed(app: &mut App) -> Task<Msg> {
     workers::reindex(&mut app.core)
 }
 
+/// Persist the presets and move open windows to the new screens.
+fn preset_changed(app: &mut App) -> Task<Msg> {
+    app.core.save_cfg();
+    projector::retarget(app)
+}
+
 pub fn update(app: &mut App, msg: SettingsMsg) -> Task<Msg> {
     match msg {
         SettingsMsg::Noop => {}
@@ -103,6 +110,46 @@ pub fn update(app: &mut App, msg: SettingsMsg) -> Task<Msg> {
             app.projector_display = Some(i);
             app.core.cfg.output_display = Some(i as i32);
             app.core.save_cfg();
+        }
+        SettingsMsg::PresetAdd => {
+            let name = app.core.strings.preset_new.clone();
+            app.core.cfg.output_presets.push(OutputPreset {
+                name,
+                screens: Vec::new(),
+            });
+            return preset_changed(app);
+        }
+        SettingsMsg::PresetName(p, name) => {
+            if let Some(preset) = app.core.cfg.output_presets.get_mut(p) {
+                preset.name = name;
+                return preset_changed(app);
+            }
+        }
+        SettingsMsg::PresetScreen(p, d) => {
+            if let Some(preset) = app.core.cfg.output_presets.get_mut(p)
+                && let Some(display) = app.displays.iter().find(|x| x.index == d)
+            {
+                let hits = displays::resolve(&preset.screens, &app.displays);
+                // Missing refs resolve to None, so they are never removed here.
+                match hits.iter().position(|h| *h == Some(d)) {
+                    Some(i) => {
+                        preset.screens.remove(i);
+                    }
+                    None => preset.screens.push(display.screen_ref()),
+                }
+                return preset_changed(app);
+            }
+        }
+        SettingsMsg::PresetRemove(p) => {
+            if p < app.core.cfg.output_presets.len() {
+                app.core.cfg.output_presets.remove(p);
+                app.core.cfg.output_preset = match app.core.cfg.output_preset {
+                    Some(a) if a == p => None,
+                    Some(a) if a > p => Some(a - 1),
+                    other => other,
+                };
+                return preset_changed(app);
+            }
         }
         SettingsMsg::Identify => return Task::done(Msg::Identify),
         SettingsMsg::DetectConverter => return workers::converter_detect(),
