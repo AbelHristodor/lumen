@@ -1,0 +1,527 @@
+//! The music slot of the Media tab: a sound row loads it and no slide.
+#![cfg(unix)]
+
+use iced::widget::Id;
+use iced_test::{Simulator, selector};
+use sda_app::msg::VideosMsg;
+use sda_app::view::live_strip::{MUSIC_CLOSE_ID, MUSIC_ID, MUSIC_MUTED_ID, MUSIC_TOGGLE_ID};
+use sda_app::{App, Msg, Tab};
+use sda_core::present::{Presentation, Source};
+use sda_core::resolve::SlideContent;
+use sda_media::{Player, State};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+static ENV: Mutex<()> = Mutex::new(());
+
+fn lock() -> MutexGuard<'static, ()> {
+    ENV.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn app() -> App {
+    let mut app = App::for_test();
+    let _ = app.update(Msg::Tab(Tab::Videos));
+    app
+}
+
+fn v(m: VideosMsg) -> Msg {
+    Msg::Videos(m)
+}
+
+fn add(app: &mut App, names: &[&str]) {
+    let paths = names.iter().map(PathBuf::from).collect();
+    let _ = app.update(v(VideosMsg::FilesChosen(paths)));
+}
+
+/// A paused player on the fake ffmpeg. The caller holds `ENV`.
+fn player(name: &str) -> Arc<Player> {
+    let fake = PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../sda-media/tests/fixtures/fake_ffmpeg.sh"
+    ));
+    // SAFETY: every test in this file holds `ENV`.
+    unsafe { std::env::set_var("LUMEN_NO_AUDIO", "1") };
+    unsafe { std::env::set_var("FAKE_FRAMES", "60") };
+    let p = Arc::new(Player::open(&fake, Path::new(name), (320, 180)).unwrap());
+    unsafe { std::env::remove_var("FAKE_FRAMES") };
+    p
+}
+
+/// Rows a.jpg, song.mp3, clip.mp4. The sound row is selected and its
+/// player is open and paused. The caller holds `ENV`.
+fn music_app() -> (App, Arc<Player>) {
+    let mut app = app();
+    add(&mut app, &["a.jpg", "song.mp3", "clip.mp4"]);
+    let _ = app.update(v(VideosMsg::Select(1)));
+    let id = app.videos.deck.items()[1].id;
+    let p = player("song.mp3");
+    let _ = app.update(v(VideosMsg::MusicOpened(id, Ok(p.clone()))));
+    (app, p)
+}
+
+fn music_id(app: &App) -> Option<u64> {
+    app.videos.music.as_ref().map(|m| m.id)
+}
+
+#[test]
+fn a_selected_sound_loads_paused_and_opens_no_preview_player() {
+    let _env = lock();
+    let (app, p) = music_app();
+    assert_eq!(music_id(&app), Some(app.videos.deck.items()[1].id));
+    assert_eq!(p.state(), State::Paused);
+    assert!(app.videos.player.is_none());
+    assert!(!app.videos.opening);
+    assert!(!sda_app::state::videos::preview_waiting(&app));
+}
+
+#[test]
+fn a_sound_added_first_is_loaded_and_silent() {
+    let _env = lock();
+    let mut app = app();
+    add(&mut app, &["song.mp3"]);
+    let id = app.videos.deck.items()[0].id;
+    assert_eq!(
+        music_id(&app),
+        Some(id),
+        "the first row is selected at once"
+    );
+    let p = player("song.mp3");
+    let _ = app.update(v(VideosMsg::MusicOpened(id, Ok(p.clone()))));
+    assert_eq!(p.state(), State::Paused);
+}
+
+#[test]
+fn another_kind_of_row_keeps_the_music() {
+    let _env = lock();
+    let (mut app, p) = music_app();
+    p.play();
+    for row in [0, 2] {
+        let _ = app.update(v(VideosMsg::Select(row)));
+        assert!(app.videos.music.as_ref().unwrap().player.is_some());
+    }
+    let _ = app.update(v(VideosMsg::Select(0)));
+    assert_eq!(p.state(), State::Playing);
+}
+
+#[test]
+fn another_sound_row_swaps_the_music() {
+    let _env = lock();
+    let (mut app, _p) = music_app();
+    add(&mut app, &["other.mp3"]);
+    let _ = app.update(v(VideosMsg::Select(3)));
+    let m = app.videos.music.as_ref().unwrap();
+    assert_eq!(m.id, app.videos.deck.items()[3].id);
+    assert!(m.player.is_none(), "the new sound still opens");
+}
+
+#[test]
+fn a_late_result_for_a_sound_that_is_not_loaded_is_dropped() {
+    let _env = lock();
+    let (mut app, _p) = music_app();
+    let old = app.videos.deck.items()[1].id;
+    add(&mut app, &["other.mp3"]);
+    let _ = app.update(v(VideosMsg::Select(3)));
+    let _ = app.update(v(VideosMsg::MusicOpened(old, Ok(player("song.mp3")))));
+    assert!(app.videos.music.as_ref().unwrap().player.is_none());
+}
+
+#[test]
+fn a_failed_open_shows_on_the_row_and_unloads_the_music() {
+    let _env = lock();
+    let mut app = app();
+    add(&mut app, &["song.mp3"]);
+    let id = app.videos.deck.items()[0].id;
+    let _ = app.update(v(VideosMsg::MusicOpened(id, Err("Invalid data".into()))));
+    assert!(app.videos.music.is_none());
+    assert_eq!(
+        app.videos.deck.items()[0].error.as_deref(),
+        Some("Invalid data")
+    );
+}
+
+#[test]
+fn removing_the_music_row_or_clearing_unloads_it() {
+    let _env = lock();
+    let (mut app, _p) = music_app();
+    let _ = app.update(v(VideosMsg::Remove(1)));
+    assert!(app.videos.music.is_none());
+    let (mut app, _p) = music_app();
+    let _ = app.update(v(VideosMsg::Clear));
+    let _ = app.update(v(VideosMsg::Clear));
+    assert!(app.videos.music.is_none());
+}
+
+#[test]
+fn removing_a_row_never_swaps_the_music() {
+    let _env = lock();
+    let (mut app, p) = music_app();
+    let id = music_id(&app);
+    add(&mut app, &["other.mp3"]);
+    let _ = app.update(v(VideosMsg::MusicToggle));
+    let _ = app.update(v(VideosMsg::Select(2)));
+    let _ = app.update(v(VideosMsg::Remove(2)));
+    assert_eq!(app.videos.deck.items()[2].name(), "other.mp3");
+    assert_eq!(app.videos.selected, Some(2), "the next row is selected");
+    assert_eq!(music_id(&app), id, "the operator did not choose the other sound");
+    assert_eq!(p.state(), State::Playing);
+}
+
+#[test]
+fn removing_the_music_row_loads_no_next_sound() {
+    let _env = lock();
+    let mut app = app();
+    add(&mut app, &["a.jpg", "song.mp3", "other.mp3"]);
+    let _ = app.update(v(VideosMsg::Select(1)));
+    let id = app.videos.deck.items()[1].id;
+    let _ = app.update(v(VideosMsg::MusicOpened(id, Ok(player("song.mp3")))));
+    let _ = app.update(v(VideosMsg::Remove(1)));
+    assert_eq!(app.videos.selected, Some(1), "other.mp3 is selected");
+    assert!(app.videos.music.is_none());
+}
+
+#[test]
+fn the_music_belongs_to_one_row_of_a_file_added_twice() {
+    let _env = lock();
+    let (mut app, _p) = music_app();
+    add(&mut app, &["song.mp3"]);
+    let _ = app.update(v(VideosMsg::Remove(3)));
+    assert_eq!(music_id(&app), Some(app.videos.deck.items()[1].id));
+}
+
+#[test]
+fn moving_the_music_row_keeps_the_music() {
+    let _env = lock();
+    let (mut app, _p) = music_app();
+    let id = music_id(&app);
+    let _ = app.update(v(VideosMsg::Select(1)));
+    let _ = app.update(v(VideosMsg::MoveSelected(1)));
+    assert_eq!(app.videos.deck.items()[2].name(), "song.mp3");
+    assert_eq!(music_id(&app), id);
+    assert!(app.videos.music.as_ref().unwrap().player.is_some());
+}
+
+#[test]
+fn a_deck_of_a_photo_and_a_sound_goes_live_with_one_slide() {
+    let _env = lock();
+    let mut app = app();
+    add(&mut app, &["a.jpg", "song.mp3"]);
+    let _ = app.update(v(VideosMsg::PresentFrom(1)));
+    assert!(
+        !app.live.present.is_loaded(),
+        "a sound row presents nothing"
+    );
+    let _ = app.update(v(VideosMsg::PresentFrom(0)));
+    assert_eq!(app.live.present.slide_count(), 1);
+}
+
+#[test]
+fn a_failed_sound_row_does_not_take_the_music() {
+    let _env = lock();
+    let (mut app, p) = music_app();
+    add(&mut app, &["bad.mp3"]);
+    let bad = app.videos.deck.items()[3].id;
+    let _ = app.update(v(VideosMsg::Select(3)));
+    let _ = app.update(v(VideosMsg::MusicOpened(bad, Err("Invalid data".into()))));
+    assert!(app.videos.music.is_none(), "a failed open unloads");
+    let _ = app.update(v(VideosMsg::Select(1)));
+    let id = app.videos.deck.items()[1].id;
+    let _ = app.update(v(VideosMsg::MusicOpened(id, Ok(p.clone()))));
+    let _ = app.update(v(VideosMsg::Select(3)));
+    assert_eq!(
+        music_id(&app),
+        Some(id),
+        "a failed row cannot load, so the music stays"
+    );
+}
+
+/// The body of `three_slides` of `views_test.rs`.
+fn hymn(app: &App) -> Presentation {
+    let hymn = app
+        .core
+        .searcher
+        .as_ref()
+        .unwrap()
+        .entry(0)
+        .unwrap()
+        .clone();
+    let slides: Vec<SlideContent> = hymn
+        .slides
+        .iter()
+        .take(3)
+        .cloned()
+        .map(SlideContent::Styled)
+        .collect();
+    assert_eq!(slides.len(), 3, "fixture hymn needs three slides");
+    let mut p = Presentation::default();
+    p.load(
+        hymn.title.clone(),
+        None,
+        slides,
+        Source::Hymn(hymn.path.clone()),
+    );
+    p
+}
+
+#[test]
+fn live_controls_never_touch_the_music() {
+    let _env = lock();
+    let (mut app, p) = music_app();
+    let _ = app.update(v(VideosMsg::MusicToggle));
+    assert_eq!(p.state(), State::Playing);
+    app.live.go(hymn(&app));
+    for m in [
+        Msg::LiveNext,
+        Msg::LivePrev,
+        Msg::LiveBlank,
+        Msg::LiveBlank,
+        Msg::Tab(Tab::Present),
+        Msg::LiveStop,
+    ] {
+        let _ = app.update(m);
+        assert_eq!(p.state(), State::Playing);
+    }
+}
+
+#[test]
+fn play_on_the_preview_video_pauses_the_music() {
+    let _env = lock();
+    let (mut app, p) = music_app();
+    let _ = app.update(v(VideosMsg::MusicToggle));
+    let _ = app.update(v(VideosMsg::Select(2)));
+    let clip = player("clip.mp4");
+    let _ = app.update(v(VideosMsg::Opened(Ok(clip.clone()))));
+    assert_eq!(p.state(), State::Playing, "a paused video changes nothing");
+    let _ = app.update(v(VideosMsg::Toggle));
+    assert_eq!(clip.state(), State::Playing);
+    assert_eq!(p.state(), State::Paused);
+}
+
+#[test]
+fn a_live_video_that_opens_late_pauses_the_music() {
+    let _env = lock();
+    let (mut app, p) = music_app();
+    let _ = app.update(v(VideosMsg::MusicToggle));
+    let _ = app.update(v(VideosMsg::PresentFrom(2)));
+    assert_eq!(p.state(), State::Playing, "the video is still opening");
+    let _ = app.update(Msg::LiveVideoOpened(
+        "clip.mp4".into(),
+        Ok(player("clip.mp4")),
+    ));
+    assert_eq!(p.state(), State::Paused);
+}
+
+#[test]
+fn play_on_the_music_pauses_a_playing_video() {
+    let _env = lock();
+    let (mut app, p) = music_app();
+    let _ = app.update(v(VideosMsg::PresentFrom(2)));
+    let clip = player("clip.mp4");
+    let _ = app.update(Msg::LiveVideoOpened("clip.mp4".into(), Ok(clip.clone())));
+    assert_eq!(clip.state(), State::Playing);
+    let _ = app.update(v(VideosMsg::MusicToggle));
+    assert_eq!(clip.state(), State::Paused);
+    assert_eq!(p.state(), State::Playing);
+}
+
+#[test]
+fn space_and_the_end_of_a_blank_start_the_video_and_pause_the_music() {
+    let _env = lock();
+    let (mut app, p) = music_app();
+    let _ = app.update(v(VideosMsg::PresentFrom(2)));
+    let clip = player("clip.mp4");
+    let _ = app.update(Msg::LiveVideoOpened("clip.mp4".into(), Ok(clip.clone())));
+    let _ = app.update(v(VideosMsg::MusicToggle));
+    let _ = app.update(Msg::LiveSpace);
+    assert_eq!((clip.state(), p.state()), (State::Playing, State::Paused));
+    let _ = app.update(Msg::LiveBlank);
+    let _ = app.update(v(VideosMsg::MusicToggle));
+    assert_eq!(p.state(), State::Playing);
+    let _ = app.update(Msg::LiveBlank);
+    assert_eq!((clip.state(), p.state()), (State::Playing, State::Paused));
+}
+
+#[test]
+fn the_music_pause_keeps_its_position() {
+    let _env = lock();
+    let (mut app, p) = music_app();
+    let _ = app.update(v(VideosMsg::MusicSeek(1.0)));
+    let _ = app.update(v(VideosMsg::MusicToggle));
+    let _ = app.update(v(VideosMsg::MusicToggle));
+    assert_eq!(p.state(), State::Paused);
+    assert!(p.position() >= Duration::from_secs(1));
+}
+
+#[test]
+fn the_music_seek_bar_seeks_only_the_music_on_release() {
+    let _env = lock();
+    let (mut app, p) = music_app();
+    let _ = app.update(v(VideosMsg::MusicScrub(1.5)));
+    assert_eq!(p.position(), Duration::ZERO, "a drag only stores the value");
+    assert_eq!(app.videos.scrub, None, "the video scrub is another field");
+    let _ = app.update(v(VideosMsg::MusicSeek(0.2)));
+    assert_eq!(
+        p.position(),
+        Duration::from_millis(1500),
+        "the last drag wins"
+    );
+}
+
+#[test]
+fn a_volume_change_reaches_the_music() {
+    let _env = lock();
+    let (mut app, p) = music_app();
+    let _ = app.update(v(VideosMsg::Volume(0.3)));
+    assert_eq!(p.volume(), 0.3);
+}
+
+#[test]
+fn the_song_ends_stays_loaded_and_plays_again_from_zero() {
+    let _env = lock();
+    unsafe { std::env::set_var("FAKE_DURATION", "1") };
+    let (mut app, p) = music_app();
+    unsafe { std::env::remove_var("FAKE_DURATION") };
+    let _ = app.update(v(VideosMsg::MusicToggle));
+    std::thread::sleep(Duration::from_millis(1100));
+    let _ = app.update(v(VideosMsg::MusicTick));
+    assert_eq!(p.state(), State::Ended);
+    assert!(app.videos.music.is_some());
+    let _ = app.update(v(VideosMsg::MusicToggle));
+    assert_eq!(p.state(), State::Playing);
+    assert!(p.position() < Duration::from_millis(500));
+}
+
+#[test]
+fn playing_music_needs_no_frame_clock() {
+    let _env = lock();
+    let (mut app, _p) = music_app();
+    let _ = app.update(v(VideosMsg::MusicToggle));
+    assert!(sda_app::state::videos::music_playing(&app));
+    assert!(!sda_app::state::videos::preview_playing(&app));
+}
+
+#[test]
+fn a_late_failed_open_leaves_the_loaded_music() {
+    let _env = lock();
+    let (mut app, p) = music_app();
+    let id = music_id(&app);
+    add(&mut app, &["bad.mp3"]);
+    let bad = app.videos.deck.items()[3].id;
+    let _ = app.update(v(VideosMsg::Select(3)));
+    let _ = app.update(v(VideosMsg::Select(1)));
+    let _ = app.update(v(VideosMsg::MusicOpened(id.unwrap(), Ok(p.clone()))));
+    let _ = app.update(v(VideosMsg::MusicOpened(bad, Err("Invalid data".into()))));
+    assert_eq!(
+        music_id(&app),
+        id,
+        "the late failure belongs to another row"
+    );
+    assert!(app.videos.music.as_ref().unwrap().player.is_some());
+}
+
+#[test]
+fn the_strip_shows_the_player_on_every_tab_only_while_a_sound_is_loaded() {
+    let _env = lock();
+    let (mut app, _p) = music_app();
+    for tab in [
+        Tab::Present,
+        Tab::Bible,
+        Tab::Videos,
+        Tab::Themes,
+        Tab::Settings,
+    ] {
+        let _ = app.update(Msg::Tab(tab));
+        let mut ui = Simulator::new(app.view_operator());
+        assert!(ui.find(selector::id(Id::new(MUSIC_ID))).is_ok());
+        assert!(ui.find("song.mp3").is_ok());
+    }
+    let _ = app.update(v(VideosMsg::Remove(1)));
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(selector::id(Id::new(MUSIC_ID))).is_err());
+}
+
+#[test]
+fn the_player_is_hidden_while_the_sound_still_opens() {
+    let _env = lock();
+    let mut app = app();
+    add(&mut app, &["song.mp3"]);
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(selector::id(Id::new(MUSIC_ID))).is_err());
+}
+
+#[test]
+fn the_play_button_of_the_strip_toggles_the_music() {
+    let _env = lock();
+    let (mut app, p) = music_app();
+    let _ = app.update(Msg::Tab(Tab::Present));
+    let msgs: Vec<Msg> = {
+        let mut ui = Simulator::new(app.view_operator());
+        ui.click(selector::id(Id::new(MUSIC_TOGGLE_ID))).unwrap();
+        ui.into_messages().collect()
+    };
+    for m in msgs {
+        let _ = app.update(m);
+    }
+    assert_eq!(p.state(), State::Playing);
+}
+
+#[test]
+fn the_media_preview_names_a_sound_row_and_no_other_row() {
+    let _env = lock();
+    let (mut app, _p) = music_app();
+    let sound = || selector::id(Id::new(sda_app::view::videos::SOUND_PREVIEW_ID));
+    assert!(Simulator::new(app.view_operator()).find(sound()).is_ok());
+    let _ = app.update(v(VideosMsg::Select(0)));
+    assert!(Simulator::new(app.view_operator()).find(sound()).is_err());
+}
+
+#[test]
+fn the_strip_shows_a_hint_when_the_music_has_no_sound_device() {
+    let _env = lock();
+    let (app, p) = music_app();
+    assert!(p.muted(), "LUMEN_NO_AUDIO opens no device");
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(selector::id(Id::new(MUSIC_MUTED_ID))).is_ok());
+}
+
+#[test]
+fn the_close_button_puts_the_player_away_and_keeps_the_row() {
+    let _env = lock();
+    let (mut app, p) = music_app();
+    let _ = app.update(v(VideosMsg::MusicToggle));
+    let _ = app.update(Msg::Tab(Tab::Present));
+    let msgs: Vec<Msg> = {
+        let mut ui = Simulator::new(app.view_operator());
+        ui.click(selector::id(Id::new(MUSIC_CLOSE_ID))).unwrap();
+        ui.into_messages().collect()
+    };
+    for m in msgs {
+        let _ = app.update(m);
+    }
+    assert!(app.videos.music.is_none());
+    assert_eq!(Arc::strong_count(&p), 1, "nothing else holds the player, so the sound stops");
+    assert_eq!(app.videos.deck.len(), 3, "the file stays in the deck");
+    assert_eq!(app.videos.selected, Some(1));
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(selector::id(Id::new(MUSIC_ID))).is_err());
+}
+
+#[test]
+fn a_click_on_the_row_loads_a_closed_sound_again() {
+    let _env = lock();
+    let (mut app, _p) = music_app();
+    let id = music_id(&app);
+    let _ = app.update(v(VideosMsg::MusicClose));
+    assert!(app.videos.music.is_none(), "the close unloads the slot");
+    let _ = app.update(v(VideosMsg::Select(1)));
+    assert_eq!(music_id(&app), id);
+}
+
+#[test]
+fn the_strip_has_no_close_button_without_a_sound() {
+    let _env = lock();
+    let mut app = app();
+    add(&mut app, &["a.jpg"]);
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(selector::id(Id::new(MUSIC_CLOSE_ID))).is_err());
+}

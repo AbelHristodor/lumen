@@ -34,6 +34,18 @@ fn an_image_and_a_video_are_one_slide_and_a_pptx_starts_empty() {
 }
 
 #[test]
+fn a_sound_has_no_slide_and_the_deck_skips_it() {
+    let mut d = Deck::default();
+    d.push(PathBuf::from("a.jpg"), Kind::Image);
+    let id = d.push(PathBuf::from("song.mp3"), Kind::Audio);
+    assert!(d.items()[d.index_of(id).unwrap()].slides.is_empty());
+    assert_eq!(
+        d.slides(),
+        vec![SlideContent::Image(PathBuf::from("a.jpg"))]
+    );
+}
+
+#[test]
 fn slides_flatten_in_item_order_with_ranges() {
     let d = deck();
     assert_eq!(d.slides().len(), 5);

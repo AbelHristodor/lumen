@@ -667,10 +667,25 @@ fn a_probe_for_a_removed_video_row_is_dropped() {
     let id = app.videos.deck.items()[1].id;
     let _ = app.update(v(VideosMsg::Remove(1)));
     let frame = Arc::new(image::RgbaImage::new(4, 4));
-    let probed = Ok((std::time::Duration::from_secs(3), frame));
+    let probed = Ok((std::time::Duration::from_secs(3), Some(frame)));
     let _ = app.update(v(VideosMsg::VideoProbed(id, probed)));
     assert!(!app.videos.thumbs.contains_key(&id));
     assert!(!app.videos.durations.contains_key(&id));
+}
+
+#[test]
+fn a_sound_probe_stores_the_duration_and_no_thumb() {
+    let mut app = app();
+    add(&mut app, &["song.mp3"]);
+    let id = app.videos.deck.items()[0].id;
+    let probed = Ok((std::time::Duration::from_secs(3), None));
+    let _ = app.update(v(VideosMsg::VideoProbed(id, probed)));
+    assert_eq!(
+        app.videos.durations.get(&id),
+        Some(&std::time::Duration::from_secs(3))
+    );
+    assert!(!app.videos.thumbs.contains_key(&id));
+    assert!(app.videos.deck.items()[0].error.is_none());
 }
 
 #[test]

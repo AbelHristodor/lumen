@@ -116,12 +116,17 @@ The app stays thin.
   Scene backgrounds are one pipeline. `shaders/scene/common.wgsl`, one file
   per scene and `main.wgsl` are joined into one shader and the `kind` field
   of the uniform picks the scene.
-- **`crates/sda-media`**: video playback for presenting. `Player` runs two
-  `ffmpeg` children per file, raw RGBA frames and f32 PCM, both from the
-  same `-ss`. Frames are paced against the audio clock, a `SampleClock`
-  fed by the rodio source, or a `WallClock` when there is no sound. Seek
-  restarts both children. `tick` runs once per rendered frame from
-  `Msg::Tick`. `thumb` grabs one frame of a file for a deck row. Tests run
+- **`crates/sda-media`**: video and sound playback for presenting. `Player`
+  runs two `ffmpeg` children per file, raw RGBA frames and f32 PCM, both
+  from the same `-ss`. Frames are paced against the audio clock, a
+  `SampleClock` fed by the rodio source, or a `WallClock` when there is no
+  sound. Seek restarts both children. `tick` runs once per rendered frame
+  from `Msg::Tick`. A file of `Kind::Audio` runs sound only, picked by its
+  extension because mp3 cover art probes as a video stream. It starts no
+  picture child and its frame source stays black. An `audio::Feeder`
+  thread feeds the sink, so the sound plays on while no window draws.
+  `tick` then only checks the end. `thumb` grabs one frame of a file for a
+  deck row. Tests run
   a fake ffmpeg shell script and never open a device, so they are unix
   only.
 - **`crates/sda-app`**: the Iced daemon, binary `lumen`. `build.rs`
@@ -147,7 +152,7 @@ displays.rs      display-info wrapper
 workers.rs       Task builders for boot, sync, reindex, update, gpu probe,
                  backgrounds, converter detect, fonts list, open_video,
                  live_video, deck loaders load_image, video_meta,
-                 deck_pptx, deck_pptx_render
+                 audio_meta, deck_pptx, deck_pptx_render
 ```
 
 `Core` in `state/core.rs` holds config, strings, searcher, themes, history,
@@ -238,8 +243,8 @@ cost nothing.
   square and the hue strip. It keeps no color and sends each drag as
   `ThemesMsg::PickerHsv`. The picker keeps the alpha the field had. Escape
   or a click outside closes it.
-- The Media tab holds a deck, `sda_core::deck::Deck`, of images, videos and
-  pptx files. It flattens into one `Presentation` with `Source::Deck`. An
+- The Media tab holds a deck, `sda_core::deck::Deck`, of images, videos,
+  sound files and pptx files. It flattens into one `Presentation` with `Source::Deck`. An
   image is `SlideContent::Image`, drawn contained on black. A video is
   `SlideContent::Video`. A pptx is one `Styled` slide per page, or one
   `Bitmap` per page once the as-is converter rendered it. `LiveState` keeps
@@ -250,6 +255,26 @@ cost nothing.
   load one at a time through `load_next`. Pptx renders run one at a time
   through `render_next`. Two rows of one file then never write the same
   cache folder together. The deck lives in memory only.
+- A sound file is a deck row with no slide. It never takes the projector.
+  It gets no row thumb, `audio_meta` only probes its duration. Selecting a
+  sound row loads it paused into `VideosState.music`, the one music slot.
+  The slot belongs to that row by item id. Another kind of row keeps it,
+  another sound row swaps it, and removing the row or Clear unloads it. A
+  sound row whose open failed never loads.
+- The Live strip is one row: the thumbnail, the live info, a divider and a
+  fixed control deck 420 wide. The deck holds Prev and Next, then Blank and
+  Stop, then the display picker and the Projector button. The strip has one
+  height in every state and the deck never moves.
+- The Live strip draws the music slot as a small player under the live
+  title, on every tab, once its player is open. Its X sends
+  `VideosMsg::MusicClose`, which unloads the slot and keeps the deck row. A
+  click on the row loads it again. Live controls and tab changes never
+  touch the music. While it plays, `App::subscription` adds a 250 ms timer
+  as `VideosMsg::MusicTick`. It never adds `window::frames` for the music.
+- One sound at a time. `videos::one_sound` runs after every `App::update`
+  and pauses the music when the preview video or the live video plays. Play
+  on the music pauses those two first. A video background of a theme and
+  the Themes preview do not count. Music and video share one volume.
 
 ### Keyboard
 
@@ -472,7 +497,9 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   `Simulator` on `App::for_test()`. They click and type into views, collect
   the messages, and feed them back through `App::update`. Shortcuts are tested
   by feeding events to `shortcuts::filter`. `media_deck_test.rs` covers the
-  deck and `media_live_test.rs` the lazy live player. `hymnals_test.rs`
+  deck and `media_live_test.rs` the lazy live player. `music_test.rs`
+  covers the music slot, the one sound rule and the strip player.
+  `hymnals_test.rs`
   covers the picker, the scope switch and the dialog. The simulator does
   not see the text of a pick list and the Hymnals button is an icon, so
   those tests find them by container id.

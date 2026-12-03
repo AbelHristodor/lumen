@@ -47,6 +47,17 @@ pub struct Drag {
     pub before: Vec<u64>,
 }
 
+/// The sound loaded in the music player of the Live strip.
+pub struct Music {
+    /// The deck item it belongs to.
+    pub id: u64,
+    pub path: PathBuf,
+    /// `None` while it opens.
+    pub player: Option<Arc<sda_media::Player>>,
+    /// Seconds under the music seek bar while it is dragged.
+    pub scrub: Option<f32>,
+}
+
 pub struct VideosState {
     pub url: String,
     pub probe: Option<Probe>,
@@ -97,6 +108,9 @@ pub struct VideosState {
     pub volume: f32,
     /// Seconds under the seek slider while it is dragged.
     pub scrub: Option<f32>,
+    /// The sound row loaded in the music player. Only another sound row
+    /// replaces it.
+    pub music: Option<Music>,
     /// The resolved first page of the previewed pptx by item id and theme
     /// key, so the renderer sees one `Arc` and keeps its texture.
     preview_text: Mutex<Option<(PreviewKey, Arc<ResolvedSlide>)>>,
@@ -134,6 +148,7 @@ impl Default for VideosState {
             error: None,
             volume: 1.0,
             scrub: None,
+            music: None,
             preview_text: Mutex::new(None),
         }
     }
@@ -157,6 +172,33 @@ pub fn preview_playing(app: &App) -> bool {
         .player
         .as_ref()
         .is_some_and(|p| p.state() == sda_media::State::Playing || p.frame_pending())
+}
+
+/// How often the strip refreshes while the music plays.
+pub const MUSIC_TICK: Duration = Duration::from_millis(250);
+
+/// The open player of the loaded sound.
+pub fn music_player(app: &App) -> Option<&Arc<sda_media::Player>> {
+    app.videos.music.as_ref()?.player.as_ref()
+}
+
+pub fn music_playing(app: &App) -> bool {
+    music_player(app).is_some_and(|p| p.state() == sda_media::State::Playing)
+}
+
+fn plays(p: &Option<Arc<sda_media::Player>>) -> bool {
+    p.as_ref()
+        .is_some_and(|p| p.state() == sda_media::State::Playing)
+}
+
+/// Pause the music when the preview video or the live video plays.
+pub fn one_sound(app: &mut App) {
+    if music_playing(app)
+        && (plays(&app.videos.player) || plays(&app.live.player))
+        && let Some(p) = music_player(app)
+    {
+        p.pause();
+    }
 }
 
 /// Per frame. The live state ticks the same player when it is live. A
@@ -237,13 +279,17 @@ pub fn preview_scene(app: &App) -> Option<Arc<sda_render::Scene>> {
 }
 
 /// True while the selected item is still getting ready for its preview:
-/// a video that opens, an image that decodes, a pptx that loads.
+/// a video that opens, an image that decodes, a pptx that loads. A sound
+/// has no preview.
 pub fn preview_waiting(app: &App) -> bool {
     let v = &app.videos;
     let Some(item) = v.selected.and_then(|i| v.deck.items().get(i)) else {
         return false;
     };
-    item.error.is_none() && v.error.is_none() && (v.opening || item.kind != Kind::Video)
+    item.kind != Kind::Audio
+        && item.error.is_none()
+        && v.error.is_none()
+        && (v.opening || item.kind != Kind::Video)
 }
 
 fn selected_path(app: &App) -> Option<PathBuf> {
@@ -363,7 +409,7 @@ fn add(app: &mut App, paths: Vec<PathBuf>) -> Task<Msg> {
     v.confirm_clear = false;
     v.queue.extend(ids);
     let first = v.selected.is_none() && !v.deck.is_empty();
-    let selected = if first { select(app, 0) } else { Task::none() };
+    let selected = if first { select(app, 0, true) } else { Task::none() };
     Task::batch([selected, load_next(app)])
 }
 
@@ -383,6 +429,7 @@ fn load_next(app: &mut App) -> Task<Msg> {
         let task = match item.kind {
             Kind::Image => crate::workers::load_image(id, path, max),
             Kind::Video => crate::workers::video_meta(id, path),
+            Kind::Audio => crate::workers::audio_meta(id, path),
             Kind::Pptx => crate::workers::deck_pptx(id, path),
         };
         v.loading = true;
@@ -422,13 +469,16 @@ fn page_thumb(page: &RgbaImage) -> RgbaImage {
 }
 
 /// Select row `i` and get its preview ready. A video opens a preview
-/// player, or shares the live one when it is the live slide.
-fn select(app: &mut App, i: usize) -> Task<Msg> {
+/// player, or shares the live one when it is the live slide. A sound
+/// loads the music player instead, but only when `music` is set.
+fn select(app: &mut App, i: usize, music: bool) -> Task<Msg> {
     let Some(item) = app.videos.deck.items().get(i) else {
         return Task::none();
     };
-    let video = item.kind == Kind::Video && item.error.is_none();
-    let path = item.path.clone();
+    let ok = item.error.is_none();
+    let sound = item.kind == Kind::Audio && ok;
+    let video = item.kind == Kind::Video && ok;
+    let (id, path) = (item.id, item.path.clone());
     let live = app
         .live
         .player
@@ -442,7 +492,16 @@ fn select(app: &mut App, i: usize) -> Task<Msg> {
     if !video {
         v.player = None;
         v.opening = false;
-        return Task::none();
+        if !sound || !music || v.music.as_ref().is_some_and(|m| m.id == id) {
+            return Task::none();
+        }
+        v.music = Some(Music {
+            id,
+            path: path.clone(),
+            player: None,
+            scrub: None,
+        });
+        return crate::workers::open_music(id, path);
     }
     if let Some(p) = live {
         v.player = Some(p);
@@ -480,6 +539,9 @@ fn remove(app: &mut App, i: usize) -> Task<Msg> {
     };
     let v = &mut app.videos;
     v.confirm_clear = false;
+    if v.music.as_ref().is_some_and(|m| m.id == item.id) {
+        v.music = None;
+    }
     v.thumbs.remove(&item.id);
     v.durations.remove(&item.id);
     let pages = item.slides.iter().filter_map(|s| match s {
@@ -502,7 +564,8 @@ fn remove(app: &mut App, i: usize) -> Task<Msg> {
     }
     if sel == i {
         let next = i.min(v.deck.len() - 1);
-        return select(app, next);
+        // The operator never chose this row, so it never swaps the music.
+        return select(app, next, false);
     }
     if sel > i {
         v.selected = Some(sel - 1);
@@ -680,7 +743,7 @@ pub fn update(app: &mut App, msg: VideosMsg) -> Task<Msg> {
         VideosMsg::FilesChosen(paths) => return add(app, paths),
         VideosMsg::Select(i) => {
             v.confirm_clear = false;
-            return select(app, i);
+            return select(app, i, true);
         }
         VideosMsg::Press(i) => {
             v.confirm_clear = false;
@@ -691,7 +754,7 @@ pub fn update(app: &mut App, msg: VideosMsg) -> Task<Msg> {
                 id,
                 before: v.deck.ids(),
             });
-            return select(app, i);
+            return select(app, i, true);
         }
         VideosMsg::Enter(to) => {
             let Some(from) = v.drag.as_ref().and_then(|d| v.deck.index_of(d.id)) else {
@@ -717,7 +780,7 @@ pub fn update(app: &mut App, msg: VideosMsg) -> Task<Msg> {
             }
             let cur = v.selected.unwrap_or(0) as i64;
             let next = (cur + by as i64).clamp(0, len as i64 - 1) as usize;
-            return select(app, next);
+            return select(app, next, true);
         }
         VideosMsg::MoveSelected(by) => {
             let Some(from) = v.selected else {
@@ -755,6 +818,7 @@ pub fn update(app: &mut App, msg: VideosMsg) -> Task<Msg> {
             v.player = None;
             v.opening = false;
             v.error = None;
+            v.music = None;
         }
         VideosMsg::ImageLoaded(id, result) => {
             v.loading = false;
@@ -778,7 +842,9 @@ pub fn update(app: &mut App, msg: VideosMsg) -> Task<Msg> {
                 Ok((duration, frame)) => {
                     if v.deck.index_of(id).is_some() {
                         v.durations.insert(id, duration);
-                        v.thumbs.insert(id, thumb_handle(&frame));
+                        if let Some(frame) = frame {
+                            v.thumbs.insert(id, thumb_handle(&frame));
+                        }
                     }
                 }
                 Err(e) => fail(app, id, e),
@@ -850,6 +916,23 @@ pub fn update(app: &mut App, msg: VideosMsg) -> Task<Msg> {
                 v.error = Some(e);
             }
         }
+        // A result for a sound that is no longer loaded is dropped.
+        VideosMsg::MusicOpened(id, Ok(player)) => {
+            if let Some(m) = v
+                .music
+                .as_mut()
+                .filter(|m| m.id == id && m.player.is_none())
+            {
+                player.set_volume(v.volume);
+                m.player = Some(player);
+            }
+        }
+        VideosMsg::MusicOpened(id, Err(e)) => {
+            if v.music.as_ref().is_some_and(|m| m.id == id) {
+                v.music = None;
+                fail(app, id, e);
+            }
+        }
         VideosMsg::Toggle => {
             v.scrub = None;
             if let Some(p) = &v.player {
@@ -875,9 +958,49 @@ pub fn update(app: &mut App, msg: VideosMsg) -> Task<Msg> {
             if let Some(p) = &v.player {
                 p.set_volume(v.volume);
             }
+            if let Some(p) = v.music.as_ref().and_then(|m| m.player.as_ref()) {
+                p.set_volume(v.volume);
+            }
             app.core.cfg.video_volume = v.volume;
             app.core.save_cfg();
         }
+        VideosMsg::MusicToggle => {
+            let Some(m) = v.music.as_mut() else {
+                return Task::none();
+            };
+            m.scrub = None;
+            let Some(p) = m.player.clone() else {
+                return Task::none();
+            };
+            if p.state() == sda_media::State::Playing {
+                p.pause();
+            } else {
+                for other in [&v.player, &app.live.player].into_iter().flatten() {
+                    other.pause();
+                }
+                p.play();
+            }
+        }
+        VideosMsg::MusicScrub(secs) => {
+            if let Some(m) = v.music.as_mut() {
+                m.scrub = Some(secs);
+            }
+        }
+        VideosMsg::MusicSeek(secs) => {
+            if let Some(m) = v.music.as_mut() {
+                // The release value can lag the last scrub in one batch.
+                let target = m.scrub.take().unwrap_or(secs);
+                if let Some(p) = &m.player {
+                    p.seek(Duration::from_secs_f32(target.max(0.0)));
+                }
+            }
+        }
+        VideosMsg::MusicTick => {
+            if let Some(p) = music_player(app) {
+                p.tick();
+            }
+        }
+        VideosMsg::MusicClose => v.music = None,
         VideosMsg::Present => {
             let i = v.selected.unwrap_or(0);
             return present_from(app, i);

@@ -55,14 +55,16 @@ pub enum VideosMsg {
     PresentFrom(usize),
     /// The decoded image of the item with this id.
     ImageLoaded(u64, Result<LoadedImage, String>),
-    /// Duration and one frame of the video with this id.
-    VideoProbed(u64, Result<(Duration, Arc<RgbaImage>), String>),
+    /// Duration and one frame of the video with this id. A sound has no frame.
+    VideoProbed(u64, Result<(Duration, Option<Arc<RgbaImage>>), String>),
     /// The parsed pages of the pptx with this id.
     PptxParsed(u64, Result<Vec<Slide>, String>),
     /// The rendered pages of the pptx with this id, one bitmap per page.
     PptxRendered(u64, Result<Vec<Bitmap>, String>),
     /// The player for the picked file, or why it could not open.
     Opened(Result<Arc<sda_media::Player>, String>),
+    /// The music player for the sound row with this id, or why it could not open.
+    MusicOpened(u64, Result<Arc<sda_media::Player>, String>),
     /// Play or pause the preview player, which is the live one once presented.
     Toggle,
     /// The seek slider moved. Only stored, the seek waits for release.
@@ -72,6 +74,16 @@ pub enum VideosMsg {
     /// Step by seconds, the arrows and the step buttons.
     Step(i64),
     Volume(f32),
+    /// Play or pause the music. Play pauses a playing video.
+    MusicToggle,
+    /// The music seek bar moved. Only stored, the seek waits for release.
+    MusicScrub(f32),
+    /// Seek the music to a position in seconds, on release.
+    MusicSeek(f32),
+    /// The slow refresh while the music plays. Checks the end.
+    MusicTick,
+    /// Unload the music. The sound stops and its row stays in the deck.
+    MusicClose,
     /// Send the deck live starting at the selected item.
     Present,
 }

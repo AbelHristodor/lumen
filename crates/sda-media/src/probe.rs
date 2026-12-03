@@ -10,12 +10,13 @@ use std::time::Duration;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Info {
     pub duration: Duration,
-    pub size: (u32, u32),
+    /// `None` for a file with no picture, such as a sound file.
+    pub size: Option<(u32, u32)>,
     pub has_audio: bool,
 }
 
 /// Run `ffmpeg -i file` and read the stream lines. Fails when ffmpeg is
-/// missing or the file has no video stream, with ffmpeg's own words.
+/// missing or the file is not media, with ffmpeg's own words.
 pub fn probe(ffmpeg: &Path, file: &Path) -> anyhow::Result<Info> {
     let mut cmd = Command::new(ffmpeg);
     sda_render::hide_console(&mut cmd);
@@ -37,10 +38,9 @@ pub fn probe(ffmpeg: &Path, file: &Path) -> anyhow::Result<Info> {
             .to_string();
         anyhow::bail!("{reason}");
     };
-    let size = parse_size(&text).ok_or_else(|| anyhow::anyhow!("no video stream"))?;
     Ok(Info {
         duration,
-        size,
+        size: parse_size(&text),
         has_audio: text.contains("Audio:"),
     })
 }

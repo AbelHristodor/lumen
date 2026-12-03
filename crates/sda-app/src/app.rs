@@ -183,6 +183,7 @@ impl App {
         self.live.player = None;
         self.live.video = None;
         self.videos.player = None;
+        self.videos.music = None;
         self.themes.preview.player = None;
         self.themes.preview.video = None;
     }
@@ -269,6 +270,12 @@ impl App {
         if self.live.animating() || state::videos::preview_playing(self) {
             subs.push(window::frames().map(Msg::Tick));
         }
+        if videos::music_playing(self) {
+            subs.push(
+                iced::time::every(videos::MUSIC_TICK)
+                    .map(|_| Msg::Videos(crate::msg::VideosMsg::MusicTick)),
+            );
+        }
         Subscription::batch(subs)
     }
 
@@ -313,6 +320,13 @@ impl App {
     }
 
     pub fn update(&mut self, msg: Msg) -> Task<Msg> {
+        let task = self.update_inner(msg);
+        // After every message, so a video that starts on any path pauses the music.
+        videos::one_sound(self);
+        task
+    }
+
+    fn update_inner(&mut self, msg: Msg) -> Task<Msg> {
         let s = self.core.strings.clone();
         match msg {
             Msg::Tab(t) => {

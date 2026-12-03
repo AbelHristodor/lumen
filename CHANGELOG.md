@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Media
+
+- Music under hymns and verses. Add a sound file to the deck and select it. A small player then shows in the Live strip on every tab, with play, seek and volume. It takes mp3, wav, m4a, flac, ogg, aac and opus.
+- The music keeps playing when a slide changes, when the tab changes and when every window is hidden.
+- A deck video and the music never play together. The one you start last plays and the other pauses.
+- The X on the music player puts it away. The file stays in the deck and a click on its row brings the player back.
+- The Live strip has a new layout. The live controls, the display picker and the Projector button sit in one block on the right.
+
 ## v2.4.3
 
 ### Fixes

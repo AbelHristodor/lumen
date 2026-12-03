@@ -27,22 +27,36 @@ fn kind_of_reads_the_extension_in_any_case() {
         ("t.3gp", Kind::Video),
         ("u.ogv", Kind::Video),
         ("v.pptx", Kind::Pptx),
+        ("x.MP3", Kind::Audio),
+        ("y.wav", Kind::Audio),
+        ("z.m4a", Kind::Audio),
+        ("za.flac", Kind::Audio),
+        ("zb.ogg", Kind::Audio),
+        ("zc.aac", Kind::Audio),
+        ("zd.Opus", Kind::Audio),
         ("w.PPTX", Kind::Pptx),
     ];
     for (name, kind) in cases {
         assert_eq!(kind_of(Path::new(name)), Some(kind), "{name}");
     }
-    for no in ["a.mp3", "b.txt", "c.ppt", "noext", "d.heic", ".mp4.part"] {
+    for no in ["b.txt", "c.ppt", "noext", "d.heic", ".mp4.part"] {
         assert_eq!(kind_of(Path::new(no)), None, "{no}");
     }
     assert!(is_video_file(Path::new("x.MP4")));
     assert!(!is_video_file(Path::new("x.png")));
+    assert!(!is_video_file(Path::new("x.mp3")));
 }
 
 #[test]
 fn list_media_sorts_by_name_and_skips_others() {
     let dir = tempfile::tempdir().unwrap();
-    for f in ["zeta.mp4", "Alpha.jpg", "notes.txt", "beta.PPTX"] {
+    for f in [
+        "zeta.mp4",
+        "Alpha.jpg",
+        "notes.txt",
+        "beta.PPTX",
+        "song.mp3",
+    ] {
         std::fs::write(dir.path().join(f), b"").unwrap();
     }
     std::fs::create_dir(dir.path().join("sub.mp4")).unwrap();
@@ -50,7 +64,7 @@ fn list_media_sorts_by_name_and_skips_others() {
         .iter()
         .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
         .collect();
-    assert_eq!(names, ["Alpha.jpg", "beta.PPTX", "zeta.mp4"]);
+    assert_eq!(names, ["Alpha.jpg", "beta.PPTX", "song.mp3", "zeta.mp4"]);
     assert!(list_media(Path::new("/definitely/missing")).is_empty());
 }
 

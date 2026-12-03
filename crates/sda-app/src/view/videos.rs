@@ -33,6 +33,8 @@ const TEXT_ROOM: f32 = DECK_W - 24.0 - 10.0 - 4.0 - 26.0 - 12.0 - 64.0 - 12.0;
 // still clipped by the row. Measure with cosmic-text if names look cut.
 const NAME_CHAR_W: f32 = 7.2;
 const SIDE_W: f32 = 340.0;
+/// Container id of the name a sound row shows in the preview.
+pub const SOUND_PREVIEW_ID: &str = "media-sound-preview";
 
 pub fn show(app: &App) -> Element<'_, Msg> {
     let side = column![downloader(app), history(app)]
@@ -78,7 +80,8 @@ pub fn short_name(name: &str, max: usize) -> String {
 fn kind_icon(kind: Kind) -> Icon {
     match kind {
         Kind::Image => Icon::Monitor,
-        Kind::Video => Icon::Play,
+        // shortcut: no sound glyph in the icon font, subset one in if rows read unclear.
+        Kind::Video | Kind::Audio => Icon::Play,
         Kind::Pptx => Icon::BookOpen,
     }
 }
@@ -253,10 +256,8 @@ fn deck_row<'a>(
 fn preview(app: &App) -> Element<'_, Msg> {
     let s = &app.core.strings;
     let v = &app.videos;
-    let failed = v
-        .selected
-        .and_then(|i| v.deck.items().get(i))
-        .and_then(|item| item.error.as_deref());
+    let item = v.selected.and_then(|i| v.deck.items().get(i));
+    let failed = item.and_then(|item| item.error.as_deref());
     let frame: Element<'_, Msg> = match (videos::preview_scene(app), app.gpu_ok) {
         (Some(scene), true) => scene_view(key("video_preview"), scene),
         (Some(_), false) => text(&s.gpu_unavailable).size(13).center().into(),
@@ -271,7 +272,13 @@ fn preview(app: &App) -> Element<'_, Msg> {
                 .color(ui_theme::theme().palette().danger)
                 .center()
                 .into(),
-            None => space::horizontal().into(),
+            // A sound has no picture, so its name fills the frame.
+            None => match item.filter(|i| i.kind == Kind::Audio) {
+                Some(i) => container(text(i.name()).size(15).center())
+                    .id(SOUND_PREVIEW_ID)
+                    .into(),
+                None => space::horizontal().into(),
+            },
         },
     };
     let frame = container(frame)

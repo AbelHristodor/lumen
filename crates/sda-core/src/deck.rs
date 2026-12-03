@@ -49,14 +49,15 @@ impl Deck {
     }
 
     /// Add `path` at the end. An image and a video have their one slide at
-    /// once. A pptx gets its slides when it is parsed.
+    /// once. A sound has no slide. It plays in the music player instead.
+    /// A pptx gets its slides when it is parsed.
     pub fn push(&mut self, path: PathBuf, kind: Kind) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
         let slides = match kind {
             Kind::Image => vec![SlideContent::Image(path.clone())],
             Kind::Video => vec![SlideContent::Video(path.clone())],
-            Kind::Pptx => Vec::new(),
+            Kind::Audio | Kind::Pptx => Vec::new(),
         };
         self.items.push(Item {
             id,
