@@ -9,9 +9,12 @@ repository has about 150 versions and one Romanian version. A church asked
 for NTR 2021 and it is not there.
 
 The repository `Beblia/Holy-Bible-XML-Format` holds 1048 versions in more
-than 200 languages as XML. We convert all of them and host them in
-`AbelHristodor/lumen-assets` as our own library. Lumen then reads Bibles
-only from lumen-assets, the same way it reads hymnals.
+than 200 languages as XML. We convert all of them once and commit the converted
+files to `AbelHristodor/lumen-assets` as our own library. Lumen then reads
+Bibles only from lumen-assets.
+
+The owner asked on 2026-12-03 to convert once and to commit the result, so
+the library does not depend on the Beblia repository after that day.
 
 The owner accepted the licensing risk on 2026-12-03. About 105 of the files
 state public domain or Creative Commons. The others state a copyright or
@@ -27,6 +30,8 @@ state nothing.
   incomplete.
 - A Bible file a user already downloaded keeps working with no action.
 - A push to lumen-assets reaches every app with no app release.
+- After the one conversion nothing in lumen-assets or in Lumen reads the
+  Beblia repository.
 
 ## Non goals
 
@@ -44,7 +49,7 @@ state nothing.
 - A version with unknown license shown as public domain.
 - A saved `bible_version` of an existing user that stops loading.
 - A Bible push that makes every app download its hymnals again.
-- Bible text committed to git in either repository.
+- Bible text committed to the Lumen app repository.
 
 ## Facts found in research
 
@@ -67,9 +72,12 @@ state nothing.
 - 874 files have a `link` to bible.com that ends in the short name such as
   `.../GEN.19.NTR`.
 - Nine files were parsed in full. All 1048 headers were read.
-- A GitHub release holds at most 1000 files.
-- The token of a GitHub workflow may make 1000 requests per hour per
-  repository.
+- The 1048 converted files are 1.0 GB as zips and about 4 GB as plain
+  JSON. The largest zip is 2.1 MB. GitHub refuses a file over 100 MB and a
+  push over 2 GB and asks to keep a repository under 5 GB.
+- `raw.githubusercontent.com` serves a file of a public repository with an
+  ETag and a cache time of five minutes. Lumen reads thiagobodruk that way
+  today.
 - Lumen downloads a Bible only from the Bibles dialog. It loads every
   `*.json` in the bibles dir except `index.json`.
 - Lumen finds a book by its position in the file. It finds a verse by its
@@ -79,16 +87,22 @@ state nothing.
 
 ### Layout
 
-- `bibles/index.json` is the catalog and is committed. It is the source of
-  truth and may be edited by hand.
+- `bibles/index.json` is the catalog. Lumen downloads this file as it is.
+- `bibles/<code>.zip` is one Bible. It holds one file `<code>.json`.
 - `bibles/languages.json` maps a file name prefix to a language.
-- `bibles/beblia.pin` holds the Beblia commit that every build reads. The
-  first pin is the head of `master` on the day of the build. The tree seen
-  in research was `61622da8959f66266a977e50effd9534e9093384`.
 - `tools/bibles.py` is the converter. Python 3 with the standard library
-  only.
+  only. It is needed only to add a Bible.
 - `tools/test_bibles.py` holds its tests.
-- `.github/workflows/bibles.yml` builds and publishes.
+- `.github/workflows/bibles.yml` checks the library.
+
+Lumen reads from
+`https://raw.githubusercontent.com/AbelHristodor/lumen-assets/main/bibles`.
+The index is `index.json` under it and a Bible is `<code>.zip`. A push to
+`main` is the publish. There are no release files for Bibles and no
+publish step.
+
+The zips are committed. They add 1.0 GB to the repository. A zip that is
+replaced later stays in the git history.
 
 ### One index entry
 
@@ -100,13 +114,15 @@ state nothing.
   "language": "Romanian",
   "public_domain": false,
   "copyright": "Biblia, Noua Traducere Românească™ NTR™ Copyright © ...",
-  "source": "Romanian2021Bible.xml",
-  "release": "bibles-1"
+  "coverage": "full",
+  "source": "Romanian2021Bible.xml"
 }
 ```
 
-- `release` names the GitHub release that holds the file. It is set once
-  and never changes.
+- `coverage` is `full` or `nt` or `partial`. `build` sets it. An entry that
+  has no zip yet has no `coverage`.
+- `source` is the name of the XML file the Bible was made from. It is kept
+  as a record and so `discover` knows which files it has seen.
 - The index is sorted by `language` and then by `code`.
 
 ### The code system
@@ -166,19 +182,22 @@ A committed table. One row per file name prefix:
 
 ### Command `discover`
 
-`python3 tools/bibles.py discover <beblia checkout>`
+`python3 tools/bibles.py discover <xml dir>`
 
-It adds an entry for every XML file that no entry names as `source`. It
-never changes an entry that exists. It fails and lists every entry whose
-source file is gone. It fails and lists every file whose prefix has no row
-in `languages.json`.
+It adds an entry for every file in the folder whose name ends in
+`Bible.xml` and that no entry names as `source`. It never changes an entry
+that exists. An entry whose source file is not in the folder is fine. It
+fails and lists every file whose prefix and stem have no row in
+`languages.json`. It always writes the index in one canonical form: indent
+2, no ASCII escapes, sorted, one newline at the end.
 
 Rules for a new entry:
 
 - `language` comes from `languages.json`.
 - `abbreviation` is what people see on a slide. It is the bible.com short
-  name with URL escapes decoded and it may be in any script. Else the
-  version word plus the qualifier. Else it is left empty.
+  name with URL escapes decoded and it may be in any script. The short
+  name is the text after the second dot of the last path part of the
+  link. Else the version word plus the qualifier. Else it is left empty.
 - The version part of `code` is the first of these that has a letter or a
   digit once it is lower case with all but ASCII letters and digits
   removed: the bible.com short name, then the version word plus the
@@ -195,8 +214,6 @@ Rules for a new entry:
 - `public_domain` is `true` when the copyright text says public domain. It
   is `false` when the text states a copyright or a Creative Commons
   license or reserved rights. Else it is `null`.
-- `release` is the first of `bibles-1` and `bibles-2` and so on that has
-  fewer than 900 entries.
 
 ### Finishing the index by hand
 
@@ -212,34 +229,32 @@ Italian and English to read before the push.
 
 `python3 tools/bibles.py check`
 
-It needs no Beblia checkout. It fails when a code does not match the
+It reads only the repository. It fails when a code does not match the
 pattern or repeats, when the language part of a code is not a `code` of
 `languages.json`, when a field is missing or empty apart from `copyright`,
-when a `source` repeats, when a release has more than 900 entries or when
-the index is not sorted. `build` runs it first.
+when `public_domain` is not true or false or null, when `coverage` is not
+one of the three values, when a `source` repeats, when the index is not
+sorted, when an entry has no `bibles/<code>.zip` or when a zip in `bibles`
+has no entry.
 
 ### Command `build`
 
-`python3 tools/bibles.py build <beblia checkout> <out dir> [--base-url URL]`
+`python3 tools/bibles.py build <xml dir>`
 
-`--base-url` replaces the GitHub address in every `url`. It serves a check
-against a local server.
+For every entry that has no `bibles/<code>.zip` it converts the source file
+from the folder, writes the zip into `bibles` and sets `coverage` in the
+index. An entry that already has its zip is left alone and its source file
+is not needed. `--all` converts every entry again. An entry with an empty
+code or a missing source file fails the build before anything is written.
 
-For every entry it writes `<out>/<release>/<code>.zip` that holds one file
-`<code>.json`. It writes `<out>/bibles.json`. That is the index without
-`source` and `release` and with a `url` per entry:
+A zip is byte for byte the same when its input is the same. So entry
+times inside the zip are fixed.
 
-`https://github.com/AbelHristodor/lumen-assets/releases/download/<release>/<code>.zip`
-
-Each entry of `bibles.json` also gets `coverage`. A book counts when one
-of its verses has text.
+Coverage. A book counts when one of its verses has text.
 
 - `full` when all 66 books count.
 - `nt` when books 40 to 66 all count and no other book does.
 - `partial` in every other case.
-
-A zip is byte for byte the same when its input is the same. So entry
-times inside the zip are fixed.
 
 Conversion rules:
 
@@ -252,55 +267,52 @@ Conversion rules:
 - Verse text is all text inside the element with runs of white space made
   one space and the ends trimmed.
 - A book number outside 1 to 66 is left out and counted in the log.
+- A book that holds other books and no chapters is a wrapper. Its inner
+  books are read and it is counted in the log. One real file has one.
 - A number that is not a whole number or a number that repeats inside its
   parent fails the file. A file with no verse text at all fails. A failed
-  file fails the whole build. The builder then adds a rule for that case
-  and says so. Nothing is skipped in silence.
+  file fails the whole build. Nothing is skipped in silence.
 - The build prints one summary line per odd case with its count.
+
+### The one conversion
+
+The Beblia checkout of commit `61622da8959f66266a977e50effd9534e9093384`
+on this Mac is the input. `build` writes the 1048 zips and they are
+committed. The checkout is deleted after the app was checked against the
+files. To add a Bible later a person puts its XML file in any folder and
+runs `discover` and fills the code and runs `build`.
 
 ### Workflow `bibles.yml`
 
-It runs on a push to `main` that changes `bibles/**` or `tools/**` or the
-workflow file. It also runs by hand.
+It is named Check Bibles. It runs on a pull request and on a push to
+`main` that change `bibles/**` or `tools/**` or the workflow file. It
+publishes nothing.
 
 1. Check out lumen-assets.
-2. Fetch Beblia at the pin with depth 1.
-3. Run `tools/test_bibles.py`.
-4. Run `discover`. Fail when it would add an entry. The committed index
-   must already be complete for the pin.
-5. Run `build`.
-6. Check out Lumen and run its test `bible_catalog_test` over the index and
-   over the built files.
-7. Publish.
-
-Publish rules:
-
-- Each release named in the index is created when it is missing.
-- A file goes up only when the release lacks it or holds other bytes. The
-  release reports a sha256 digest per file and that is compared.
-- A release file that the index no longer lists is deleted.
-- `bibles.json` goes to the release `catalog` next to `hymnals.json`. It
-  goes up last.
-- Publishing can stop on the hourly request limit. It then waits for the
-  reset and goes on. A run that died can be started again and goes on
-  where it stopped.
+2. Run `tools/test_bibles.py`.
+3. Run `check`.
+4. Check out Lumen and run its test `bible_catalog_test` over the checkout.
+   The test loads every zip.
 
 The workflow `publish.yml` gets a path filter so it runs only when
-`hymnals/**` or its own file changes.
+`hymnals/**` or its own file changes. Its checkout takes only the
+`hymnals` folder so it does not download the Bibles.
 
 The README of lumen-assets gets a Bibles section. It names the source and
 says that the copyright of each version belongs to its owner. Its
-Publishing section is corrected. It says today that every push to `main`
-publishes the hymnals.
+Publishing section says the hymnal workflow overwrites the hymnal files of
+the release and leaves the others.
 
 ## Part 2. Lumen
 
 ### Core
 
-- `bible::VersionInfo` gains `url` and `coverage`. `parse_index` reads the flat list of
-  `bibles.json`. It drops an entry whose code is not safe as a file name,
+- `bible::VersionInfo` gains `coverage`. `parse_index` reads the flat list
+  of the index. It drops an entry whose code is not safe as a file name,
   the same rule as `hymnal::safe_code`.
-- The index address is `bibles.json` under `Config.hymnals_url`.
+- `Config` gains `bibles_url`. Its default is
+  `https://raw.githubusercontent.com/AbelHristodor/lumen-assets/main/bibles`.
+  The index is `index.json` under it and a Bible is `<code>.zip` under it.
 - `PIN` and `RAW_BASE` and `version_url` and the built in `public_domain`
   list and the language prefix table go away. `public_domain` comes from
   the index.
@@ -308,7 +320,7 @@ publishes the hymnals.
   has them still loads. A file from the new catalog loads.
 - `bible::verses` leaves out a verse whose text is empty. So a slide and
   the verse list and a merge never show one.
-- A download fetches the zip at `url` and leaves `<code>.json` in the
+- A download fetches `<code>.zip` and leaves `<code>.json` in the
   bibles dir. A failed download leaves no half file. The stamp file works
   as today.
 
@@ -348,8 +360,8 @@ Each test fails when its bug is present.
 - Core: `bible_catalog_test` reads the checkout that `LUMEN_ASSETS` names,
   else one beside the repo, and skips with a message when there is none. It
   checks that codes are safe and unique and that every entry has its
-  fields. When `LUMEN_BIBLES` names a build output it loads every file and
-  checks 66 books and at least one verse with text.
+  fields. It loads every zip of `bibles` and checks 66 books and that the
+  books with text agree with `coverage`.
 - App: the dialog with 1048 entries draws 200 rows and the hint. A filter
   finds `ro_ntr`.
 - App: a row with `nt` shows the New Testament chip and a row with `full`
@@ -371,24 +383,27 @@ CLAUDE.md and README.md and CHANGELOG.md say where Bibles come from now.
 ## Order of work
 
 1. lumen-assets: converter and tests and the language table and the index
-   finished by hand and the workflow. Nothing is pushed.
-2. Convert all 1048 files on this Mac at the pin. Fix every failure.
+   finished by hand. Done.
+2. lumen-assets: change the commands to the committed layout, run the one
+   conversion and commit the 1048 zips. Nothing is pushed.
 3. Lumen: the app change on branch `feat/bible-catalog`.
-4. Serve the converted files from this Mac and download `ro_ntr` in the
-   app built from the branch. Read John 3 16.
+4. Serve the `bibles` folder from this Mac and download `ro_ntr` in the app
+   built from the branch. Read John 3 16.
 5. The owner reads the codes for Romanian and Italian and English.
 6. Open the Lumen pull request. The owner merges it.
 7. Push lumen-assets to `main` after the owner says go. That publishes.
-   It comes after the merge because the workflow runs a test that the
-   pull request adds.
+   It comes after the merge because the check workflow runs a test that
+   the pull request adds.
 
 Released apps keep reading thiagobodruk. Nothing breaks for them. A build
 from `main` between step 6 and step 7 shows an error in the Bibles dialog.
 
 ## Calls made by the author and not by the owner
 
-- Files are zipped. That cuts the library from about 4 GB to about 1.3 GB.
-- Two or more releases hold the files because of the 1000 file limit.
+- Files are zipped. That cuts the library from about 4 GB to 1.0 GB.
+- Lumen reads the committed files through `raw.githubusercontent.com`. So
+  there are no release files and no publish step for Bibles.
+- The converter stays in the repository so a Bible can be added later.
 - `name` keeps the Beblia header text. It can be cleaned by hand later.
 - An old file whose version got another code stays on disk and keeps
   working under its old code.
@@ -405,4 +420,3 @@ from `main` between step 6 and step 7 shows an error in the Bibles dialog.
 ## Left to the builder
 
 - The shape of the Python code and of the Rust download function.
-- How the workflow waits on the request limit.

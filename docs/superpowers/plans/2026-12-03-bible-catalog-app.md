@@ -4,7 +4,7 @@
 
 **Goal:** Lumen reads its Bible index and its Bible files from lumen-assets and handles versions that lack books or verses.
 
-**Architecture:** `sda-core` parses the flat index and downloads a zip into the JSON shape it already loads. Empty verses are hidden at one place, `bible::verses`. The app shows only books that have text and flags coverage in the Bibles dialog. The thiagobodruk code goes away.
+**Architecture:** `sda-core` parses the flat index and downloads a zip into the JSON shape it already loads. Both come from the `bibles` folder of lumen-assets through `raw.githubusercontent.com`. Empty verses are hidden at one place, `bible::verses`. The app shows only books that have text and flags coverage in the Bibles dialog. The thiagobodruk code goes away.
 
 **Tech Stack:** Rust 1.88. Iced 0.14. serde. zip. ureq. `iced_test`.
 
@@ -45,14 +45,15 @@
 **Interfaces:**
 - Produces:
   - `pub enum Coverage { Full, Nt, Partial, Other }` with serde names `full` and `nt` and `partial`. `Other` takes any unknown value through `#[serde(other)]`.
-  - `pub struct VersionInfo { code, language, name, abbreviation: String, public_domain: Option<bool>, url: String, coverage: Option<Coverage> }`. `public_domain` and `coverage` default when absent.
-  - `pub fn index_url(base: &str) -> String` gives `<base>/bibles.json` with or without a trailing slash on `base`.
+  - `pub struct VersionInfo { code, language, name, abbreviation: String, public_domain: Option<bool>, coverage: Option<Coverage> }`. `public_domain` and `coverage` default when absent. Unknown keys such as `copyright` and `source` are ignored.
+  - `pub const DEFAULT_BIBLES_URL: &str = "https://raw.githubusercontent.com/AbelHristodor/lumen-assets/main/bibles";` in `library.rs` and `Config.bibles_url: String` with that default, built like `hymnals_url`.
+  - `pub fn index_url(base: &str) -> String` gives `<base>/index.json` and `pub fn version_url(base: &str, code: &str) -> String` gives `<base>/<code>.zip`, each with or without a trailing slash on `base`.
   - `pub fn parse_index(json: &str) -> Result<Vec<VersionInfo>>` reads the flat list and drops an entry whose code fails `hymnal::safe_code`.
   - `pub struct Book { pub chapters: Vec<Vec<String>> }`. The fields `abbrev` and `name` are removed.
   - `pub fn has_book(bible: &Bible, book: usize) -> bool` is true when a verse of that book has text.
   - `pub fn first_book(bible: &Bible) -> usize` gives the first index with `has_book` or 0.
   - `verses` leaves out a verse whose text is empty.
-- Removed: `PIN`, `RAW_BASE`, `version_url`, `public_domain`, the nested index shapes and `language_prefix`.
+- Removed: `PIN`, `RAW_BASE`, the old `version_url`, `public_domain`, the nested index shapes and `language_prefix`.
 
 - [ ] **Step 1: Write the fixture `bible_nt.json`**
 
@@ -68,14 +69,13 @@ fn at(book: usize, chapter: u32) -> Reference { Reference { book, chapter, verse
 fn index_is_a_flat_list_and_drops_unsafe_codes() {
     let json = r#"[
       {"code":"ro_ntr","name":"NTR 2021","abbreviation":"NTR","language":"Romanian",
-       "public_domain":false,"copyright":"c","coverage":"full","url":"https://h/bibles-1/ro_ntr.zip"},
-      {"code":"sq_x","name":"n","abbreviation":"X","language":"Albanian","coverage":"nt","url":"u"},
-      {"code":"aa_y","name":"n","abbreviation":"Y","language":"L","coverage":"later","url":"u"},
-      {"code":"../evil","name":"n","abbreviation":"E","language":"L","url":"u"}
+       "public_domain":false,"copyright":"c","coverage":"full","source":"Romanian2021Bible.xml"},
+      {"code":"sq_x","name":"n","abbreviation":"X","language":"Albanian","coverage":"nt"},
+      {"code":"aa_y","name":"n","abbreviation":"Y","language":"L","coverage":"later"},
+      {"code":"../evil","name":"n","abbreviation":"E","language":"L"}
     ]"#;
     let v = parse_index(json).unwrap();
     assert_eq!(v.iter().map(|x| x.code.as_str()).collect::<Vec<_>>(), ["ro_ntr", "sq_x", "aa_y"]);
-    assert_eq!(v[0].url, "https://h/bibles-1/ro_ntr.zip");
     assert_eq!((v[0].public_domain, v[0].coverage), (Some(false), Some(Coverage::Full)));
     assert_eq!((v[1].public_domain, v[1].coverage), (None, Some(Coverage::Nt)));
     assert_eq!(v[2].coverage, Some(Coverage::Other));
@@ -88,9 +88,18 @@ fn the_old_thiagobodruk_index_is_an_error_not_a_panic() {
 }
 
 #[test]
-fn index_url_joins_the_base() {
-    assert_eq!(index_url("https://x/y"), "https://x/y/bibles.json");
-    assert_eq!(index_url("https://x/y/"), "https://x/y/bibles.json");
+fn urls_join_the_base() {
+    assert_eq!(index_url("https://x/y"), "https://x/y/index.json");
+    assert_eq!(index_url("https://x/y/"), "https://x/y/index.json");
+    assert_eq!(version_url("https://x/y/", "ro_ntr"), "https://x/y/ro_ntr.zip");
+}
+
+#[test]
+fn default_config_points_at_the_bibles_folder() {
+    assert_eq!(
+        index_url(&Config::default().bibles_url),
+        "https://raw.githubusercontent.com/AbelHristodor/lumen-assets/main/bibles/index.json"
+    );
 }
 
 #[test]
@@ -136,7 +145,7 @@ Remove the tests of the removed items.
 
 - [ ] **Step 4: Implement the Interfaces block in `bible/mod.rs`**
 
-Update the module doc so it names lumen-assets. In the app keep things compiling with the smallest edit. `read_index` in `state/bible.rs` becomes a plain `parse_index` of the file. `bible_download` gets its real change in Task 4. For now it may look up the `url` of the code in the index.
+Update the module doc so it names lumen-assets. In the app keep things compiling with the smallest edit. `read_index` in `state/bible.rs` becomes a plain `parse_index` of the file. `bible_download` gets its real change in Task 4. For now it may sync `version_url` as a plain file.
 
 - [ ] **Step 5: Run the test file and clippy and see them pass**
 
@@ -198,17 +207,17 @@ fn a_failed_update_keeps_the_old_bible() {
 
 **Interfaces:**
 - Consumes: `bible::parse_index`, `bible::load`, `bible::has_book`, `bible::Coverage`, `hymnal::safe_code`, `sync::extract_bible`.
-- Reads: `bibles/index.json` of the lumen-assets checkout and the build output that `LUMEN_BIBLES` names. The plan `2026-12-03-bible-catalog-assets.md` and Part 1 of the spec give both shapes. The build output has `bibles.json` and `bibles-N/<code>.zip`. The path of a zip is the last two parts of its `url`.
+- Reads: `bibles/index.json` and `bibles/<code>.zip` of the lumen-assets checkout. Part 1 of the spec gives the shapes.
 
 - [ ] **Step 1: Write the test file with two tests**
 
-`committed_index_is_sound`: find the checkout the way `hymnal_test.rs` does. Skip with a message when there is no checkout or no `bibles/index.json`. Fail when `LUMEN_ASSETS` is set and the file is missing. Read the file as `Vec<serde_json::Value>`. Assert it is not empty. Assert for every entry: `code` passes `safe_code` and has a `_` and is unique, `source` is unique, `name` and `abbreviation` and `language` and `release` are non empty strings.
+`index_is_sound`: find the checkout the way `hymnal_test.rs` does. Skip with a message when there is no checkout or no `bibles/index.json`. Fail when `LUMEN_ASSETS` is set and the file is missing. Read the file as `Vec<serde_json::Value>`. Assert it is not empty. Assert for every entry: `code` passes `safe_code` and has a `_` and is unique, `name` and `abbreviation` and `language` are non empty strings. Assert `parse_index` of the same text gives the same number of entries.
 
-`built_files_load`: skip with a message when `LUMEN_BIBLES` is not set. Parse `bibles.json` with `parse_index`. Assert its length equals the length of the committed index. For every entry extract the zip into a temp dir with `extract_bible` and load it with `bible::load`. Assert 66 books. Compute coverage from `has_book` with the three rules of the spec and assert it equals the `coverage` of the entry. Collect every failure and assert the list is empty at the end, so one run names every bad file.
+`every_bible_loads`: same skip rule. Parse the index with `parse_index`. For every entry extract `bibles/<code>.zip` into a temp dir with `extract_bible` and load it with `bible::load`. Assert 66 books. Compute coverage from `has_book` with the three rules of the spec and assert it equals the `coverage` of the entry. Collect every failure and assert the list is empty at the end, so one run names every bad file.
 
 - [ ] **Step 2: Prove the tests can fail**
 
-Make a temp folder with `bibles/index.json` that holds one good entry and one entry with code `Bad Code`. Run with `LUMEN_ASSETS` set to it. Expected: FAIL that names the code. Then make a temp build output with one zip whose JSON has 65 books. Expected: FAIL that names the file. Delete both folders.
+Make a temp folder with `bibles/index.json` that holds one good entry and one entry with code `Bad Code`. Run with `LUMEN_ASSETS` set to it. Expected: FAIL that names the code. Then give the good entry a zip whose JSON has 65 books. Expected: FAIL that names the file. Delete the folder.
 
 - [ ] **Step 3: Run `cargo test -p sda-core --test bible_catalog_test` with no variable set**
 
@@ -228,9 +237,8 @@ Expected: PASS with the skip message, or PASS over `../lumen-assets` when that c
 **Interfaces:**
 - Consumes: Task 1 and Task 2.
 - Produces:
-  - `bible_index(dir: PathBuf, base: String) -> Task<Msg>` syncs `bible::index_url(&base)` to `index.json`. The caller passes `app.core.cfg.hymnals_url`.
-  - `bible_download(dir: PathBuf, code: String, url: String) -> Task<Msg>` calls `sync::sync_bible`.
-  - `BibleMsg::Download(code)` finds the `url` in `app.bible.index`. With no entry for the code it sets `app.bible.error` and starts nothing.
+  - `bible_index(dir: PathBuf, base: String) -> Task<Msg>` syncs `bible::index_url(&base)` to `index.json`. The caller passes `app.core.cfg.bibles_url`.
+  - `bible_download(dir: PathBuf, code: String, base: String) -> Task<Msg>` calls `sync::sync_bible` with `bible::version_url(&base, &code)`.
   - `BibleMsg::Loaded`: when `!bible::has_book(&b, app.bible.book)` the app moves to `bible::first_book(&b)` and chapter 1 and clears the selection. This replaces the check against `books.len()`.
   - `books_pane` lists only the indexes with `bible::has_book`.
 
@@ -279,11 +287,6 @@ fn an_old_index_on_disk_gives_no_error_and_the_new_one_is_fetched() {
     // and is still on disk after both updates.
 }
 
-#[test]
-fn download_without_an_index_entry_reports_an_error() {
-    // empty index. update(BibleMsg::Download("ro_ntr".into()))
-    // app.bible.error is Some and app.bible.busy is None.
-}
 ```
 
 Fix the `VersionInfo` literal in `bibles_dialog_filter_narrows_the_list` for the new fields.
@@ -367,7 +370,7 @@ Update `bibles_dialog_filter_narrows_the_list` for the new argument.
 - Modify: `README.md`
 - Modify: `CHANGELOG.md`
 
-- [ ] **Step 1: Update `CLAUDE.md`.** The intro and the section "Bible data and license" say Bibles come from the catalog of lumen-assets: `bibles.json` under `hymnals_url`, one zip per version at the `url` of its entry, made from Beblia. They describe `coverage` and `has_book` and that `verses` hides empty verses. The tests section names `bible_catalog_test.rs` and `bible_nt.json`. Remove every thiagobodruk statement that is no longer true.
+- [ ] **Step 1: Update `CLAUDE.md`.** The intro and the section "Bible data and license" say Bibles come from the `bibles` folder of lumen-assets: `index.json` and one `<code>.zip` per version under `Config.bibles_url`, read through `raw.githubusercontent.com`. They describe `coverage` and `has_book` and that `verses` hides empty verses. The tests section names `bible_catalog_test.rs` and `bible_nt.json`. Remove every thiagobodruk statement that is no longer true.
 
 - [ ] **Step 2: Update `README.md`** where it names thiagobodruk near line 190.
 
@@ -384,5 +387,5 @@ Expected: both pass. Put the test summary lines in the report.
 
 ## After the tasks
 
-1. Serve the build output of the assets plan with `python3 -m http.server 8765` and run the app from the worktree with `hymnals_url` pointing at `http://127.0.0.1:8765`. Download `ro_ntr` in the dialog and read John 3 16. Download a New Testament only version and check the chip and the book list.
+1. Serve the `bibles` folder of the lumen-assets checkout with `python3 -m http.server 8765` and run the app from the worktree with `bibles_url` in the config set to `http://127.0.0.1:8765`. Put the old value back after. Download `ro_ntr` in the dialog and read John 3 16. Download a New Testament only version and check the chip and the book list.
 2. Open the pull request.

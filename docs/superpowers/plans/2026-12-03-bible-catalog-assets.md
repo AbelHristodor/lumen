@@ -389,6 +389,83 @@ Expected: `ok`
 
 ---
 
+### Task 7: Commit the library
+
+The owner asked on 2026-12-03 to convert once and commit the Bibles, so the library does not depend on Beblia. The spec was changed. Read its sections Layout, One index entry, Command `discover`, Command `check`, Command `build`, The one conversion and Workflow `bibles.yml`. They replace what Tasks 3 and 6 built for releases.
+
+**Files:**
+- Modify: `tools/bibles.py`, `tools/test_bibles.py`
+- Modify: `bibles/index.json`
+- Create: `bibles/<code>.zip`, 1048 files
+- Delete: `bibles/beblia.pin`
+- Modify: `.github/workflows/bibles.yml`, `.github/workflows/publish.yml`, `README.md`, `.gitattributes`
+
+**Interfaces:**
+- Produces:
+  - `build(xml_dir, repo_dir, all=False) -> None` writes `bibles/<code>.zip` and sets `coverage` in the index.
+  - `check(index: list[dict], languages: dict, zips: set[str]) -> list[str]`. `zips` is the set of zip file names in `bibles`.
+  - Command line: `discover <xml dir>`, `check`, `build <xml dir> [--all]`.
+- Removed: `publish`, `plan_publish`, `wanted_files`, the `gh` helper, the `release` field and the 900 rule, `--base-url`, `url`, the output `bibles.json`, and every test of those.
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+def test_build_writes_the_zip_into_bibles_and_sets_coverage(self):
+    # temp repo with one entry ro_ntr without coverage, temp xml dir with its source.
+    # build(xml, repo): repo/bibles/ro_ntr.zip holds ro_ntr.json.
+    # The index entry now has coverage "partial". No bibles.json anywhere.
+
+def test_build_leaves_an_entry_that_has_its_zip(self):
+    # entry with an existing zip whose bytes are b"keep" and no source file.
+    # build(xml, repo) does not raise and the zip still reads b"keep".
+    # build(xml, repo, all=True) raises SystemExit that names the missing source.
+
+def test_build_fails_before_it_writes_anything(self):
+    # two entries without zip: the first converts fine, the second has no source file.
+    # SystemExit, and no zip exists for the first either.
+    # Same for an entry with an empty code.
+
+def test_discover_accepts_an_entry_whose_source_is_not_in_the_folder(self):
+    # index with an entry for A.xml, folder holds only RomanianBible.xml.
+    # discover returns 1 and the old entry is unchanged.
+
+def test_propose_has_no_release(self):
+    self.assertNotIn("release", propose("Romanian2021Bible.xml", {"language": "x"}, LANGS, []))
+
+def test_check_files_and_coverage(self):
+    good = {..., "coverage": "full", "source": "a.xml"}   # no release key
+    self.assertEqual(check([good], LANGS, {"ro_ntr.zip"}), [])
+    # one message each for: coverage missing, coverage "ot", no zip for the
+    # entry, a zip "xx_old.zip" with no entry.
+```
+
+Change the old tests that pass two arguments to `check` and that expect `release`.
+
+- [ ] **Step 2: Run the tests and see them fail**
+
+- [ ] **Step 3: Change the script.** Remove everything in the Removed list. `discover` no longer fails on a source that is gone.
+
+- [ ] **Step 4: Run the tests and see them pass**
+
+- [ ] **Step 5: Fix `.gitattributes` before any zip is added.** Task 6 wrote `bibles/** text eol=lf`. That rule would treat a zip as text. Replace it with `bibles/*.json text eol=lf` and add `*.zip binary`.
+
+- [ ] **Step 6: Run the one conversion.**
+
+Remove `release` from every entry of `bibles/index.json` with a throwaway script. Then run `python3 tools/bibles.py build /private/var/folders/6k/qdk93cgj6c72gc1zjmnd29nr0000gq/T/opencode/beblia`.
+Expected: 1048 zips in `bibles/` and `coverage` on every entry. The counts are 682 `full`, 319 `nt`, 47 `partial`.
+
+- [ ] **Step 7: Prove the conversion did not change.** The earlier build is in `/private/var/folders/6k/qdk93cgj6c72gc1zjmnd29nr0000gq/T/opencode/bibles-out/bibles-1` and `bibles-2`. Compare the sha256 of every new zip with the old zip of the same name. Expected: 1048 equal. Then run `python3 tools/bibles.py check`. Expected: no output.
+
+- [ ] **Step 8: Delete `bibles/beblia.pin`. Rewrite `bibles.yml`** as the spec says: name `Check Bibles`, on `pull_request` and on push to `main` with the three paths, `permissions: contents: read`, steps: checkout, unit tests, `check`, check out `AbelHristodor/lumen` into `lumen` with the Rust setup of `publish.yml`, run `cargo test -p sda-core --test bible_catalog_test` in `lumen` with `LUMEN_ASSETS=${{ github.workspace }}`.
+
+- [ ] **Step 9: In `publish.yml` give the first checkout `sparse-checkout: hymnals`.** Check both files parse with the `ruby` command of Task 6.
+
+- [ ] **Step 10: Update `README.md`.** The Bibles section describes the committed layout, the address Lumen reads, the three commands and how to add a Bible. It no longer speaks of releases, a pin or a publish step for Bibles.
+
+- [ ] **Step 11: Commit.** One commit for the code and the workflows and the README. One commit for the index and the 1048 zips. Check with `git diff --cached --stat` that no other file is in the second commit and that `git check-attr -a bibles/ro_ntr.zip` says binary.
+
+---
+
 ## After the tasks
 
-The push to `main` publishes. It happens only after the owner says go and after the Lumen pull request of the app plan is merged, because step 6 of the workflow runs a test that the app plan adds.
+The push to `main` publishes, because Lumen reads the committed files. It happens only after the owner says go and after the Lumen pull request of the app plan is merged, because the check workflow runs a test that the app plan adds. The push is about 1 GB.
