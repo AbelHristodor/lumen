@@ -28,11 +28,12 @@ pub fn list() -> Vec<Display> {
             .enumerate()
             .map(|(i, d)| Display {
                 index: i,
-                name: if d.friendly_name.is_empty() {
-                    d.name.clone()
+                name: base_name(if d.friendly_name.is_empty() {
+                    &d.name
                 } else {
-                    d.friendly_name.clone()
-                },
+                    &d.friendly_name
+                })
+                .to_string(),
                 label: format!("Display {} · {}x{}", i + 1, d.width, d.height),
                 rect: logical_rect((d.x, d.y, d.width, d.height), d.scale_factor),
                 scale: d.scale_factor,
@@ -43,6 +44,18 @@ pub fn list() -> Vec<Display> {
             log::warn!("display query failed: {e}");
             Vec::new()
         }
+    }
+}
+
+/// Drop the trailing number in parentheses that macOS adds to equal monitors.
+/// The number is gone when only one is connected and it can swap.
+fn base_name(name: &str) -> &str {
+    let Some((head, tail)) = name.rsplit_once(" (") else {
+        return name;
+    };
+    match tail.strip_suffix(')') {
+        Some(n) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => head,
+        _ => name,
     }
 }
 
@@ -120,7 +133,7 @@ pub fn single_display_allowed() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Display, resolve, to_logical};
+    use super::{Display, base_name, resolve, to_logical};
     use sda_core::library::ScreenRef;
 
     fn d(i: usize, name: &str, rect: (i32, i32, u32, u32)) -> Display {
@@ -200,5 +213,19 @@ mod tests {
         );
         assert_eq!(to_logical((10, 20, 30, 40), 1.0), (10, 20, 30, 40));
         assert_eq!(to_logical((10, 20, 30, 40), 0.0), (10, 20, 30, 40));
+    }
+
+    #[test]
+    fn base_name_drops_only_a_trailing_number() {
+        assert_eq!(base_name("DELL P2723DE (1)"), "DELL P2723DE");
+        assert_eq!(base_name("DELL P2723DE (12)"), "DELL P2723DE");
+        assert_eq!(
+            base_name("Built-in Retina Display"),
+            "Built-in Retina Display"
+        );
+        assert_eq!(base_name("Odd (x)"), "Odd (x)");
+        assert_eq!(base_name("Screen (2) Pro"), "Screen (2) Pro");
+        assert_eq!(base_name("(1)"), "(1)");
+        assert_eq!(base_name(""), "");
     }
 }

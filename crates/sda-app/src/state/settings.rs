@@ -110,6 +110,7 @@ pub fn update(app: &mut App, msg: SettingsMsg) -> Task<Msg> {
             app.projector_display = Some(i);
             app.core.cfg.output_display = Some(i as i32);
             app.core.save_cfg();
+            return projector::retarget(app);
         }
         SettingsMsg::PresetAdd => {
             let name = app.core.strings.preset_new.clone();

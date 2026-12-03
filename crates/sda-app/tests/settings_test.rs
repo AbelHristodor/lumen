@@ -321,3 +321,12 @@ fn a_click_on_a_screen_button_toggles_that_display() {
         vec![app.displays[2].screen_ref()]
     );
 }
+
+#[test]
+fn a_default_display_pick_moves_the_open_window() {
+    let mut app = display_app();
+    let _ = app.update(Msg::ProjectorToggle);
+    assert_eq!(shown_on(&app), vec![1]);
+    let _ = app.update(s(SettingsMsg::DefaultDisplay(2)));
+    assert_eq!(shown_on(&app), vec![2]);
+}

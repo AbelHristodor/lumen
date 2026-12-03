@@ -112,8 +112,9 @@ The app stays thin.
   PNGs. Modules: `background`, `composite`, `fonts`, `headless`, `layer`,
   `scene`, `text`, `video`. `Renderer` owns every pipeline. `prepare` uploads
   one scene under a caller chosen key and `render` draws it into a viewport
-  with a scissor. `trim` runs at the end of every frame and drops scenes not
-  prepared for two frames.
+  with a scissor. Iced shares the renderer across windows and runs `trim`
+  once per window draw. It drops scenes not prepared in the last eight
+  window draws.
   Scene backgrounds are one pipeline. `shaders/scene/common.wgsl`, one file
   per scene and `main.wgsl` are joined into one shader and the `kind` field
   of the uniform picks the scene.
@@ -225,6 +226,8 @@ cost nothing.
 - A preset is a name plus a list of saved screens. A saved screen is a
   `ScreenRef` with a display name and a rectangle in logical points.
   `Display` has a `name` because a display index changes after a replug.
+  The name drops the trailing number in parentheses that macOS adds to
+  equal monitors.
   `displays::resolve` matches saved screens in two passes. Same name and
   same rectangle wins first. Then same name and same size takes the first
   free display. One display goes to one saved screen at most. Settings

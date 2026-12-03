@@ -31,7 +31,7 @@ A saved screen holds the display name and its rectangle in logical points. A sav
 
 One display is never given to two saved screens. A saved screen with no match is missing.
 
-The name is the friendly name from `display-info`. When that is empty the plain name is used.
+The name is the friendly name from `display-info`. When that is empty the plain name is used. A trailing number in parentheses that macOS adds to equal monitors is dropped from the name.
 
 ## Settings
 

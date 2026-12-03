@@ -156,6 +156,13 @@ impl Config {
         if cfg.hymnals_url == OLD_HYMNALS_URL {
             cfg.hymnals_url = default_hymnals_url();
         }
+        // A hand edited index past the list would turn active once presets are added.
+        if cfg
+            .output_preset
+            .is_some_and(|i| i >= cfg.output_presets.len())
+        {
+            cfg.output_preset = None;
+        }
         Ok(cfg)
     }
 
@@ -377,6 +384,22 @@ mod tests {
         };
         let back = Config::from_toml(&cfg.to_toml().unwrap()).unwrap();
         assert_eq!(back, cfg);
+    }
+
+    #[test]
+    fn config_drops_a_preset_index_past_the_list() {
+        let back = Config::from_toml("libraries = []\noutput_preset = 3\n").unwrap();
+        assert_eq!(back.output_preset, None);
+        let cfg = Config {
+            output_presets: vec![OutputPreset {
+                name: "Hall".into(),
+                screens: vec![],
+            }],
+            output_preset: Some(0),
+            ..Config::default()
+        };
+        let back = Config::from_toml(&cfg.to_toml().unwrap()).unwrap();
+        assert_eq!(back.output_preset, Some(0));
     }
 
     #[test]

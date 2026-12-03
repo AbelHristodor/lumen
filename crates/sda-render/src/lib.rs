@@ -31,9 +31,10 @@ use text::TextRaster;
 /// so the cap must hold more than one scene's worth of layers.
 const LAYER_CACHE_CAP: usize = 48;
 
-/// A prepared scene not prepared again within this many `trim` calls is
-/// dropped.
-const KEEP_GENERATIONS: u64 = 2;
+/// How many window draws a scene outlives without being prepared again.
+/// Iced shares one renderer across windows and trims once per window draw.
+/// The operator window and several projectors must all draw in that span.
+const KEEP_GENERATIONS: u64 = 8;
 
 /// Shader override that tells a pipeline whether the target format is sRGB.
 /// Shaders convert encoded color to linear only when it is.
@@ -342,8 +343,9 @@ impl Renderer {
         self.scenes.insert(key, p);
     }
 
-    /// End of frame housekeeping. Drops scenes not prepared for
-    /// `KEEP_GENERATIONS` frames and evicts replaced video frames.
+    /// Housekeeping that Iced runs once per window draw. Drops scenes not
+    /// prepared in the last `KEEP_GENERATIONS` window draws and evicts
+    /// replaced video frames.
     pub fn trim(&mut self) {
         self.generation += 1;
         let keep_from = self.generation.saturating_sub(KEEP_GENERATIONS);
@@ -524,5 +526,35 @@ impl Renderer {
             self.cache.remove(&old);
         }
         key
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scene_outlives_trims_of_several_windows() {
+        let Some((device, queue)) = headless::device() else {
+            eprintln!("no GPU adapter, skipping scene_outlives_trims_of_several_windows");
+            return;
+        };
+        let mut r = Renderer::new(&device, &queue, wgpu::TextureFormat::Rgba8UnormSrgb);
+        let scene = Scene {
+            size: (16, 16),
+            background: BackgroundState::Solid(sda_core::theme::Rgba::new(0, 0, 0, 255)),
+            background_opacity: 1.0,
+            current: None,
+            outgoing: None,
+            transition: sda_core::theme::Transition::default(),
+            blank: false,
+            now_secs: 0.0,
+        };
+        r.prepare(&device, &queue, 7, &scene);
+        // An operator window and two projectors each trim before this scene draws again.
+        for _ in 0..4 {
+            r.trim();
+        }
+        assert!(r.scenes.contains_key(&7));
     }
 }
