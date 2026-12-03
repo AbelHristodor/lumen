@@ -11,6 +11,16 @@ fn serve(body: Vec<u8>, etag: Arc<Mutex<String>>) -> String {
 
 /// Like `serve` but the body is shared so a test can swap it between requests.
 fn serve_shared(body: Arc<Mutex<Vec<u8>>>, etag: Arc<Mutex<String>>) -> String {
+    serve_split(body, etag.clone(), etag)
+}
+
+/// Like `serve_shared` with one ETag for HEAD and another for GET, as a CDN
+/// with a stale cache may answer.
+fn serve_split(
+    body: Arc<Mutex<Vec<u8>>>,
+    head_etag: Arc<Mutex<String>>,
+    get_etag: Arc<Mutex<String>>,
+) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/hymns.zip", listener.local_addr().unwrap());
     std::thread::spawn(move || {
@@ -26,6 +36,11 @@ fn serve_shared(body: Arc<Mutex<Vec<u8>>>, etag: Arc<Mutex<String>>) -> String {
                     break;
                 }
             }
+            let etag = if method == "GET" {
+                &get_etag
+            } else {
+                &head_etag
+            };
             let etag = etag.lock().unwrap().clone();
             let body = body.lock().unwrap().clone();
             let head = format!(
@@ -288,4 +303,24 @@ fn a_failed_stamp_write_leaves_no_bible_zip() {
 
     assert!(sync_bible(&url, &dest, &stamp).is_err());
     assert_eq!(names(tmp.path()), ["ro_ntr.etag"]);
+}
+
+#[test]
+fn the_stamp_keeps_the_etag_of_the_bytes_it_got() {
+    let head = Arc::new(Mutex::new("\"new\"".to_string()));
+    let get = Arc::new(Mutex::new("\"old\"".to_string()));
+    let url = serve_split(Arc::new(Mutex::new(b"old body".to_vec())), head, get);
+    let tmp = tempfile::tempdir().unwrap();
+    let dest = tmp.path().join("f.json");
+    let stamp = tmp.path().join("f.etag");
+    assert_eq!(
+        sync_file(&url, &dest, &stamp).unwrap(),
+        SyncOutcome::Downloaded
+    );
+    assert_eq!(std::fs::read_to_string(&stamp).unwrap(), "\"old\"");
+    assert_eq!(
+        sync_file(&url, &dest, &stamp).unwrap(),
+        SyncOutcome::Downloaded,
+        "the new file is fetched once the cache has it"
+    );
 }

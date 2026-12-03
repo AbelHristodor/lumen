@@ -49,13 +49,7 @@ fn sync_file_if(url: &str, dest: &Path, stamp: &Path, present: bool) -> Result<S
         .head(url)
         .call()
         .with_context(|| format!("HEAD {url}"))?;
-    let etag = head
-        .headers()
-        .get("etag")
-        .or_else(|| head.headers().get("last-modified"))
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or_default()
-        .to_string();
+    let etag = version_tag(head.headers());
     let last = std::fs::read_to_string(stamp).unwrap_or_default();
     if !etag.is_empty() && etag == last.trim() && present {
         return Ok(SyncOutcome::Unchanged);
@@ -73,14 +67,28 @@ fn sync_file_if(url: &str, dest: &Path, stamp: &Path, present: bool) -> Result<S
             .get(url)
             .call()
             .with_context(|| format!("GET {url}"))?;
+        // A CDN may answer HEAD and GET from two versions. The stamp must
+        // name the bytes we got, or a stale body is kept for good.
+        let got = version_tag(resp.headers());
+        let tag = if got.is_empty() { &etag } else { &got };
         let mut file = std::fs::File::create(&part)?;
         std::io::copy(&mut resp.into_body().into_reader(), &mut file)?;
         std::fs::rename(&part, dest)?;
-        std::fs::write(stamp, &etag)?;
+        std::fs::write(stamp, tag)?;
         Ok(())
     })();
     let _ = std::fs::remove_file(&part);
     result.map(|_| SyncOutcome::Downloaded)
+}
+
+/// The ETag of a response, or its Last-Modified, or empty.
+fn version_tag(headers: &ureq::http::HeaderMap) -> String {
+    headers
+        .get("etag")
+        .or_else(|| headers.get("last-modified"))
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string()
 }
 
 /// Ensure `dest_dir` holds the hymns published at `url` as a zip. Extraction
