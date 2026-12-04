@@ -107,4 +107,8 @@ pub enum ProgramMsg {
     Query(String),
     /// Add the add box result at this index.
     ResultPick(usize),
+    /// Point the missing row at a new file, or find a new hymn or reference for it.
+    Locate(usize),
+    /// The file picked for the item with this id, `None` when the dialog was closed.
+    Located(u64, Option<PathBuf>),
 }

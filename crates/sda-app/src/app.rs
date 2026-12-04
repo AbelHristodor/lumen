@@ -354,6 +354,10 @@ impl App {
                 return match t {
                     Tab::Bible => bible::opened(self),
                     Tab::Themes => themes::opened(self),
+                    Tab::Program => {
+                        program::refresh_files(self);
+                        program::load_next(self)
+                    }
                     Tab::Settings => {
                         self.core.prune_downloads();
                         Task::none()

@@ -355,7 +355,15 @@ fn deck_row<'a>(
     let s = &app.core.strings;
     let v = &app.program;
     let muted = ui_theme::palette().muted;
+    let danger = ui_theme::theme().palette().danger;
     let thumb: Element<'a, Msg> = match v.thumbs.get(&item.id) {
+        // shortcut: the icon font has no warning glyph, subset one in if the mark reads unclear.
+        _ if item.missing => text("!")
+            .size(18)
+            .font(ui_theme::BOLD)
+            .color(danger)
+            .center()
+            .into(),
         Some(h) => image(h.clone()).width(64).height(36).into(),
         None => icon(kind_icon(&item.point), 16.0)
             .color(muted)
@@ -371,8 +379,19 @@ fn deck_row<'a>(
         name = name.color(muted);
     }
     let mut meta = column![name].spacing(2).width(Fill).clip(true);
-    if let Some(e) = item.error.as_ref().or(item.note.as_ref()) {
-        let danger = ui_theme::theme().palette().danger;
+    if item.missing {
+        let why = match item.point {
+            Point::File { .. } => &s.program_missing,
+            Point::Hymn { .. } => &s.program_missing_hymn,
+            Point::Bible { .. } => &s.program_missing_version,
+        };
+        meta = meta.push(
+            text(why)
+                .size(11)
+                .color(danger)
+                .wrapping(text::Wrapping::None),
+        );
+    } else if let Some(e) = item.error.as_ref().or(item.note.as_ref()) {
         meta = meta.push(
             text(e.as_str())
                 .size(11)
@@ -437,10 +456,20 @@ fn deck_row<'a>(
             .style(ui_theme::card),
         iced::widget::tooltip::Position::Top,
     );
-    row![area, remove]
-        .spacing(4)
-        .align_y(Alignment::Center)
-        .into()
+    let mut line = row![area].spacing(4).align_y(Alignment::Center);
+    if item.missing {
+        line = line.push(
+            button(
+                text(&s.program_locate)
+                    .size(12)
+                    .wrapping(text::Wrapping::None),
+            )
+            .padding([4, 8])
+            .style(ui_theme::ghost_button)
+            .on_press(Msg::Program(ProgramMsg::Locate(i))),
+        );
+    }
+    line.push(remove).into()
 }
 
 /// The second line of a row: the word for an image, the length of a video
@@ -496,8 +525,13 @@ fn preview(app: &App) -> Element<'_, Msg> {
     if let (Some(p), None) = (&v.player, hit) {
         col = col.push(transport(app, p));
     }
-    let has_slides = v.deck.items().iter().any(|i| !i.slides.is_empty())
-        || v.selected.is_some_and(|i| program::ready(&v.deck, i));
+    let selected_missing = v
+        .selected
+        .and_then(|i| v.deck.items().get(i))
+        .is_some_and(|i| i.missing);
+    let has_slides = (v.deck.items().iter().any(|i| !i.slides.is_empty())
+        || v.selected.is_some_and(|i| program::ready(&v.deck, i)))
+        && !selected_missing;
     let present = button(labeled(
         Some(Icon::Play),
         &s.bible_present_selected,

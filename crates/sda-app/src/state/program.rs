@@ -411,6 +411,7 @@ pub fn load(app: &mut App) {
     v.programs = programs;
     v.deck = Deck::from_points(v.programs[v.open].points.clone(), v.deck.next_id());
     v.queue.extend(v.deck.ids());
+    refresh_files(app);
 }
 
 /// Open program `index`. The live point and the music keep playing.
@@ -441,6 +442,7 @@ pub fn open_program(app: &mut App, index: usize) -> Task<Msg> {
     let deck = &v.deck;
     v.images.retain(|path, _| in_use(deck, path));
     app.core.save_cfg();
+    refresh_files(app);
     refresh_hymns(app);
     let bibles = refresh_bibles(app);
     Task::batch([bibles, load_next(app)])
@@ -496,6 +498,25 @@ pub fn refresh_hymns(app: &mut App) {
     }
     if moved {
         save_open(app);
+    }
+}
+
+/// Mark each file point whose file is gone as missing. A file that came
+/// back queues its loader, since the loaders skip a missing point.
+pub fn refresh_files(app: &mut App) {
+    let v = &mut app.program;
+    for id in v.deck.ids() {
+        let Some(item) = v.deck.item_mut(id) else {
+            continue;
+        };
+        let Point::File { path, .. } = &item.point else {
+            continue;
+        };
+        let gone = !path.exists();
+        if item.missing && !gone {
+            v.queue.push_back(id);
+        }
+        item.missing = gone;
     }
 }
 
@@ -917,6 +938,10 @@ pub fn load_next(app: &mut App) -> Task<Msg> {
         let Some(item) = v.deck.items().iter().find(|i| i.id == id) else {
             continue;
         };
+        // A gone file would only replace the warning with a decode error.
+        if item.missing {
+            continue;
+        }
         // Hymn and Bible points have no loader yet.
         let (Some(path), Some(kind)) = (item.path().map(Path::to_path_buf), item.kind()) else {
             continue;
@@ -1752,6 +1777,43 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             set_preview(app);
         }
         ProgramMsg::ResultPick(i) => return pick(app, i),
+        ProgramMsg::Locate(row) => {
+            let Some(item) = app.program.deck.items().get(row) else {
+                return Task::none();
+            };
+            let id = item.id;
+            let Point::File { path, .. } = &item.point else {
+                let typed = title(app, item);
+                app.program.add.replace = Some(id);
+                let _ = update(app, ProgramMsg::Query(typed));
+                return iced::widget::operation::focus(iced::widget::Id::new(
+                    crate::view::program::ADD_ID,
+                ));
+            };
+            let start = path.parent().filter(|d| d.is_dir()).map(Path::to_path_buf);
+            let start = start.unwrap_or_else(|| super::downloads::dir(app));
+            return Task::perform(
+                async move {
+                    rfd::AsyncFileDialog::new()
+                        .set_directory(start)
+                        .pick_file()
+                        .await
+                        .map(|h| h.path().to_path_buf())
+                },
+                move |p| Msg::Program(ProgramMsg::Located(id, p)),
+            );
+        }
+        ProgramMsg::Located(id, Some(path)) => {
+            let Some(kind) = media::kind_of(&path) else {
+                return Task::none();
+            };
+            let point = v.deck.index_of(id).map(|i| &v.deck.items()[i].point);
+            let Some(Point::File { screen, .. }) = point.cloned() else {
+                return Task::none();
+            };
+            return replace_point(app, id, Point::File { path, kind, screen });
+        }
+        ProgramMsg::Located(_, None) => {}
         m @ (ProgramMsg::MenuToggle
         | ProgramMsg::MenuFilter(_)
         | ProgramMsg::MenuMove(_)
