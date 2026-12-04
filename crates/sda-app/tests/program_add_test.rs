@@ -10,6 +10,7 @@ use sda_app::{App, Msg, Tab};
 use sda_core::bible::{self, Reference};
 use sda_core::media::Kind;
 use sda_core::program::Point;
+use sda_core::resolve::SlideContent;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -349,4 +350,26 @@ fn the_menu_wins_when_it_is_open() {
     assert!(app.program.menu.is_none());
     assert_eq!(app.program.add.query, "150", "the menu takes Escape first");
     assert_eq!(app.program.add.results.len(), 2);
+}
+
+#[test]
+fn the_stored_preview_follows_the_highlight() {
+    let mut app = app();
+    with_bible(&mut app);
+    query(&mut app, "gen 1 1-2");
+    assert!(matches!(app.program.add.results[0], AddHit::Bible(_)));
+    assert!(matches!(app.program.add.results[1], AddHit::Hymn(_)));
+    let preview = &app.program.add.preview;
+    assert!(
+        matches!(preview, Some(SlideContent::Verses { .. })),
+        "{preview:?}"
+    );
+    let _ = app.update(v(ProgramMsg::MoveSelection(1)));
+    let preview = &app.program.add.preview;
+    assert!(
+        matches!(preview, Some(SlideContent::Styled(_))),
+        "{preview:?}"
+    );
+    let _ = app.update(Msg::Clear);
+    assert_eq!(app.program.add.preview, None);
 }

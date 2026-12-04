@@ -81,6 +81,10 @@ pub struct AddBox {
     pub at: usize,
     /// The item whose point the next pick replaces.
     pub replace: Option<u64>,
+    /// The first slide of the highlighted result, packed when the highlight moves.
+    pub preview: Option<SlideContent>,
+    /// The footer title of `preview`.
+    pub preview_title: Option<String>,
 }
 
 pub struct ProgramState {
@@ -562,14 +566,14 @@ pub fn hit_label(app: &App, hit: &AddHit) -> String {
     }
 }
 
-/// The first slide of an add box result under the live theme. `None` for a
+/// The first slide of an add box result and its footer title. `None` for a
 /// file and for a Bible version that is not loaded. Nothing is decoded.
-pub fn hit_scene(app: &App, hit: &AddHit) -> Option<Arc<sda_render::Scene>> {
-    let size = (1280, 720);
+fn hit_slide(app: &App, hit: &AddHit) -> Option<(SlideContent, String)> {
     match hit {
         AddHit::Hymn(path) => {
             let hymn = app.core.searcher.as_ref()?.hymn_at(path)?;
-            super::present::hymn_scene(app, hymn, 0, size)
+            let first = SlideContent::Styled(hymn.slides.first()?.clone());
+            Some((first, super::present::title_of(hymn)))
         }
         AddHit::Bible(r) => {
             let Point::Bible {
@@ -579,11 +583,28 @@ pub fn hit_scene(app: &App, hit: &AddHit) -> Option<Arc<sda_render::Scene>> {
                 return None;
             };
             let b = bible_for(app, &version)?;
-            let slides = super::bible::slides_for(app, &b, r, &verses);
-            super::bible::verse_scene(app, slides.first()?, &shown_title(&b, *r, &verses), size)
+            let first = super::bible::slides_for(app, &b, r, &verses)
+                .into_iter()
+                .next()?;
+            Some((first, shown_title(&b, *r, &verses)))
         }
         AddHit::File(_) => None,
     }
+}
+
+/// Store the slide of the highlighted result, so a redraw packs nothing.
+fn set_preview(app: &mut App) {
+    let add = &app.program.add;
+    let slide = add.results.get(add.at).and_then(|h| hit_slide(app, h));
+    let add = &mut app.program.add;
+    (add.preview, add.preview_title) = slide.unzip();
+}
+
+/// The stored slide of the highlighted result under the live theme.
+pub fn hit_scene(app: &App) -> Option<Arc<sda_render::Scene>> {
+    let add = &app.program.add;
+    let title = add.preview_title.as_deref().unwrap_or_default();
+    super::bible::verse_scene(app, add.preview.as_ref()?, title, (1280, 720))
 }
 
 /// The point an add box result adds. `None` when the hymn left the index.
@@ -1387,6 +1408,7 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
         let add = &mut app.program.add;
         let last = add.results.len() as i64 - 1;
         add.at = (add.at as i64 + *by as i64).clamp(0, last) as usize;
+        set_preview(app);
         return Task::none();
     }
     let v = &mut app.program;
@@ -1727,6 +1749,7 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             let add = &mut app.program.add;
             add.query = text;
             add.at = 0;
+            set_preview(app);
         }
         ProgramMsg::ResultPick(i) => return pick(app, i),
         m @ (ProgramMsg::MenuToggle

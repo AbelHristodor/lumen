@@ -544,7 +544,7 @@ fn item_frame<'a>(
 /// The frame of the highlighted add box result: its first slide, else its
 /// kind icon and its name.
 fn hit_preview<'a>(app: &'a App, hit: &'a program::AddHit) -> Element<'a, Msg> {
-    match (program::hit_scene(app, hit), app.gpu_ok) {
+    match (program::hit_scene(app), app.gpu_ok) {
         (Some(scene), true) => scene_view(key("program_add_preview"), scene),
         (Some(_), false) => text(&app.core.strings.gpu_unavailable)
             .size(13)
