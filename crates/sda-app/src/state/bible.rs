@@ -12,9 +12,10 @@ use sda_core::bible::{
 use sda_core::history::{self, VerseHistoryEntry};
 use sda_core::i18n::Language;
 use sda_core::present::{Presentation, Source};
+use sda_core::program::Point;
 use sda_core::resolve::{ResolvedSlide, SlideContent, verse_box_pt};
 use sda_core::sync::{sync_bible, sync_file};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -54,10 +55,10 @@ pub struct BibleState {
     /// Code of the version being downloaded or loaded.
     pub busy: Option<String>,
     pub error: Option<String>,
-    /// The last resolved preview slide and its key. The renderer keys its
-    /// textures by `Arc` address, so the view must hand it the same `Arc`
-    /// every frame.
-    pub preview_cache: Mutex<Option<(u64, Arc<ResolvedSlide>)>>,
+    /// Resolved verse slides by key. The renderer keys its textures by
+    /// `Arc` address, so the view must hand it the same `Arc` every frame.
+    /// The Program tab thumbnails share it.
+    pub preview_cache: Mutex<HashMap<u64, Arc<ResolvedSlide>>>,
 }
 
 impl Default for BibleState {
@@ -83,12 +84,14 @@ impl Default for BibleState {
             installed: Vec::new(),
             busy: None,
             error: None,
-            preview_cache: Mutex::new(None),
+            preview_cache: Mutex::new(HashMap::new()),
         }
     }
 }
 
 const SEARCH_LIMIT: usize = 50;
+/// Resolved verse slides kept before the cache starts over.
+const SCENE_CAP: usize = 64;
 
 /// Language of a version code by its prefix, `ro_vdc` is Romanian.
 pub fn version_language(code: &str) -> Language {
@@ -263,17 +266,24 @@ pub fn bible_download(dir: PathBuf, code: String, base: String) -> Task<Msg> {
 
 type LoadDone = fn(String, Result<Arc<Bible>, String>) -> BibleMsg;
 
-/// Parse one installed version file and end in `done`.
-fn load_version(dir: PathBuf, code: String, done: LoadDone) -> Task<Msg> {
-    let for_code = code.clone();
-    Task::perform(
+/// Parse one installed version file off the UI thread.
+pub async fn read_version(dir: PathBuf, code: String) -> Result<Arc<Bible>, String> {
+    flatten(
         blocking(move || {
             bible::load(&version_path(&dir, &code))
                 .map(Arc::new)
                 .map_err(|e| e.to_string())
-        }),
-        move |r| Msg::Bible(done(for_code.clone(), flatten(r))),
+        })
+        .await,
     )
+}
+
+/// Parse one installed version file and end in `done`.
+fn load_version(dir: PathBuf, code: String, done: LoadDone) -> Task<Msg> {
+    let for_code = code.clone();
+    Task::perform(read_version(dir, code), move |r| {
+        Msg::Bible(done(for_code.clone(), r))
+    })
 }
 
 /// Parse one installed version file as the main version.
@@ -408,11 +418,25 @@ fn present(app: &mut App) {
     }
     let reference = format_reference(&shown_reference(app), app.bible.language());
     let version = app.bible.version.clone().unwrap_or_else(|| b.code.clone());
-    let subtitle = std::iter::once(version.as_str())
-        .chain(shown_extras(app).into_iter().map(|(c, _)| c.as_str()))
-        .map(|c| app.bible.abbreviation(c))
-        .collect::<Vec<_>>()
-        .join(" · ");
+    let subtitle = subtitle_for(app, &b, &app.bible.reference());
+    record_slides(app, &version, app.bible.book, app.bible.chapter, &slides);
+    app.live.go(Presentation {
+        title: reference.clone(),
+        subtitle: Some(subtitle),
+        slides,
+        source: Source::Bible { version, reference },
+        ..Presentation::default()
+    });
+}
+
+/// Add the verses on `slides` to the verse history and save it.
+pub fn record_slides(
+    app: &mut App,
+    version: &str,
+    book: usize,
+    chapter: u32,
+    slides: &[SlideContent],
+) {
     let presented: Vec<u32> = slides
         .iter()
         .flat_map(|s| match s {
@@ -423,21 +447,28 @@ fn present(app: &mut App) {
     history::record_verses(
         &mut app.core.verse_history,
         VerseHistoryEntry {
-            version: version.clone(),
-            book: app.bible.book,
-            chapter: app.bible.chapter,
+            version: version.to_string(),
+            book,
+            chapter,
             verses: presented,
             presented_at: history::unix_now(),
         },
     );
     app.core.save_verse_history();
-    app.live.go(Presentation {
-        title: reference.clone(),
-        subtitle: Some(subtitle),
-        slides,
-        source: Source::Bible { version, reference },
-        ..Presentation::default()
-    });
+}
+
+/// The selection as a program point. None while another version loads.
+pub fn selection_point(app: &App) -> Option<Point> {
+    let b = app.bible.bible.as_ref()?;
+    if app.bible.version.as_ref().is_some_and(|v| *v != b.code) {
+        return None;
+    }
+    Some(Point::Bible {
+        version: b.code.clone(),
+        book: app.bible.book,
+        chapter: app.bible.chapter,
+        verses: app.bible.selected.iter().copied().collect(),
+    })
 }
 
 /// The loaded extras that fit the current chapter, in config order. An
@@ -446,11 +477,15 @@ pub fn shown_extras(app: &App) -> Vec<&(String, Arc<Bible>)> {
     let Some(main) = &app.bible.bible else {
         return Vec::new();
     };
-    let r = app.bible.reference();
+    extras_for(app, main, &app.bible.reference())
+}
+
+/// The loaded extras that fit chapter `r` of `main`, in config order.
+fn extras_for<'a>(app: &'a App, main: &Bible, r: &Reference) -> Vec<&'a (String, Arc<Bible>)> {
     app.bible
         .extras(&app.core.cfg.bible_extra)
         .into_iter()
-        .filter(|(_, e)| same_chapter_shape(main, e, &r))
+        .filter(|(c, e)| *c != main.code && same_chapter_shape(main, e, r))
         .collect()
 }
 
@@ -460,14 +495,21 @@ pub fn preview_slides(app: &App) -> Vec<SlideContent> {
     let Some(b) = &app.bible.bible else {
         return Vec::new();
     };
-    let r = app.bible.reference();
-    let verses: Vec<(u32, String)> = bible::verses(b, &r)
+    let picked: Vec<u32> = app.bible.selected.iter().copied().collect();
+    slides_for(app, b, &app.bible.reference(), &picked)
+}
+
+/// The verses of `r` in `main` that are in `picked`, with the extras that
+/// fit stacked under them, packed under the live theme. An empty `picked`
+/// takes every verse.
+pub fn slides_for(app: &App, main: &Bible, r: &Reference, picked: &[u32]) -> Vec<SlideContent> {
+    let verses: Vec<(u32, String)> = bible::verses(main, r)
         .into_iter()
-        .filter(|(n, _)| app.bible.selected.is_empty() || app.bible.selected.contains(n))
+        .filter(|(n, _)| picked.is_empty() || picked.contains(n))
         .collect();
-    let others: Vec<Vec<(u32, String)>> = shown_extras(app)
+    let others: Vec<Vec<(u32, String)>> = extras_for(app, main, r)
         .into_iter()
-        .map(|(_, e)| bible::verses(e, &r))
+        .map(|(_, e)| bible::verses(e, r))
         .collect();
     let stacked = !others.is_empty();
     let verses = if stacked {
@@ -483,18 +525,43 @@ pub fn preview_slides(app: &App) -> Vec<SlideContent> {
     };
     let theme = &app.live.theme;
     let groups = pack_verses(&verses, fits_heuristic(theme, verse_box_pt(theme), stacked));
-    verse_slides(&r, &groups, app.bible.language(), stacked)
+    verse_slides(r, &groups, version_language(&main.code), stacked)
+}
+
+/// The abbreviations of `main` and the extras that fit `r`, joined by " · ".
+pub fn subtitle_for(app: &App, main: &Bible, r: &Reference) -> String {
+    std::iter::once(main.code.as_str())
+        .chain(
+            extras_for(app, main, r)
+                .into_iter()
+                .map(|(c, _)| c.as_str()),
+        )
+        .map(|c| app.bible.abbreviation(c))
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// The selection as one reference, trimmed to the verses that have text,
 /// so a title never names a verse the slides leave out.
 pub fn shown_reference(app: &App) -> Reference {
-    let mut r = app.bible.reference();
-    if let (Some(b), Some(_)) = (&app.bible.bible, r.verses) {
-        let shown: Vec<u32> = bible::verses(b, &r)
+    let r = app.bible.reference();
+    match &app.bible.bible {
+        Some(b) => trimmed(
+            b,
+            r,
+            &app.bible.selected.iter().copied().collect::<Vec<_>>(),
+        ),
+        None => r,
+    }
+}
+
+/// `r` trimmed to the verses of `picked` that have text in `main`.
+pub fn trimmed(main: &Bible, mut r: Reference, picked: &[u32]) -> Reference {
+    if r.verses.is_some() {
+        let shown: Vec<u32> = bible::verses(main, &r)
             .into_iter()
             .map(|(n, _)| n)
-            .filter(|n| app.bible.selected.contains(n))
+            .filter(|n| picked.contains(n))
             .collect();
         r.verses = shown.first().zip(shown.last()).map(|(a, z)| (*a, *z));
     }
@@ -508,11 +575,23 @@ pub fn preview_scene(
     content: &SlideContent,
     size: (u32, u32),
 ) -> Option<Arc<sda_render::Scene>> {
+    let title = format_reference(&shown_reference(app), app.bible.language());
+    verse_scene(app, content, &title, size)
+}
+
+/// A static scene of one verses slide under the live theme with `title`
+/// in the footer when the theme draws one.
+pub fn verse_scene(
+    app: &App,
+    content: &SlideContent,
+    title: &str,
+    size: (u32, u32),
+) -> Option<Arc<sda_render::Scene>> {
     let theme = &app.live.theme;
     // Same footer the projector draws: the presented title, empty dropped.
     let footer = theme
         .footer
-        .then(|| format_reference(&shown_reference(app), app.bible.language()))
+        .then(|| title.to_string())
         .filter(|f| !f.is_empty());
     let mut h = DefaultHasher::new();
     theme.cache_key().hash(&mut h);
@@ -531,15 +610,18 @@ pub fn preview_scene(
     footer.hash(&mut h);
     let key = h.finish();
     let mut cache = app.bible.preview_cache.lock().ok()?;
-    let resolved = match &*cache {
-        Some((k, r)) if *k == key => r.clone(),
-        _ => {
+    if cache.len() > SCENE_CAP {
+        cache.clear();
+    }
+    let resolved = match cache.get(&key) {
+        Some(r) => r.clone(),
+        None => {
             let r = Arc::new(sda_core::resolve::resolve(
                 theme,
                 content,
                 footer.as_deref(),
             )?);
-            *cache = Some((key, r.clone()));
+            cache.insert(key, r.clone());
             r
         }
     };
@@ -694,6 +776,7 @@ pub fn update(app: &mut App, msg: BibleMsg) -> Task<Msg> {
                 app.core.cfg.bible_version = None;
                 app.core.save_cfg();
             }
+            return crate::state::program::refresh_bibles(app);
         }
         BibleMsg::IndexLoaded(r) => {
             app.bible.busy = None;
@@ -710,9 +793,11 @@ pub fn update(app: &mut App, msg: BibleMsg) -> Task<Msg> {
             match r {
                 Ok(code) => {
                     app.bible.installed = installed_versions(&dir);
+                    let points = crate::state::program::refresh_bibles(app);
                     if app.bible.bible.is_none() {
-                        return switch_version(app, code);
+                        return Task::batch([points, switch_version(app, code)]);
                     }
+                    return points;
                 }
                 Err(e) => app.bible.error = Some(e),
             }
@@ -733,6 +818,7 @@ pub fn update(app: &mut App, msg: BibleMsg) -> Task<Msg> {
                     }
                     app.bible.bible = Some(b);
                     run_search(app);
+                    return crate::state::program::refresh_bibles(app);
                 }
                 Err(e) => {
                     app.bible.error = Some(e);

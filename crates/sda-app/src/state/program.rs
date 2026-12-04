@@ -5,6 +5,7 @@ use crate::msg::{Msg, ProgramMsg};
 use ::image::RgbaImage;
 use iced::Task;
 use iced::widget::image;
+use sda_core::bible::{Bible, Reference};
 use sda_core::deck::{Deck, Item};
 use sda_core::media::{self, Kind};
 use sda_core::model::Hymn;
@@ -111,6 +112,10 @@ pub struct ProgramState {
     pub done: HashSet<u64>,
     /// The page of the selected point the preview shows.
     pub preview_page: usize,
+    /// Bible versions of the points that are not the main Bible, by code.
+    pub bibles: HashMap<String, Arc<Bible>>,
+    /// Codes of the versions that are loading for the points.
+    bible_loads: HashSet<String>,
 }
 
 impl Default for ProgramState {
@@ -142,6 +147,8 @@ impl Default for ProgramState {
             place: None,
             done: HashSet::new(),
             preview_page: 0,
+            bibles: HashMap::new(),
+            bible_loads: HashSet::new(),
         }
     }
 }
@@ -224,6 +231,9 @@ pub fn preview_scene(app: &App) -> Option<Arc<sda_render::Scene>> {
         let hymn = app.core.searcher.as_ref()?.hymn_at(path)?;
         return super::present::hymn_scene(app, hymn, v.preview_page, (1280, 720));
     }
+    if let Point::Bible { .. } = &item.point {
+        return bible_page_scene(app, item, v.preview_page, (1280, 720));
+    }
     let layer = match item.slides.first()? {
         SlideContent::Image(p) => Layer::Image(v.images.get(p)?.clone()),
         SlideContent::Video(_) => Layer::Video(v.player.as_ref()?.frames()),
@@ -277,6 +287,9 @@ pub fn preview_waiting(app: &App) -> bool {
     let Some(item) = v.selected.and_then(|i| v.deck.items().get(i)) else {
         return false;
     };
+    if let Point::Bible { version, .. } = &item.point {
+        return !item.missing && bible_for(app, version).is_none();
+    }
     item.kind() != Some(Kind::Audio)
         && !item.missing
         && item.error.is_none()
@@ -306,18 +319,10 @@ pub fn title(_app: &App, item: &Item) -> String {
             book,
             chapter,
             verses,
-        } => {
-            let r = sda_core::bible::Reference {
-                book: *book,
-                chapter: *chapter,
-                verses: verses
-                    .iter()
-                    .min()
-                    .zip(verses.iter().max())
-                    .map(|(a, b)| (*a, *b)),
-            };
-            sda_core::bible::format_reference(&r, super::bible::version_language(version))
-        }
+        } => sda_core::bible::format_reference(
+            &point_reference(*book, *chapter, verses),
+            super::bible::version_language(version),
+        ),
     }
 }
 
@@ -387,7 +392,8 @@ pub fn open_program(app: &mut App, index: usize) -> Task<Msg> {
     v.images.retain(|path, _| in_use(deck, path));
     app.core.save_cfg();
     refresh_hymns(app);
-    load_next(app)
+    let bibles = refresh_bibles(app);
+    Task::batch([bibles, load_next(app)])
 }
 
 /// The point of a hymn picked on the Hymns tab.
@@ -459,6 +465,7 @@ pub fn add_points(app: &mut App, points: Vec<Point>) -> Task<Msg> {
         }
     });
     refresh_hymns(app);
+    let bibles = refresh_bibles(app);
     let v = &mut app.program;
     v.confirm_clear = false;
     // Only an add into an empty selection loads a sound, as a click would.
@@ -466,7 +473,108 @@ pub fn add_points(app: &mut App, points: Vec<Point>) -> Task<Msg> {
     let row = ids.last().and_then(|id| v.deck.index_of(*id));
     v.queue.extend(ids);
     let selected = row.map_or_else(Task::none, |i| select(app, i, music));
-    Task::batch([selected, load_next(app)])
+    Task::batch([bibles, selected, load_next(app)])
+}
+
+/// The loaded Bible of version `code`: the main one or one the points loaded.
+pub fn bible_for(app: &App, code: &str) -> Option<Arc<Bible>> {
+    match &app.bible.bible {
+        Some(b) if b.code == code => Some(b.clone()),
+        _ => app.program.bibles.get(code).cloned(),
+    }
+}
+
+/// The reference of a Bible point, a range from its lowest to its highest verse.
+pub fn point_reference(book: usize, chapter: u32, verses: &[u32]) -> Reference {
+    Reference {
+        book,
+        chapter,
+        verses: verses
+            .iter()
+            .min()
+            .zip(verses.iter().max())
+            .map(|(a, b)| (*a, *b)),
+    }
+}
+
+/// The title a Bible point goes live with, trimmed to the verses with text.
+fn shown_title(b: &Bible, r: Reference, verses: &[u32]) -> String {
+    sda_core::bible::format_reference(
+        &super::bible::trimmed(b, r, verses),
+        super::bible::version_language(&b.code),
+    )
+}
+
+/// Page `page` of a Bible point under the live theme.
+pub fn bible_page_scene(
+    app: &App,
+    item: &Item,
+    page: usize,
+    size: (u32, u32),
+) -> Option<Arc<sda_render::Scene>> {
+    let Point::Bible {
+        version,
+        book,
+        chapter,
+        verses,
+    } = &item.point
+    else {
+        return None;
+    };
+    let b = bible_for(app, version)?;
+    let title = shown_title(&b, point_reference(*book, *chapter, verses), verses);
+    super::bible::verse_scene(app, item.slides.get(page)?, &title, size)
+}
+
+/// Pack Bible points under the live theme. A point whose version is not
+/// installed is missing. A version not loaded yet starts its load.
+/// The projector keeps what a live point shows until it goes live again.
+pub fn refresh_bibles(app: &mut App) -> Task<Msg> {
+    let dir = app.core.paths.bibles_dir.clone();
+    let installed = super::bible::installed_versions(&dir);
+    let mut filled = Vec::new();
+    let mut loads = Vec::new();
+    for item in app.program.deck.items() {
+        let Point::Bible {
+            version,
+            book,
+            chapter,
+            verses,
+        } = &item.point
+        else {
+            continue;
+        };
+        if !installed.contains(version) {
+            filled.push((item.id, None));
+            continue;
+        }
+        match bible_for(app, version) {
+            Some(b) => {
+                let r = point_reference(*book, *chapter, verses);
+                filled.push((item.id, Some(super::bible::slides_for(app, &b, &r, verses))));
+            }
+            None if !app.program.bible_loads.contains(version) && !loads.contains(version) => {
+                loads.push(version.clone());
+            }
+            None => {}
+        }
+    }
+    let v = &mut app.program;
+    for (id, slides) in filled {
+        let Some(item) = v.deck.item_mut(id) else {
+            continue;
+        };
+        item.missing = slides.is_none();
+        item.slides = slides.unwrap_or_default();
+    }
+    v.bibles.retain(|code, _| installed.contains(code));
+    v.bible_loads.extend(loads.iter().cloned());
+    Task::batch(loads.into_iter().map(|code| {
+        let done = code.clone();
+        Task::perform(super::bible::read_version(dir.clone(), code), move |r| {
+            Msg::Program(ProgramMsg::BibleLoaded(done.clone(), r))
+        })
+    }))
 }
 
 /// Hand the decoded deck images to the live state. Clones of an `Arc`.
@@ -763,12 +871,41 @@ pub fn go_live(app: &mut App, item: usize) -> Task<Msg> {
     let it = &app.program.deck.items()[item];
     let id = it.id;
     let mut p = Presentation::default();
+    let mut verses_shown = None;
     let hymn = match &it.point {
         Point::Hymn { path, .. } => {
             let Some(h) = app.core.searcher.as_ref().and_then(|s| s.hymn_at(path)) else {
                 return Task::none();
             };
             Some(h.clone())
+        }
+        Point::Bible {
+            version,
+            book,
+            chapter,
+            verses,
+        } => {
+            let Some(b) = bible_for(app, version) else {
+                return Task::none();
+            };
+            let r = point_reference(*book, *chapter, verses);
+            let slides = super::bible::slides_for(app, &b, &r, verses);
+            if slides.is_empty() {
+                return Task::none();
+            }
+            let reference = shown_title(&b, r, verses);
+            let subtitle = super::bible::subtitle_for(app, &b, &r);
+            p.load(
+                reference.clone(),
+                Some(subtitle),
+                slides.clone(),
+                Source::Bible {
+                    version: version.clone(),
+                    reference,
+                },
+            );
+            verses_shown = Some((version.clone(), *book, *chapter, slides));
+            None
         }
         _ => {
             p.load(title(app, it), None, it.slides.clone(), Source::Program);
@@ -799,6 +936,9 @@ pub fn go_live(app: &mut App, item: usize) -> Task<Msg> {
     follow_live(app);
     if let Some(h) = &hymn {
         super::present::record_hymn(app, h);
+    }
+    if let Some((version, book, chapter, slides)) = &verses_shown {
+        super::bible::record_slides(app, version, *book, *chapter, slides);
     }
     let max = projector_size(app);
     let video = crate::workers::live_video(&mut app.live, max);
@@ -1026,6 +1166,16 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
         }
         ProgramMsg::FilesChosen(paths) => return add(app, paths),
         ProgramMsg::AddPoint(point) => return add_points(app, vec![point]),
+        ProgramMsg::BibleLoaded(code, result) => {
+            v.bible_loads.remove(&code);
+            match result {
+                Ok(b) => {
+                    v.bibles.insert(code, b);
+                    return refresh_bibles(app);
+                }
+                Err(e) => log::warn!("loading bible {code} for the program failed: {e}"),
+            }
+        }
         ProgramMsg::PreviewPage(page) => {
             v.preview_page = page;
             let selected = v.selected;

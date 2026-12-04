@@ -378,8 +378,18 @@ fn deck_row<'a>(
 /// The second line of a row: the word for an image, the length of a video
 /// or a sound, the page count of a pptx.
 fn fact(app: &App, item: &Item) -> Option<String> {
-    if let Point::Hymn { .. } = item.point {
-        return (!item.slides.is_empty()).then(|| item.slides.len().to_string());
+    match &item.point {
+        Point::Hymn { .. } => {
+            return (!item.slides.is_empty()).then(|| item.slides.len().to_string());
+        }
+        Point::Bible { version, .. } => {
+            let abbr = app.bible.abbreviation(version);
+            return Some(match item.slides.len() {
+                0 => abbr,
+                n => format!("{abbr} · {n}"),
+            });
+        }
+        Point::File { .. } => {}
     }
     match item.kind()? {
         Kind::Image => Some(app.core.strings.theme_bg_image.clone()),
@@ -424,7 +434,7 @@ fn preview(app: &App) -> Element<'_, Msg> {
         .align_y(iced::Center)
         .style(ui_theme::thumb_frame);
     let mut col = column![ui_theme::section_label(&s.preview), frame].spacing(ui_theme::SPACING);
-    if let Some(strip) = item.and_then(|i| hymn_thumbs(app, i)) {
+    if let Some(strip) = item.and_then(|i| hymn_thumbs(app, i).or_else(|| bible_thumbs(app, i))) {
         col = col.push(strip);
     }
     if let Some(e) = &v.error {
@@ -457,14 +467,34 @@ fn hymn_thumbs<'a>(app: &'a App, item: &'a Item) -> Option<Element<'a, Msg>> {
         return None;
     };
     let hymn = app.core.searcher.as_ref()?.hymn_at(path)?;
-    let count = hymn.slides.len();
+    Some(thumb_strip(app, hymn.slides.len(), |i, size| {
+        present::hymn_scene(app, hymn, i, size)
+    }))
+}
+
+/// The slide strip of a Bible point.
+fn bible_thumbs<'a>(app: &'a App, item: &'a Item) -> Option<Element<'a, Msg>> {
+    if !matches!(item.point, Point::Bible { .. }) || item.slides.is_empty() {
+        return None;
+    }
+    Some(thumb_strip(app, item.slides.len(), |i, size| {
+        program::bible_page_scene(app, item, i, size)
+    }))
+}
+
+/// A row of `count` page tiles. A click previews that page.
+fn thumb_strip<'a>(
+    app: &'a App,
+    count: usize,
+    scene: impl Fn(usize, (u32, u32)) -> Option<std::sync::Arc<sda_render::Scene>>,
+) -> Element<'a, Msg> {
     let mut strip = row![]
         .spacing(ui_theme::SPACING / 2.0)
         .align_y(Alignment::Center);
     for i in 0..count.min(MAX_THUMBS) {
         let inner: Element<'a, Msg> = match app
             .gpu_ok
-            .then(|| present::hymn_scene(app, hymn, i, (THUMB.0 as u32, THUMB.1 as u32)))
+            .then(|| scene(i, (THUMB.0 as u32, THUMB.1 as u32)))
             .flatten()
         {
             Some(scene) => scene_view(key(("program_thumb", i)), scene),
@@ -490,17 +520,15 @@ fn hymn_thumbs<'a>(app: &'a App, item: &'a Item) -> Option<Element<'a, Msg>> {
                 .color(ui_theme::palette().muted),
         );
     }
-    Some(
-        scrollable(container(strip).padding(iced::Padding::ZERO.bottom(10)))
-            .direction(scrollable::Direction::Horizontal(
-                scrollable::Scrollbar::new()
-                    .width(6)
-                    .margin(2)
-                    .scroller_width(6),
-            ))
-            .width(Fill)
-            .into(),
-    )
+    scrollable(container(strip).padding(iced::Padding::ZERO.bottom(10)))
+        .direction(scrollable::Direction::Horizontal(
+            scrollable::Scrollbar::new()
+                .width(6)
+                .margin(2)
+                .scroller_width(6),
+        ))
+        .width(Fill)
+        .into()
 }
 
 fn transport<'a>(app: &'a App, p: &'a sda_media::Player) -> Element<'a, Msg> {

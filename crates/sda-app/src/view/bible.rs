@@ -518,7 +518,19 @@ fn preview_pane(app: &App) -> Element<'_, Msg> {
     .padding([6, 14])
     .style(ui_theme::accent_button)
     .on_press_maybe((count > 0).then_some(b(BibleMsg::Present)));
-    let actions = row![counter, space::horizontal(), clear, present]
+    let add = button(labeled(
+        None,
+        &s.program_add_to,
+        13.0,
+        Some(Action::AddToProgram),
+    ))
+    .padding([6, 12])
+    .style(ui_theme::ghost_button)
+    .on_press_maybe(
+        (count > 0 && crate::state::bible::selection_point(app).is_some())
+            .then_some(Msg::AddToProgram),
+    );
+    let actions = row![counter, space::horizontal(), clear, add, present]
         .spacing(ui_theme::SPACING / 2.0)
         .align_y(Alignment::Center);
     let mut col = column![heading(&s.preview), frame, actions].spacing(ui_theme::SPACING);

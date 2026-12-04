@@ -181,6 +181,7 @@ impl App {
             workers::boot(&mut app.core),
             Task::perform(async { displays::list() }, Msg::DisplaysListed),
             program::load_next(&mut app),
+            program::refresh_bibles(&mut app),
         ]);
         (app, task)
     }
@@ -386,6 +387,11 @@ impl App {
                     && let Some((_, hymn)) = present::selected_hymn(self)
                 {
                     let point = program::hymn_point(hymn);
+                    return program::update(self, crate::msg::ProgramMsg::AddPoint(point));
+                }
+                if self.tab == Tab::Bible
+                    && let Some(point) = bible::selection_point(self)
+                {
                     return program::update(self, crate::msg::ProgramMsg::AddPoint(point));
                 }
             }

@@ -2,6 +2,7 @@
 
 use crate::msg::present::Bitmap;
 use image::RgbaImage;
+use sda_core::bible::Bible;
 use sda_core::model::Slide;
 use sda_core::program::Point;
 use std::path::PathBuf;
@@ -23,6 +24,8 @@ pub enum ProgramMsg {
     FilesChosen(Vec<PathBuf>),
     /// Add one point after the selected row.
     AddPoint(Point),
+    /// A Bible version the points need, by code, or why it did not load.
+    BibleLoaded(String, Result<Arc<Bible>, String>),
     /// Show this page of the selected point. On the live point the live slide follows.
     PreviewPage(usize),
     Select(usize),
