@@ -6,7 +6,7 @@ This file guides Claude Code when working in this repository.
 
 Lumen 2.4.4 is a desktop app for projecting hymns and Bible verses. It is
 written in Rust with Iced 0.14 and a wgpu renderer. There is one operator
-window with five tabs: Present, Bible, Media, Themes, Settings. A Live strip
+window with five tabs: Program, Hymns, Bible, Themes, Settings. A Live strip
 stays visible across tabs and shows what the projector shows. The projector is
 one fullscreen Iced window per output display. The outputs are
 one chosen display or the screens of a saved preset.
@@ -106,7 +106,7 @@ The app stays thin.
 - **`crates/sda-core`**: no UI, no GPU, unit tested. Modules: `asis`, `bible`
   with `names` and `reference`, `deck`, `downloader`, `fit`, `fold`,
   `history`, `hymnal`, `i18n`, `index`, `library`, `media`, `model`,
-  `overrides`, `pptx`, `present`, `refresh`, `resolve`, `search`, `songtxt`,
+  `overrides`, `pptx`, `present`, `program`, `refresh`, `resolve`, `search`, `songtxt`,
   `store`, `sync`, `theme`, `update`.
 - **`crates/sda-render`**: wgpu scene renderer, tested headless with golden
   PNGs. Modules: `background`, `composite`, `fonts`, `headless`, `layer`,
@@ -140,12 +140,14 @@ main.rs          calls sda_app::run
 lib.rs           run: flexi_logger file logs, panic hook, iced::daemon, bundled fonts
 app.rs           App, boot, update, view(window_id), subscription, theme
 msg.rs           Msg, Tab, Handoff, BgTarget, BackgroundAsset
-msg/             bible.rs, hymnals.rs, present.rs, settings.rs, themes.rs,
-                 videos.rs
+msg/             bible.rs, downloads.rs, hymnals.rs, present.rs, program.rs,
+                 settings.rs, themes.rs
 state/           core.rs, live.rs, present.rs, bible.rs, hymnals.rs,
-                 videos.rs, themes.rs, settings.rs, projector.rs
+                 program.rs, downloads.rs, themes.rs, settings.rs,
+                 projector.rs
 view/            shell.rs, live_strip.rs, present.rs, bible.rs, hymnals.rs,
-                 videos.rs, themes.rs, theme_form.rs, settings.rs,
+                 program.rs, downloads.rs, themes.rs, theme_form.rs,
+                 settings.rs,
                  screen_picker.rs, projector.rs, placeholder.rs
 widgets/         scene_view.rs, card.rs, segmented.rs, color_picker.rs
 ui_theme.rs      palette, container and button styles
@@ -160,7 +162,7 @@ workers.rs       Task builders for boot, sync, reindex, update, gpu probe,
 `Core` in `state/core.rs` holds config, strings, searcher, themes, history,
 overrides, download records, and the detected converter. `Paths` lists the
 small JSON state files: `history.json`, `overrides.json`, `downloads.json`,
-`window.json`, the `bibles` dir, the `hymnals` dir, and the `asis` cache
+`window.json`, the `bibles` dir, the `hymnals` dir, the `programs` dir, and the `asis` cache
 dir. Config is loaded once in `Core::load` and written only by
 `Core::save_cfg`. The other files are written by `save_history`, `save_overrides`, and `save_downloads`.
 
@@ -177,7 +179,8 @@ Top level messages in `msg.rs` include `Indexed`, `Synced`, `Reindexed`,
 `DisplaysListed`, `FontsListed`, `Tick`, `ProjectorClosed`, `WindowMoved`,
 `WindowResized`, `SaveWindow`, `LiveVideoOpened`, `FileDropped`, and
 `FilesHover`. Tab messages live in sub enums:
-`PresentMsg`, `HymnalsMsg`, `BibleMsg`, `VideosMsg`, `ThemesMsg`,
+`PresentMsg`, `HymnalsMsg`, `BibleMsg`, `ProgramMsg`, `DownloadsMsg`,
+`ThemesMsg`,
 `SettingsMsg`.
 
 - Boot, `workers::boot`: index from disk, then sync every downloaded hymnal
@@ -203,7 +206,7 @@ Top level messages in `msg.rs` include `Indexed`, `Synced`, `Reindexed`,
 `App::subscription` listens to `shortcuts::filter`, window geometry events,
 file drop and file hover events of the operator window, and
 `window::close_events`. It adds `window::frames` as `Msg::Tick` only while
-`live.animating()` is true or the Media preview needs it. The preview needs
+`live.animating()` is true or the Program preview needs it. The preview needs
 it while its video plays or while it waits for its first frame. Idle frames
 cost nothing.
 
@@ -212,7 +215,7 @@ cost nothing.
 - Search runs only when the query changed.
 - The Hymnals dialog follows the Bibles dialog and reuses its Download,
   Remove and license strings.
-- `scene_view` is the only widget that draws a slide. The Present preview,
+- `scene_view` is the only widget that draws a slide. The Hymns preview, the Program preview,
   the thumbnails, the Live strip, the Themes preview, and the projector all
   call it with a `Scene` from `sda-render`. Every call site on one screen
   passes a different stable key, because Iced prepares all scenes before it
@@ -220,7 +223,7 @@ cost nothing.
 - A slide is resolved by `sda_core::resolve` from a `Theme` plus a
   `SlideContent`. `SlideContent` is `Styled` for parsed hymns, text songs
   and pptx, `Verses` for Bible verses, `Bitmap` for as-is pages, `Image`
-  for a deck picture, or `Video` for a video file. Theme properties are `Prop<T>`.
+  for a picture of the program, or `Video` for a video file. Theme properties are `Prop<T>`.
   `Set` wins, `Inherit` takes the pptx value when the file has one, and the
   fallback otherwise.
 - A preset is a name plus a list of saved screens. A saved screen is a
@@ -246,7 +249,7 @@ cost nothing.
   A close request only comes from the OS and `Msg::ProjectorClosed` forgets
   that window. The others stay open. Stop closes every window.
 - Each projector window draws the scene under its own key and at the size of
-  its own display. `videos::projector_size` is the largest output.
+  its own display. `program::projector_size` is the largest output.
 - App palettes live in `ui_theme.rs` as `AppTheme` variants: Graphite,
   Lumen, Ember, Dawn. The active one is a process wide atomic read through
   `ui_theme::palette()`, saved as `Config.app_theme`, picked in Settings
@@ -262,28 +265,76 @@ cost nothing.
   square and the hue strip. It keeps no color and sends each drag as
   `ThemesMsg::PickerHsv`. The picker keeps the alpha the field had. Escape
   or a click outside closes it.
-- The Media tab holds a deck, `sda_core::deck::Deck`, of images, videos,
-  sound files and pptx files. It flattens into one `Presentation` with `Source::Deck`. An
-  image is `SlideContent::Image`, drawn contained on black. A video is
+- The Program tab runs a service from one saved list. A program is a named
+  ordered list of points. A point is a hymn, a Bible selection or a file:
+  an image, a video, a pptx or a sound. `sda_core::program` holds the saved
+  model: `Program`, `Point` and `Screen`. Each program is one JSON file in
+  the `programs` dir, named by its id and written only by `program::save`.
+  A file that does not parse is skipped and left on disk. There is always
+  one program. `Config.program` names the open one.
+- `ProgramState` in `state/program.rs` holds `programs`, `open` and the
+  deck, `sda_core::deck::Deck`, the runtime rows of the open program. A
+  `deck::Item` has an id, its `Point`, its loaded slides, `error`, `note`
+  and `missing`. Item ids never repeat in one run, so a late loader result
+  for another program finds no row. Every edit goes through
+  `program::edit`, which ends in `save_open`. `save_open` writes only when
+  the points changed.
+- Each point goes live as its own `Presentation`. `Presentation.point` is
+  the item id that put it live, so content from the Hymns or Bible tab has
+  none. A file point uses `Source::Program`, a hymn point `Source::Hymn`
+  and a Bible point `Source::Bible`. Right on the last slide stays on the
+  point. `place` is the last point that went live. `NextPoint` and
+  `PrevPoint` walk from it, skip a point that is not ready and work on
+  every tab. A point that went live before is in `done` and its row is
+  dimmed. An edit never changes what the projector shows, and the live
+  point can be removed.
+- A new point goes after the selected row and becomes the selected row.
+  With no selection it goes to the end. Points come from the add box, a
+  file drop, Add files, the plus and the Add to program button of the
+  Hymns tab, the Add to program button of the Bible tab and the download
+  history in Settings.
+- The add box is `AddBox`. `add_hits` gives at most one Bible reference,
+  then up to five hymns, then up to three files of the download folder,
+  eight at most. Arrows move the highlight while results show and Enter
+  adds it. The preview draws the highlighted hit from a slide stored when
+  the highlight changes.
+- An image is `SlideContent::Image`, drawn contained on black. A video is
   `SlideContent::Video`. A pptx is one `Styled` slide per page, or one
   `Bitmap` per page once the as-is converter rendered it. `LiveState` keeps
   one `Player`. `video_pending` names the video slide that needs one and
   `workers::live_video` opens it, the same pattern as `background_pending`.
-  Left and Right change the slide. Every deck edit goes through
-  `videos::edit_deck`, which keeps a live deck on the same slide. Deck files
-  load one at a time through `load_next`. Pptx renders run one at a time
-  through `render_next`. Two rows of one file then never write the same
-  cache folder together. The deck lives in memory only.
-- A sound file is a deck row with no slide. It never takes the projector.
-  It gets no row thumb, `audio_meta` only probes its duration. Selecting a
-  sound row loads it paused into `VideosState.music`, the one music slot.
-  The slot belongs to that row by item id. Another kind of row keeps it,
-  another sound row swaps it, and removing the row or Clear unloads it. A
-  sound row whose open failed never loads.
+  Files load one at a time through `load_next`. Pptx renders run one at a
+  time through `render_next`. Two rows of one file then never write the
+  same cache folder together.
+- A hymn point holds path, number, title and library. `refresh_hymns`
+  fills its slides from the index and relinks a moved file by number and
+  title. With no index it marks nothing missing. A Bible point holds
+  version, book, chapter and verses. An empty verse list is the whole
+  chapter. `refresh_bibles` loads the version when it is not the main one,
+  packs the slides under the live theme and runs again on a theme change.
+  `refresh_files` checks file points when a program opens and when the
+  Program tab opens, never on an add. A missing point warns in its row,
+  cannot go live and has a Locate button. Locate on a file opens the file
+  dialog. Locate on a hymn or Bible point sets `AddBox.replace` and the
+  pick replaces the point in place.
+- A sound point has no slide. Selecting it loads nothing. Go Live opens it
+  in the one music slot, `ProgramState.music`, and plays it. Its `Screen`
+  says what the projector shows meanwhile: `Black`, `Keep` or `Theme`.
+  The slot outlives its row. Removing the row, Clear and a program switch
+  keep the music. Only `MusicClose` unloads it. A sound row whose open
+  failed never loads.
+- The program menu is `Menu`. It switches, creates, renames and deletes
+  programs. A switch never touches the live state or the music. Delete
+  asks first. Removing a point keeps one level of Undo and shows a toast
+  in the list footer. An add from another tab shows a toast chip in the
+  top bar.
+- The YouTube downloader lives in Settings under Downloads:
+  `state/downloads.rs`, `msg/downloads.rs` and `view/downloads.rs`.
 - The Live strip is one row: the thumbnail, the live info, a divider and a
-  fixed control deck 420 wide. The deck holds Prev and Next, then Blank and
-  Stop, then the display picker and the Projector button. The strip has one
-  height in every state and the deck never moves.
+  fixed control deck 420 wide. The deck holds Prev, Next and Next point,
+  then Blank and Stop, then the display picker and the Projector button.
+  The strip has one height in every state and the deck never moves. It
+  shows the place of the live point, such as point 2 of 7.
 - The display picker lists every display and then every preset with a
   connected screen. A preset label is the name then found and total. A
   change of the pick while the projector is on closes and opens only the
@@ -291,11 +342,11 @@ cost nothing.
   app falls back to the single display.
 - The Live strip draws the music slot as a small player under the live
   title, on every tab, once its player is open. Its X sends
-  `VideosMsg::MusicClose`, which unloads the slot and keeps the deck row. A
-  click on the row loads it again. Live controls and tab changes never
+  `ProgramMsg::MusicClose`, which unloads the slot and keeps the row. Go
+  Live on the row loads it again. Slide controls and tab changes never
   touch the music. While it plays, `App::subscription` adds a 250 ms timer
-  as `VideosMsg::MusicTick`. It never adds `window::frames` for the music.
-- One sound at a time. `videos::one_sound` runs after every `App::update`
+  as `ProgramMsg::MusicTick`. It never adds `window::frames` for the music.
+- One sound at a time. `program::one_sound` runs after every `App::update`
   and pauses the music when the preview video or the live video plays. Play
   on the music pauses those two first. A video background of a theme and
   the Themes preview do not count. Music and video share one volume.
@@ -313,24 +364,30 @@ captured check, Escape so it clears while the Bible bar has focus.
 | Key | Action |
 |---|---|
 | Cmd/Ctrl+1..5 | switch tab |
-| Cmd/Ctrl+K, Cmd/Ctrl+F | focus the search of the current tab |
+| Cmd/Ctrl+K, Cmd/Ctrl+F | focus the search of the current tab, the add box on Program |
 | Cmd/Ctrl+O | toggle projector |
-| Enter | present the preview, Present, Bible, and Media |
-| Esc | clear search or selection, close a dialog or the sheet, cancel a deck drag |
+| Enter | present the preview, Program, Hymns, and Bible |
+| Cmd/Ctrl+Enter | add to the program, Hymns and Bible |
+| Esc | clear search or selection, close a dialog, the menu or the sheet, cancel a row drag |
 | Cmd/Ctrl+. | stop live |
-| Left / Right | live prev / next |
+| Left / Right | live prev / next slide |
+| Cmd/Ctrl+Left / Right | previous or next point of the program |
 | Space | pause a live video, else next slide |
 | B | blank toggle |
 | 1..9 | live jump to slide N |
-| Up / Down | move the selection, Present and Media |
-| Cmd/Ctrl+Up / Down | move the selected deck item, Media only |
-| Delete / Backspace | remove the selected deck item, Media only |
-| Cmd/Ctrl+I | add files to the deck, Media only |
-| [ / ] | step the Bible preview, seek the video 10 s on Media |
+| Up / Down | move the selection, Program and Hymns |
+| Cmd/Ctrl+Up / Down | move the selected point, Program only |
+| Delete / Backspace | remove the selected point, Program only |
+| Cmd/Ctrl+Z | bring back the last removed point, Program only |
+| Cmd/Ctrl+I | add files to the program, Program only |
+| Cmd/Ctrl+P | open the program menu, Program only |
+| Cmd/Ctrl+N | new program, Program only |
+| F2 | rename the open program, Program only |
+| [ / ] | step the Bible preview, seek the video 10 s on Program |
 | Cmd/Ctrl+/ | shortcut sheet |
 
-A drag on a deck row reorders it. `shortcuts::filter` sends
-`VideosMsg::Release` for a left release on the Media tab and
+A drag on a row of the program reorders it. `shortcuts::filter` sends
+`ProgramMsg::Release` for a left release on the Program tab and
 `BibleMsg::Release` elsewhere.
 
 Icons come from `widgets::icon`, a Lucide font subset in `fonts/`. Add a
@@ -359,7 +416,7 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   hold spaces and digits once the block has a known key. Line ends may be
   LF, CRLF or CR. The `.gitattributes` of lumen-assets keeps `hymnals` on LF
   so the hymnal test passes on Windows.
-- `Slide.label` is the section name of a text song. The Present thumbnails
+- `Slide.label` is the section name of a text song. The Hymns thumbnails
   show it after the slide number. It is never drawn on the projector.
 - The Original toggle exists only for pptx hymns.
   `state::present::as_is_available` decides it. It needs a converter and a
@@ -406,7 +463,7 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   such as `ro_ic920`, a language and an abbreviation. The part of the code
   before `_` is the language code. Library names are unique and a `Hymn`
   names its library by it.
-- `library::current` gives the library the Present tab browses. An empty
+- `library::current` gives the library the Hymns tab browses. An empty
   search box lists it. A query runs over every library through
   `Searcher::search_in`. A hit in the current library earns
   `CURRENT_BONUS`, and the scope switch limits search to it.
@@ -425,8 +482,9 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
 - Config paths are unchanged from 1.x. Config is TOML in the OS config dir.
   `Config` has `hymnals_url`, `bibles_url`, `hymnal`, `hymnal_only`, `libraries`,
   `download_dir`, `language`, `active_theme`, `output_display`,
-  `output_presets`, `output_preset`, `bible_version`, `bible_extra`, and
-  `bible_separator`. `output_display` stays the single display choice.
+  `output_presets`, `output_preset`, `bible_version`, `bible_extra`,
+  `bible_separator`, and `program`. `program` is the id of the open
+  program. `output_display` stays the single display choice.
   `output_presets` is the list of presets. `output_preset` is the index of
   the active one. A pick of a single display clears `output_preset`.
 - `i18n.rs` has a `Strings` struct per language, En, It, and Ro. A new UI
@@ -558,8 +616,14 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
 - App tests live in `crates/sda-app/tests/` and use the `iced_test`
   `Simulator` on `App::for_test()`. They click and type into views, collect
   the messages, and feed them back through `App::update`. Shortcuts are tested
-  by feeding events to `shortcuts::filter`. `media_deck_test.rs` covers the
-  deck and `media_live_test.rs` the lazy live player. `music_test.rs`
+  by feeding events to `shortcuts::filter`. `program_test.rs` covers the
+  list of points, `program_live_test.rs` the lazy live player,
+  `program_save_test.rs` the program files, `program_menu_test.rs` the
+  program menu, `program_hymn_test.rs` and `program_bible_test.rs` hymn and
+  Bible points, `program_add_test.rs` the add box,
+  `program_missing_test.rs` missing points and Locate,
+  `program_undo_test.rs` Undo and the toasts, and `downloads_test.rs` the
+  downloader in Settings. `music_test.rs`
   covers the music slot, the one sound rule and the strip player.
   `projector_test.rs` covers the windows of a preset, the pick list and the
   fallback. `settings_test.rs` covers the Presets group and its edits.

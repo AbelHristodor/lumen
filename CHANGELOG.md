@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Program
+
+- A new Program tab holds the whole service as one list: hymns, Bible verses, images, videos, slides and sound. Each point is one click or one key away.
+- Programs are saved. Create, rename and delete them and switch between them.
+- Type a hymn number, a title, a Bible reference or a file name into the add box. Drop files on the tab. The Hymns and Bible tabs have an Add to program button.
+- Next point puts the following point live from any tab.
+- A sound point plays on Go Live and can show black, keep the screen or show the theme background.
+- A point whose file is gone shows a warning and can be pointed at a new file.
+- A removed point comes back with Undo.
+
+### Changed
+
+- The Present tab is now called Hymns.
+- The Media tab is gone. Its list is the Program tab. The YouTube download is in Settings under Downloads.
+- The right arrow stops at the last slide of a point. Use Next point to move on.
+- Selecting a sound file no longer loads it. Go Live plays it.
+
 ## v2.4.4
 
 ### Media
