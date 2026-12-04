@@ -406,6 +406,9 @@ impl App {
                             present::run_search(self);
                         }
                         Tab::Bible => return bible::clear(self),
+                        Tab::Program if self.program.menu.is_some() => {
+                            program::menu_escape(self);
+                        }
                         Tab::Program => {
                             return program::update(self, crate::msg::ProgramMsg::CancelDrag);
                         }

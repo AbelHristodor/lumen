@@ -11,7 +11,8 @@ use crate::widgets::hint::labeled;
 use crate::widgets::icon::{Icon, icon};
 use crate::widgets::scene_view::{key, scene_view};
 use iced::widget::{
-    button, column, container, image, mouse_area, row, scrollable, slider, space, text,
+    button, column, container, image, mouse_area, opaque, row, scrollable, slider, space, stack,
+    text, text_input,
 };
 use iced::{Alignment, Element, Fill};
 use sda_core::deck::Item;
@@ -35,11 +36,132 @@ const NAME_CHAR_W: f32 = 7.2;
 pub const SOUND_PREVIEW_ID: &str = "media-sound-preview";
 
 pub fn show(app: &App) -> Element<'_, Msg> {
-    row![deck(app), preview(app)]
+    let page: Element<'_, Msg> = row![deck(app), preview(app)]
         .spacing(ui_theme::SPACING)
         .padding([0, ui_theme::SPACING as u16])
         .height(Fill)
+        .into();
+    match &app.program.menu {
+        Some(m) => stack![page, opaque(menu_card(app, m))].into(),
+        None => page,
+    }
+}
+
+fn p(m: ProgramMsg) -> Msg {
+    Msg::Program(m)
+}
+
+/// The program menu over the left column. A click outside closes it.
+fn menu_card<'a>(app: &'a App, m: &'a program::Menu) -> Element<'a, Msg> {
+    let s = &app.core.strings;
+    let v = &app.program;
+    let muted = ui_theme::palette().muted;
+    let ghost = |label: &str, msg: ProgramMsg| {
+        button(
+            text(label.to_string())
+                .size(13)
+                .wrapping(text::Wrapping::None),
+        )
+        .padding([6, 12])
+        .style(ui_theme::ghost_button)
+        .on_press(p(msg))
+    };
+    let body: Element<'a, Msg> = if m.confirm_delete {
+        let open = &v.programs[v.open];
+        let ask = s
+            .program_delete_ask_fmt
+            .replacen("{}", &open.name, 1)
+            .replacen("{}", &open.points.len().to_string(), 1);
+        let delete = button(text(&s.program_delete).size(13))
+            .padding([6, 12])
+            .style(ui_theme::accent_button)
+            .on_press(p(ProgramMsg::DeleteConfirm));
+        column![
+            text(ask).size(13),
+            row![
+                space::horizontal(),
+                ghost(&s.close, ProgramMsg::MenuToggle),
+                delete
+            ]
+            .spacing(ui_theme::SPACING / 2.0),
+        ]
+        .spacing(ui_theme::SPACING)
         .into()
+    } else {
+        let mut rows = column![].spacing(2);
+        for (at, i) in program::menu_rows(app).into_iter().enumerate() {
+            let prog = &v.programs[i];
+            let count = s
+                .program_points_fmt
+                .replace("{}", &prog.points.len().to_string());
+            let count = text(count).size(11).color(muted);
+            if let (Some(r), true) = (&m.rename, i == v.open) {
+                let field = text_input(&s.program_rename, r)
+                    .id(program::RENAME_ID)
+                    .on_input(|t| p(ProgramMsg::RenameEdit(t)))
+                    .on_submit(p(ProgramMsg::RenameDone))
+                    .style(ui_theme::input)
+                    .padding([6, 10])
+                    .size(13);
+                rows = rows.push(row![field, count].spacing(6).align_y(Alignment::Center));
+                continue;
+            }
+            let mut name = text(prog.name.as_str())
+                .size(13)
+                .width(Fill)
+                .wrapping(text::Wrapping::None);
+            // The open program is marked in the accent color.
+            if i == v.open {
+                name = name.color(ui_theme::palette().accent).font(ui_theme::BOLD);
+            }
+            rows = rows.push(
+                button(row![name, count].spacing(6).align_y(Alignment::Center))
+                    .padding([6, 8])
+                    .width(Fill)
+                    .style(ui_theme::list_row(at == m.at))
+                    .on_press(p(ProgramMsg::Switch(i))),
+            );
+        }
+        let filter = text_input(&s.sc_search, &m.filter)
+            .id(program::MENU_FILTER_ID)
+            .on_input(|t| p(ProgramMsg::MenuFilter(t)))
+            .on_submit(p(ProgramMsg::GoLive))
+            .icon(crate::widgets::icon::input_icon(Icon::Search, 13.0))
+            .style(ui_theme::input)
+            .padding([6, 10])
+            .size(13);
+        let new = button(labeled(
+            None,
+            &s.program_new,
+            13.0,
+            Some(Action::NewProgram),
+        ))
+        .padding([6, 12])
+        .style(ui_theme::ghost_button)
+        .on_press(p(ProgramMsg::New));
+        let rename = button(labeled(None, &s.program_rename, 13.0, Some(Action::Rename)))
+            .padding([6, 12])
+            .style(ui_theme::ghost_button)
+            .on_press(p(ProgramMsg::RenameStart));
+        column![
+            filter,
+            scrollable(rows).height(iced::Shrink).width(Fill),
+            row![new, rename, ghost(&s.program_delete, ProgramMsg::DeleteAsk)]
+                .spacing(ui_theme::SPACING / 2.0),
+        ]
+        .spacing(ui_theme::SPACING)
+        .into()
+    };
+    mouse_area(
+        container(opaque(card(body).width(DECK_W + 80.0).max_height(520)))
+            .width(Fill)
+            .height(Fill)
+            .align_x(Alignment::Start)
+            .align_y(Alignment::Start)
+            .padding(iced::Padding::ZERO.left(ui_theme::SPACING).top(40)),
+    )
+    .on_press(p(ProgramMsg::MenuToggle))
+    .into()
 }
 
 /// The slide numbers of a row: `3`, `4-9`, or nothing for no slides.
@@ -100,8 +222,13 @@ fn deck(app: &App) -> Element<'_, Msg> {
         .padding([6, 12])
         .style(ui_theme::ghost_button)
         .on_press_maybe(can_clear.then_some(Msg::Program(ProgramMsg::Clear)));
+    let name = &v.programs.get(v.open).map_or("", |p| p.name.as_str());
+    let menu = button(labeled(None, name, 15.0, Some(Action::ProgramMenu)))
+        .padding([4, 8])
+        .style(ui_theme::ghost_button)
+        .on_press(Msg::Program(ProgramMsg::MenuToggle));
     let head = column![
-        ui_theme::section_label(&s.tab_program),
+        menu,
         row![add, space::horizontal(), clear]
             .spacing(ui_theme::SPACING / 2.0)
             .align_y(Alignment::Center),

@@ -76,4 +76,21 @@ pub enum ProgramMsg {
     NextPoint,
     /// Go live on the point before the live point.
     PrevPoint,
+    /// Open or close the program menu.
+    MenuToggle,
+    /// The menu filter text.
+    MenuFilter(String),
+    /// Move the menu cursor by rows.
+    MenuMove(i32),
+    /// Open the program at this index of `programs`.
+    Switch(usize),
+    /// Create an empty program, open it and start its rename.
+    New,
+    RenameStart,
+    RenameEdit(String),
+    /// Keep the edited name. A blank one keeps the old name.
+    RenameDone,
+    /// Ask before the open program is deleted.
+    DeleteAsk,
+    DeleteConfirm,
 }

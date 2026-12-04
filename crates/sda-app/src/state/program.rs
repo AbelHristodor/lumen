@@ -39,7 +39,25 @@ pub struct Music {
     pub scrub: Option<f32>,
 }
 
+/// The program menu card.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Menu {
+    pub filter: String,
+    /// Index into the shown rows of `menu_rows`.
+    pub at: usize,
+    /// The name being typed while a rename runs.
+    pub rename: Option<String>,
+    pub confirm_delete: bool,
+}
+
+/// Text input id of the menu filter.
+pub const MENU_FILTER_ID: &str = "program-menu-filter";
+/// Text input id of the rename field.
+pub const RENAME_ID: &str = "program-rename";
+
 pub struct ProgramState {
+    /// The program menu while it is open.
+    pub menu: Option<Menu>,
     /// Every saved program, sorted. Never empty.
     pub programs: Vec<Program>,
     /// Index of the open program in `programs`.
@@ -95,6 +113,7 @@ pub struct ProgramState {
 impl Default for ProgramState {
     fn default() -> Self {
         ProgramState {
+            menu: None,
             programs: Vec::new(),
             open: 0,
             deck: Deck::default(),
@@ -352,6 +371,11 @@ pub fn open_program(app: &mut App, index: usize) -> Task<Msg> {
     v.drag = None;
     v.confirm_clear = false;
     v.queue = v.deck.ids().into();
+    // The live state keeps its own clones of what it shows.
+    v.thumbs.clear();
+    v.durations.clear();
+    let deck = &v.deck;
+    v.images.retain(|path, _| in_use(deck, path));
     app.core.save_cfg();
     load_next(app)
 }
@@ -705,7 +729,191 @@ fn step_point(app: &mut App, forward: bool) -> Task<Msg> {
     }
 }
 
+/// Indices into `programs` of the menu rows: the names that hold the
+/// filter, case and accents ignored.
+pub fn menu_rows(app: &App) -> Vec<usize> {
+    let v = &app.program;
+    let q = v
+        .menu
+        .as_ref()
+        .map(|m| sda_core::fold::fold(m.filter.trim()))
+        .unwrap_or_default();
+    v.programs
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| sda_core::fold::fold(&p.name).contains(&q))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// Escape while the menu is open. It ends a rename first, then the menu.
+pub fn menu_escape(app: &mut App) {
+    let v = &mut app.program;
+    match v.menu.as_mut() {
+        Some(m) if m.rename.is_some() => m.rename = None,
+        _ => v.menu = None,
+    }
+}
+
+fn focus_all(id: &'static str) -> Task<Msg> {
+    use iced::widget::{Id, operation};
+    operation::focus(Id::new(id)).chain(operation::select_all(Id::new(id)))
+}
+
+/// Show every program with the cursor on the open one and start a rename.
+fn start_rename(app: &mut App) -> Task<Msg> {
+    let v = &mut app.program;
+    let Some(p) = v.programs.get(v.open) else {
+        return Task::none();
+    };
+    v.menu = Some(Menu {
+        at: v.open,
+        rename: Some(p.name.clone()),
+        ..Menu::default()
+    });
+    focus_all(RENAME_ID)
+}
+
+fn switch(app: &mut App, index: usize) -> Task<Msg> {
+    app.program.menu = None;
+    if index == app.program.open {
+        return Task::none();
+    }
+    open_program(app, index)
+}
+
+fn new_program(app: &mut App) -> Task<Msg> {
+    let v = &mut app.program;
+    let p = Program {
+        id: saved::fresh_id(&v.programs),
+        name: app.core.strings.program_new.clone(),
+        points: Vec::new(),
+    };
+    if let Err(e) = saved::save(&app.core.paths.programs, &p) {
+        log::warn!("saving program {} failed: {e}", p.id);
+    }
+    let id = p.id.clone();
+    v.programs.push(p);
+    saved::sort(&mut v.programs);
+    let i = v.programs.iter().position(|p| p.id == id).unwrap_or(0);
+    let opened = open_program(app, i);
+    Task::batch([opened, start_rename(app)])
+}
+
+fn rename_done(app: &mut App) {
+    let v = &mut app.program;
+    let Some(name) = v.menu.as_mut().and_then(|m| m.rename.take()) else {
+        return;
+    };
+    let name = name.trim();
+    let Some(p) = v.programs.get_mut(v.open) else {
+        return;
+    };
+    if name.is_empty() || name == p.name {
+        return;
+    }
+    p.name = name.to_string();
+    if let Err(e) = saved::save(&app.core.paths.programs, p) {
+        log::warn!("saving program {} failed: {e}", p.id);
+    }
+    let id = p.id.clone();
+    saved::sort(&mut v.programs);
+    v.open = v.programs.iter().position(|p| p.id == id).unwrap_or(0);
+    let open = v.open;
+    let at = menu_rows(app).iter().position(|i| *i == open).unwrap_or(0);
+    if let Some(m) = app.program.menu.as_mut() {
+        m.at = at;
+    }
+}
+
+fn delete_open(app: &mut App) -> Task<Msg> {
+    let dir = app.core.paths.programs.clone();
+    let v = &mut app.program;
+    let Some(id) = v.programs.get(v.open).map(|p| p.id.clone()) else {
+        return Task::none();
+    };
+    // A program never edited has no file, so only a file left on disk is a failure.
+    if let Err(e) = saved::delete(&dir, &id)
+        && dir.join(format!("{id}.json")).exists()
+    {
+        log::warn!("deleting program {id} failed: {e}");
+        return Task::none();
+    }
+    v.programs.remove(v.open);
+    if v.programs.is_empty() {
+        v.programs.push(Program {
+            id: saved::fresh_id(&[]),
+            name: app.core.strings.program_default_name.clone(),
+            points: Vec::new(),
+        });
+    }
+    v.menu = None;
+    let i = v.open.min(v.programs.len() - 1);
+    open_program(app, i)
+}
+
+/// The program menu messages, and the keys the menu takes while it is open.
+fn menu_update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
+    let rows = menu_rows(app);
+    let v = &mut app.program;
+    match msg {
+        ProgramMsg::MenuToggle if v.menu.is_some() => v.menu = None,
+        ProgramMsg::MenuToggle => {
+            v.menu = Some(Menu {
+                at: v.open,
+                ..Menu::default()
+            });
+            return focus_all(MENU_FILTER_ID);
+        }
+        ProgramMsg::MenuFilter(text) => {
+            if let Some(m) = v.menu.as_mut() {
+                m.filter = text;
+                m.at = 0;
+            }
+        }
+        ProgramMsg::MenuMove(by) | ProgramMsg::MoveSelection(by) => {
+            if let Some(m) = v.menu.as_mut() {
+                let last = rows.len().saturating_sub(1) as i64;
+                m.at = (m.at as i64 + by as i64).clamp(0, last) as usize;
+            }
+        }
+        ProgramMsg::Switch(index) => return switch(app, index),
+        ProgramMsg::GoLive => {
+            let Some(m) = v.menu.as_ref() else {
+                return Task::none();
+            };
+            if m.rename.is_some() {
+                rename_done(app);
+            } else if let Some(i) = rows.get(m.at) {
+                return switch(app, *i);
+            }
+        }
+        ProgramMsg::New => return new_program(app),
+        ProgramMsg::RenameStart => return start_rename(app),
+        ProgramMsg::RenameEdit(text) => {
+            if let Some(r) = v.menu.as_mut().and_then(|m| m.rename.as_mut()) {
+                *r = text;
+            }
+        }
+        ProgramMsg::RenameDone => rename_done(app),
+        ProgramMsg::DeleteAsk => {
+            if let Some(m) = v.menu.as_mut() {
+                m.rename = None;
+                m.confirm_delete = true;
+            }
+        }
+        ProgramMsg::DeleteConfirm => return delete_open(app),
+        _ => {}
+    }
+    Task::none()
+}
+
 pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
+    if app.program.menu.is_some()
+        && matches!(msg, ProgramMsg::MoveSelection(_) | ProgramMsg::GoLive)
+    {
+        return menu_update(app, msg);
+    }
     let v = &mut app.program;
     match msg {
         ProgramMsg::Add => {
@@ -1001,6 +1209,16 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
         ProgramMsg::GoLiveAt(i) => return go_live(app, i),
         ProgramMsg::NextPoint => return step_point(app, true),
         ProgramMsg::PrevPoint => return step_point(app, false),
+        m @ (ProgramMsg::MenuToggle
+        | ProgramMsg::MenuFilter(_)
+        | ProgramMsg::MenuMove(_)
+        | ProgramMsg::Switch(_)
+        | ProgramMsg::New
+        | ProgramMsg::RenameStart
+        | ProgramMsg::RenameEdit(_)
+        | ProgramMsg::RenameDone
+        | ProgramMsg::DeleteAsk
+        | ProgramMsg::DeleteConfirm) => return menu_update(app, m),
     }
     Task::none()
 }

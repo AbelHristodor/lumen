@@ -38,6 +38,11 @@ pub enum Action {
     /// Remove the selected deck item.
     Remove,
     AddFiles,
+    /// Open or close the program menu.
+    ProgramMenu,
+    NewProgram,
+    /// Rename the open program.
+    Rename,
     PreviewPrev,
     PreviewNext,
     Sheet,
@@ -197,6 +202,14 @@ pub const TABLE: &[Shortcut] = &[
         Scope::Program,
     ),
     sc(Action::AddFiles, KeyDef::Char("i"), true, Scope::Program),
+    sc(Action::ProgramMenu, KeyDef::Char("p"), true, Scope::Program),
+    sc(Action::NewProgram, KeyDef::Char("n"), true, Scope::Program),
+    sc(
+        Action::Rename,
+        KeyDef::Named(Named::F2),
+        false,
+        Scope::Program,
+    ),
     sc(
         Action::PreviewPrev,
         KeyDef::Char("["),
@@ -286,6 +299,9 @@ pub fn message(action: Action, tab: Tab) -> Msg {
         Action::ItemDown => Msg::Program(ProgramMsg::MoveSelected(1)),
         Action::Remove => Msg::Program(ProgramMsg::RemoveSelected),
         Action::AddFiles => Msg::Program(ProgramMsg::Add),
+        Action::ProgramMenu => Msg::Program(ProgramMsg::MenuToggle),
+        Action::NewProgram => Msg::Program(ProgramMsg::New),
+        Action::Rename => Msg::Program(ProgramMsg::RenameStart),
         Action::PreviewPrev if tab == Tab::Program => Msg::Program(ProgramMsg::Step(-10)),
         Action::PreviewNext if tab == Tab::Program => Msg::Program(ProgramMsg::Step(10)),
         Action::PreviewPrev => Msg::Bible(BibleMsg::PreviewStep(-1)),
@@ -377,6 +393,9 @@ pub fn label(action: Action, s: &Strings) -> &str {
         Action::ItemUp | Action::ItemDown => &s.sc_item_move,
         Action::Remove => &s.sc_remove,
         Action::AddFiles => &s.sc_add_files,
+        Action::ProgramMenu => &s.sc_program_menu,
+        Action::NewProgram => &s.sc_new_program,
+        Action::Rename => &s.sc_rename,
         Action::PreviewPrev | Action::PreviewNext => &s.sc_preview_step,
         Action::Sheet => &s.sc_sheet,
     }
