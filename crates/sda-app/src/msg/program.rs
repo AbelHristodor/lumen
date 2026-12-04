@@ -4,7 +4,7 @@ use crate::msg::present::Bitmap;
 use image::RgbaImage;
 use sda_core::bible::Bible;
 use sda_core::model::Slide;
-use sda_core::program::Point;
+use sda_core::program::{Point, Screen};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -80,6 +80,8 @@ pub enum ProgramMsg {
     MusicClose,
     /// Put the selected item live.
     GoLive,
+    /// What the projector shows while the selected sound point plays. Saved.
+    Screen(Screen),
     /// Go live on the next point after the live point.
     NextPoint,
     /// Go live on the point before the live point.

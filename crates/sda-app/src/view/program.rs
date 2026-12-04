@@ -11,6 +11,7 @@ use crate::widgets::card::card;
 use crate::widgets::hint::labeled;
 use crate::widgets::icon::{Icon, icon};
 use crate::widgets::scene_view::{key, scene_view};
+use crate::widgets::segmented::segmented_on_card;
 use iced::widget::{
     button, column, container, image, mouse_area, opaque, row, scrollable, slider, space, stack,
     text, text_input,
@@ -18,7 +19,7 @@ use iced::widget::{
 use iced::{Alignment, Element, Fill};
 use sda_core::deck::Item;
 use sda_core::media::{Kind, format_time};
-use sda_core::program::Point;
+use sda_core::program::{Point, Screen};
 use sda_media::State;
 
 const DECK_W: f32 = 300.0;
@@ -33,7 +34,7 @@ const TEXT_ROOM: f32 = DECK_W - 24.0 - 10.0 - 4.0 - 26.0 - 12.0 - 64.0 - 12.0;
 // ponytail: an average glyph width, not a measured one. Wide names are
 // still clipped by the row. Measure with cosmic-text if names look cut.
 const NAME_CHAR_W: f32 = 7.2;
-/// Container id of the name a sound row shows in the preview.
+/// Container id of the name and the screen switch a sound row shows in the preview.
 pub const SOUND_PREVIEW_ID: &str = "media-sound-preview";
 
 pub fn show(app: &App) -> Element<'_, Msg> {
@@ -297,7 +298,8 @@ fn deck_row<'a>(
     };
     let name_chars = ((TEXT_ROOM - num_w) / NAME_CHAR_W) as usize;
     let name = short_name(&program::title(app, item), name_chars);
-    let is_live = live == Some(i);
+    let plays = program::music_playing(app) && v.music.as_ref().and_then(|m| m.id) == Some(item.id);
+    let is_live = live == Some(i) || plays;
     let mut name = text(name).size(13).wrapping(text::Wrapping::None);
     if !is_live && v.done.contains(&item.id) {
         name = name.color(muted);
@@ -420,9 +422,7 @@ fn preview(app: &App) -> Element<'_, Msg> {
                 .into(),
             // A sound has no picture, so its name fills the frame.
             None => match item.filter(|i| i.kind() == Some(Kind::Audio)) {
-                Some(i) => container(text(program::title(app, i)).size(15).center())
-                    .id(SOUND_PREVIEW_ID)
-                    .into(),
+                Some(i) => sound_preview(app, i),
                 None => space::horizontal().into(),
             },
         },
@@ -444,7 +444,8 @@ fn preview(app: &App) -> Element<'_, Msg> {
     if let Some(p) = &v.player {
         col = col.push(transport(app, p));
     }
-    let has_slides = v.deck.items().iter().any(|i| !i.slides.is_empty());
+    let has_slides = v.deck.items().iter().any(|i| !i.slides.is_empty())
+        || v.selected.is_some_and(|i| program::ready(&v.deck, i));
     let present = button(labeled(
         Some(Icon::Play),
         &s.bible_present_selected,
@@ -456,6 +457,34 @@ fn preview(app: &App) -> Element<'_, Msg> {
     .on_press_maybe(has_slides.then_some(Msg::Program(ProgramMsg::GoLive)));
     col = col.push(row![space::horizontal(), present]);
     card(col).width(Fill).height(Fill).into()
+}
+
+/// The name and length of a sound point and what the projector shows meanwhile.
+fn sound_preview<'a>(app: &'a App, item: &'a Item) -> Element<'a, Msg> {
+    let s = &app.core.strings;
+    let muted = ui_theme::palette().muted;
+    let screen = match item.point {
+        Point::File { screen, .. } => screen,
+        _ => Screen::default(),
+    };
+    let mut col = column![text(program::title(app, item)).size(15)]
+        .spacing(ui_theme::SPACING / 2.0)
+        .align_x(Alignment::Center);
+    if let Some(d) = app.program.durations.get(&item.id) {
+        col = col.push(text(format_time(*d)).size(12).color(muted));
+    }
+    let choices = [
+        (s.screen_black.as_str(), Screen::Black),
+        (s.screen_keep.as_str(), Screen::Keep),
+        (s.screen_theme.as_str(), Screen::Theme),
+    ];
+    col = col
+        .push(space::vertical().height(ui_theme::SPACING))
+        .push(text(&s.program_screen).size(12).color(muted))
+        .push(segmented_on_card(choices, screen, |c| {
+            p(ProgramMsg::Screen(c))
+        }));
+    container(col).id(SOUND_PREVIEW_ID).into()
 }
 
 const THUMB: (f32, f32) = (128.0, 72.0);

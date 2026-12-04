@@ -10,7 +10,7 @@ use sda_core::deck::{Deck, Item};
 use sda_core::media::{self, Kind};
 use sda_core::model::Hymn;
 use sda_core::present::{Presentation, Source};
-use sda_core::program::{self as saved, Point, Program};
+use sda_core::program::{self as saved, Point, Program, Screen};
 use sda_core::resolve::{ResolvedSlide, SlideContent, resolve};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -32,8 +32,10 @@ pub struct Drag {
 
 /// The sound loaded in the music player of the Live strip.
 pub struct Music {
-    /// The deck item it belongs to.
-    pub id: u64,
+    /// The deck item it belongs to. `None` once its row is gone.
+    pub id: Option<u64>,
+    /// The item id it was opened for. `MusicOpened` matches it, also after the row is gone.
+    pub opened: u64,
     pub path: PathBuf,
     /// `None` while it opens.
     pub player: Option<Arc<sda_media::Player>>,
@@ -100,8 +102,8 @@ pub struct ProgramState {
     pub volume: f32,
     /// Seconds under the seek slider while it is dragged.
     pub scrub: Option<f32>,
-    /// The sound row loaded in the music player. Only another sound row
-    /// replaces it.
+    /// The sound that went live last. Only another sound point or
+    /// `MusicClose` replaces it.
     pub music: Option<Music>,
     /// The resolved first page of the previewed pptx by item id and theme
     /// key, so the renderer sees one `Arc` and keeps its texture.
@@ -186,6 +188,20 @@ pub fn music_player(app: &App) -> Option<&Arc<sda_media::Player>> {
 
 pub fn music_playing(app: &App) -> bool {
     music_player(app).is_some_and(|p| p.state() == sda_media::State::Playing)
+}
+
+/// Play the music. A playing video pauses first, so one sound plays.
+fn play_music(app: &App) {
+    let Some(p) = music_player(app) else {
+        return;
+    };
+    for other in [&app.program.player, &app.live.player]
+        .into_iter()
+        .flatten()
+    {
+        other.pause();
+    }
+    p.play();
 }
 
 fn plays(p: &Option<Arc<sda_media::Player>>) -> bool {
@@ -384,6 +400,9 @@ pub fn open_program(app: &mut App, index: usize) -> Task<Msg> {
     v.scrub = None;
     v.drag = None;
     v.confirm_clear = false;
+    if let Some(m) = v.music.as_mut() {
+        m.id = None;
+    }
     v.queue = v.deck.ids().into();
     // The live state keeps its own clones of what it shows.
     v.thumbs.clear();
@@ -468,11 +487,9 @@ pub fn add_points(app: &mut App, points: Vec<Point>) -> Task<Msg> {
     let bibles = refresh_bibles(app);
     let v = &mut app.program;
     v.confirm_clear = false;
-    // Only an add into an empty selection loads a sound, as a click would.
-    let music = v.selected.is_none();
     let row = ids.last().and_then(|id| v.deck.index_of(*id));
     v.queue.extend(ids);
-    let selected = row.map_or_else(Task::none, |i| select(app, i, music));
+    let selected = row.map_or_else(Task::none, |i| select(app, i));
     Task::batch([bibles, selected, load_next(app)])
 }
 
@@ -748,18 +765,13 @@ fn page_thumb(page: &RgbaImage) -> RgbaImage {
 
 /// Select row `i` and get its preview ready. A video opens a preview
 /// player, or shares the live one when it is the live slide. A sound
-/// loads the music player instead, but only when `music` is set.
-fn select(app: &mut App, i: usize, music: bool) -> Task<Msg> {
+/// loads nothing. Only Go Live plays it.
+fn select(app: &mut App, i: usize) -> Task<Msg> {
     let Some(item) = app.program.deck.items().get(i) else {
         return Task::none();
     };
-    let ok = item.error.is_none();
-    let sound = item.kind() == Some(Kind::Audio) && ok;
-    let video = item.kind() == Some(Kind::Video) && ok;
-    let (id, path) = (
-        item.id,
-        item.path().map(Path::to_path_buf).unwrap_or_default(),
-    );
+    let video = item.kind() == Some(Kind::Video) && item.error.is_none();
+    let path = item.path().map(Path::to_path_buf).unwrap_or_default();
     let live = app
         .live
         .player
@@ -774,16 +786,7 @@ fn select(app: &mut App, i: usize, music: bool) -> Task<Msg> {
     if !video {
         v.player = None;
         v.opening = false;
-        if !sound || !music || v.music.as_ref().is_some_and(|m| m.id == id) {
-            return Task::none();
-        }
-        v.music = Some(Music {
-            id,
-            path: path.clone(),
-            player: None,
-            scrub: None,
-        });
-        return crate::workers::open_music(id, path);
+        return Task::none();
     }
     if let Some(p) = live {
         v.player = Some(p);
@@ -822,8 +825,8 @@ fn remove(app: &mut App, i: usize) -> Task<Msg> {
         // Next point then takes the item that followed the removed one.
         v.place = i.checked_sub(1).map(|j| v.deck.items()[j].id);
     }
-    if v.music.as_ref().is_some_and(|m| m.id == item.id) {
-        v.music = None;
+    if let Some(m) = v.music.as_mut().filter(|m| m.id == Some(item.id)) {
+        m.id = None;
     }
     v.thumbs.remove(&item.id);
     v.durations.remove(&item.id);
@@ -847,8 +850,7 @@ fn remove(app: &mut App, i: usize) -> Task<Msg> {
     }
     if sel == i {
         let next = i.min(v.deck.len() - 1);
-        // The operator never chose this row, so it never swaps the music.
-        return select(app, next, false);
+        return select(app, next);
     }
     if sel > i {
         v.selected = Some(sel - 1);
@@ -856,11 +858,66 @@ fn remove(app: &mut App, i: usize) -> Task<Msg> {
     Task::none()
 }
 
-/// True when the item at `i` can go live.
-fn ready(deck: &Deck, i: usize) -> bool {
-    deck.items()
-        .get(i)
-        .is_some_and(|it| !it.slides.is_empty() && it.error.is_none() && !it.missing)
+/// True when the item at `i` can go live. A sound has no slides.
+pub fn ready(deck: &Deck, i: usize) -> bool {
+    deck.items().get(i).is_some_and(|it| {
+        (!it.slides.is_empty() || it.kind() == Some(Kind::Audio))
+            && it.error.is_none()
+            && !it.missing
+    })
+}
+
+/// Make item `id` the live point. The one before it is done.
+fn take_place(v: &mut ProgramState, id: u64) {
+    v.preview_page = 0;
+    if let Some(old) = v.place.replace(id)
+        && old != id
+    {
+        v.done.insert(old);
+    }
+}
+
+/// Play sound item `i` in the music slot from the start and show its screen.
+fn sound_live(app: &mut App, i: usize) -> Task<Msg> {
+    let it = &app.program.deck.items()[i];
+    let (id, name) = (it.id, title(app, it));
+    let path = it.path().map(Path::to_path_buf).unwrap_or_default();
+    let screen = match it.point {
+        Point::File { screen, .. } => screen,
+        _ => Screen::Black,
+    };
+    let v = &mut app.program;
+    let open = match v.music.as_mut() {
+        Some(m) if m.id == Some(id) && m.player.is_some() => {
+            m.scrub = None;
+            if let Some(p) = &m.player {
+                p.seek(Duration::ZERO);
+            }
+            Task::none()
+        }
+        _ => {
+            v.music = Some(Music {
+                id: Some(id),
+                opened: id,
+                path: path.clone(),
+                player: None,
+                scrub: None,
+            });
+            crate::workers::open_music(id, path)
+        }
+    };
+    take_place(v, id);
+    let selected = select(app, i);
+    if screen != Screen::Keep {
+        let mut p = Presentation::default();
+        let empty = SlideContent::Styled(sda_core::model::Slide::default());
+        p.load(name, None, vec![empty], Source::Program);
+        p.blank = screen == Screen::Black;
+        p.point = Some(id);
+        app.live.go(p);
+    }
+    play_music(app);
+    Task::batch([open, selected])
 }
 
 /// Put item `item` live as its own presentation and make it the live point.
@@ -869,6 +926,9 @@ pub fn go_live(app: &mut App, item: usize) -> Task<Msg> {
         return Task::none();
     }
     let it = &app.program.deck.items()[item];
+    if it.kind() == Some(Kind::Audio) {
+        return sound_live(app, item);
+    }
     let id = it.id;
     let mut p = Presentation::default();
     let mut verses_shown = None;
@@ -923,13 +983,7 @@ pub fn go_live(app: &mut App, item: usize) -> Task<Msg> {
         );
     }
     p.point = Some(id);
-    let v = &mut app.program;
-    v.preview_page = 0;
-    if let Some(old) = v.place.replace(id)
-        && old != id
-    {
-        v.done.insert(old);
-    }
+    take_place(&mut app.program, id);
     share_images(app);
     let player = app.program.player.clone();
     app.live.go_deck(p, player);
@@ -1186,7 +1240,7 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
         }
         ProgramMsg::Select(i) => {
             v.confirm_clear = false;
-            return select(app, i, true);
+            return select(app, i);
         }
         ProgramMsg::Press(i) => {
             v.confirm_clear = false;
@@ -1197,7 +1251,7 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
                 id,
                 before: v.deck.ids(),
             });
-            return select(app, i, true);
+            return select(app, i);
         }
         ProgramMsg::Enter(to) => {
             let Some(from) = v.drag.as_ref().and_then(|d| v.deck.index_of(d.id)) else {
@@ -1227,7 +1281,7 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             }
             let cur = v.selected.unwrap_or(0) as i64;
             let next = (cur + by as i64).clamp(0, len as i64 - 1) as usize;
-            return select(app, next, true);
+            return select(app, next);
         }
         ProgramMsg::MoveSelected(by) => {
             let Some(from) = v.selected else {
@@ -1265,7 +1319,9 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             v.player = None;
             v.opening = false;
             v.error = None;
-            v.music = None;
+            if let Some(m) = v.music.as_mut() {
+                m.id = None;
+            }
             v.place = None;
             v.done.clear();
             save_open(app);
@@ -1372,14 +1428,15 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             if let Some(m) = v
                 .music
                 .as_mut()
-                .filter(|m| m.id == id && m.player.is_none())
+                .filter(|m| m.opened == id && m.player.is_none())
             {
                 player.set_volume(v.volume);
                 m.player = Some(player);
+                play_music(app);
             }
         }
         ProgramMsg::MusicOpened(id, Err(e)) => {
-            if v.music.as_ref().is_some_and(|m| m.id == id) {
+            if v.music.as_ref().is_some_and(|m| m.opened == id) {
                 v.music = None;
                 fail(app, id, e);
             }
@@ -1426,10 +1483,7 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             if p.state() == sda_media::State::Playing {
                 p.pause();
             } else {
-                for other in [&v.player, &app.live.player].into_iter().flatten() {
-                    other.pause();
-                }
-                p.play();
+                play_music(app);
             }
         }
         ProgramMsg::MusicScrub(secs) => {
@@ -1457,6 +1511,25 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             return go_live(app, i);
         }
         ProgramMsg::GoLiveAt(i) => return go_live(app, i),
+        ProgramMsg::Screen(choice) => {
+            let Some(id) = v
+                .selected
+                .and_then(|i| v.deck.items().get(i))
+                .map(|it| it.id)
+            else {
+                return Task::none();
+            };
+            edit(app, |deck| {
+                if let Some(Point::File {
+                    kind: Kind::Audio,
+                    screen,
+                    ..
+                }) = deck.item_mut(id).map(|it| &mut it.point)
+                {
+                    *screen = choice;
+                }
+            });
+        }
         ProgramMsg::NextPoint => return step_point(app, true),
         ProgramMsg::PrevPoint => return step_point(app, false),
         m @ (ProgramMsg::MenuToggle
