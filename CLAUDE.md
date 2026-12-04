@@ -567,3 +567,17 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   covers the picker, the scope switch and the dialog. The simulator does
   not see the text of a pick list and the Hymnals button is an icon, so
   those tests find them by container id.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in the GitHub Issues of `AbelHristodor/lumen`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default triage labels are used as they are. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single context. One `GLOSSARY.md` at the repo root and ADRs in `docs/adr/`. See `docs/agents/domain.md`.
