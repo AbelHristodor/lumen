@@ -330,6 +330,117 @@ pub fn ghost_button(_theme: &Theme, status: button::Status) -> button::Style {
     }
 }
 
+/// A bare icon or text button for small row actions. Muted until hovered,
+/// so a column of them does not crowd the rows.
+pub fn quiet_button(_theme: &Theme, status: button::Status) -> button::Style {
+    let p = palette();
+    match status {
+        button::Status::Active => button_base(Color::TRANSPARENT, p.muted),
+        button::Status::Hovered => button_base(p.surface_hi, p.text),
+        button::Status::Pressed => button_base(raise(p.surface_hi, -0.03), p.text),
+        button::Status::Disabled => button_base(Color::TRANSPARENT, with_alpha(p.muted, 0.55)),
+    }
+}
+
+/// A button that opens a list, drawn like a pick list so it reads as a
+/// switcher and lines up with the text fields under it.
+pub fn select_button(theme: &Theme, status: button::Status) -> button::Style {
+    let p = palette();
+    let edge = theme.extended_palette().background.strong.color;
+    let edge = match status {
+        button::Status::Hovered | button::Status::Pressed => p.muted,
+        _ => edge,
+    };
+    button::Style {
+        background: Some(p.bg.into()),
+        text_color: p.text,
+        border: Border {
+            color: edge,
+            width: 1.0,
+            radius: (RADIUS - 2.0).into(),
+        },
+        ..button::Style::default()
+    }
+}
+
+/// A destructive action that still asks first. Danger text, no fill.
+pub fn danger_ghost_button(_theme: &Theme, status: button::Status) -> button::Style {
+    let p = palette();
+    match status {
+        button::Status::Active => button_base(Color::TRANSPARENT, p.danger),
+        button::Status::Hovered => button_base(with_alpha(p.danger, 0.14), p.danger),
+        button::Status::Pressed => button_base(with_alpha(p.danger, 0.22), p.danger),
+        button::Status::Disabled => button_base(Color::TRANSPARENT, with_alpha(p.muted, 0.55)),
+    }
+}
+
+/// The button that confirms a destructive action. Danger fill with the
+/// window color as text, which reads on the dark and the light palettes.
+pub fn danger_button(_theme: &Theme, status: button::Status) -> button::Style {
+    let p = palette();
+    match status {
+        button::Status::Active => button_base(p.danger, p.bg),
+        button::Status::Hovered => button_base(raise(p.danger, 0.06), p.bg),
+        button::Status::Pressed => button_base(raise(p.danger, -0.06), p.bg),
+        button::Status::Disabled => button_base(p.surface_hi, with_alpha(p.muted, 0.7)),
+    }
+}
+
+/// A card that floats over another card, such as a menu or a result list.
+/// The edge keeps it apart from the card under it.
+pub fn popover(theme: &Theme) -> container::Style {
+    let mut style = card(theme);
+    style.background = Some(palette().surface.into());
+    style.border = style.border.color(palette().surface_hi).width(1.0);
+    style.shadow.blur_radius = 24.0;
+    style
+}
+
+/// A point row of the program. Selected takes the selection tint. Live
+/// takes an accent edge and a faint accent wash, and keeps the tint when
+/// it is also selected.
+pub fn program_row(selected: bool, live: bool) -> impl Fn(&Theme) -> container::Style {
+    move |_| {
+        let p = palette();
+        let bg = if selected {
+            Some(p.selection.into())
+        } else if live {
+            Some(with_alpha(p.accent, 0.10).into())
+        } else {
+            None
+        };
+        container::Style {
+            background: bg,
+            border: Border {
+                color: if live { p.accent } else { Color::TRANSPARENT },
+                width: if live { 1.5 } else { 0.0 },
+                radius: RADIUS.into(),
+            },
+            ..container::Style::default()
+        }
+    }
+}
+
+/// The small square that holds the kind icon or the thumbnail of a row.
+pub fn icon_tile(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(palette().bg.into()),
+        border: Border::default().rounded(6.0),
+        ..container::Style::default()
+    }
+}
+
+/// The LIVE tag on the live row. Accent fill like the Go Live button.
+pub fn live_tag(_theme: &Theme) -> container::Style {
+    let p = palette();
+    container::Style {
+        background: Some(p.accent.into()),
+        text_color: Some(p.on_accent),
+        border: Border::default().rounded(4.0),
+        ..container::Style::default()
+    }
+}
+
 /// A verse row. Selected rows get the accent tint, others are flat.
 pub fn verse_row(selected: bool) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {

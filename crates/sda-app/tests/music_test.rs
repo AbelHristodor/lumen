@@ -748,7 +748,7 @@ fn go_live_is_enabled_for_a_lone_sound_point() {
     let _env = lock();
     let mut app = app();
     add(&mut app, &["song.mp3"]);
-    let label = app.core.strings.bible_present_selected.clone();
+    let label = app.core.strings.go_live.clone();
     let mut ui = Simulator::new(app.view_operator());
     ui.click(&*label).unwrap();
     assert!(

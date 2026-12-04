@@ -342,6 +342,12 @@ pub struct Strings {
     pub sc_new_program: String,
     pub sc_rename: String,
     pub sc_add_to_program: String,
+    pub cancel: String,
+    pub program_one_point: String,
+    pub program_slides_fmt: String,
+    pub program_one_slide: String,
+    pub program_kind_sound: String,
+    pub program_kind_pptx: String,
 }
 
 impl Strings {
@@ -633,6 +639,12 @@ impl Strings {
             &self.sc_new_program,
             &self.sc_rename,
             &self.sc_add_to_program,
+            &self.cancel,
+            &self.program_one_point,
+            &self.program_slides_fmt,
+            &self.program_one_slide,
+            &self.program_kind_sound,
+            &self.program_kind_pptx,
         ]
     }
 
@@ -903,7 +915,7 @@ impl Strings {
             program_new: "New program".into(),
             program_rename: "Rename".into(),
             program_delete: "Delete".into(),
-            program_delete_ask_fmt: "Delete “{}” with {} points?".into(),
+            program_delete_ask_fmt: "Delete “{}” with {}?".into(),
             program_default_name: "Program".into(),
             program_screen: "While it plays show".into(),
             screen_black: "Black".into(),
@@ -915,6 +927,12 @@ impl Strings {
             sc_new_program: "New program".into(),
             sc_rename: "Rename the program".into(),
             sc_add_to_program: "Add to the program".into(),
+            cancel: "Cancel".into(),
+            program_one_point: "1 point".into(),
+            program_slides_fmt: "{} slides".into(),
+            program_one_slide: "1 slide".into(),
+            program_kind_sound: "Sound".into(),
+            program_kind_pptx: "Presentation".into(),
         }
     }
 
@@ -1185,7 +1203,7 @@ impl Strings {
             program_new: "Nuovo programma".into(),
             program_rename: "Rinomina".into(),
             program_delete: "Elimina".into(),
-            program_delete_ask_fmt: "Eliminare “{}” con {} punti?".into(),
+            program_delete_ask_fmt: "Eliminare “{}” con {}?".into(),
             program_default_name: "Programma".into(),
             program_screen: "Durante la riproduzione mostra".into(),
             screen_black: "Nero".into(),
@@ -1197,6 +1215,12 @@ impl Strings {
             sc_new_program: "Nuovo programma".into(),
             sc_rename: "Rinomina il programma".into(),
             sc_add_to_program: "Aggiungi al programma".into(),
+            cancel: "Annulla".into(),
+            program_one_point: "1 punto".into(),
+            program_slides_fmt: "{} diapositive".into(),
+            program_one_slide: "1 diapositiva".into(),
+            program_kind_sound: "Audio".into(),
+            program_kind_pptx: "Presentazione".into(),
         }
     }
 
@@ -1467,7 +1491,7 @@ impl Strings {
             program_new: "Program nou".into(),
             program_rename: "Redenumește".into(),
             program_delete: "Șterge".into(),
-            program_delete_ask_fmt: "Ștergi „{}” cu {} puncte?".into(),
+            program_delete_ask_fmt: "Ștergi „{}” cu {}?".into(),
             program_default_name: "Program".into(),
             program_screen: "În timpul redării arată".into(),
             screen_black: "Negru".into(),
@@ -1479,6 +1503,12 @@ impl Strings {
             sc_new_program: "Program nou".into(),
             sc_rename: "Redenumește programul".into(),
             sc_add_to_program: "Adaugă la program".into(),
+            cancel: "Anulează".into(),
+            program_one_point: "1 punct".into(),
+            program_slides_fmt: "{} diapozitive".into(),
+            program_one_slide: "1 diapozitiv".into(),
+            program_kind_sound: "Sunet".into(),
+            program_kind_pptx: "Prezentare".into(),
         }
     }
 }

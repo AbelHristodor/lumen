@@ -310,7 +310,10 @@ fn an_empty_deck_shows_the_drop_hint_and_add_files() {
     let app = app();
     let mut ui = Simulator::new(app.view_operator());
     let s = &app.core.strings;
-    assert!(ui.find(&*s.media_add).is_ok());
+    // Add files is an icon button. Its name is in the tooltip.
+    let add_files =
+        iced_test::selector::id(iced::widget::Id::new(sda_app::view::program::ADD_FILES_ID));
+    assert!(ui.find(add_files).is_ok());
     assert!(ui.find(&*s.program_empty).is_ok());
     assert!(ui.find(&*s.play).is_err());
     assert!(ui.find(&*s.videos_download.to_uppercase()).is_err());
@@ -342,7 +345,11 @@ fn clicking_a_row_selects_it() {
 fn the_clear_button_asks_before_it_clears() {
     let mut app = abc();
     let mut ui = Simulator::new(app.view_operator());
-    ui.click(&*app.core.strings.media_clear).unwrap();
+    // Clear is an icon button until it asks.
+    ui.click(iced_test::selector::id(iced::widget::Id::new(
+        sda_app::view::program::CLEAR_ID,
+    )))
+    .unwrap();
     let msgs = ui.into_messages().collect();
     drain(&mut app, msgs);
     let mut ui = Simulator::new(app.view_operator());

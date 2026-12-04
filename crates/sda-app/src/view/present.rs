@@ -115,7 +115,13 @@ fn search_panel(app: &App) -> Element<'_, Msg> {
                     .and_then(|l| l.abbreviation.as_deref())
                     .unwrap_or(hymn.library.as_str())
             });
-            list = list.push(hymn_row(hymn, p.selected == Some(pos), tag, pos));
+            list = list.push(hymn_row(
+                hymn,
+                p.selected == Some(pos),
+                tag,
+                pos,
+                &app.core.strings.program_add_to,
+            ));
         }
     }
     let results = scrollable(container(list).padding(iced::Padding::ZERO.right(SCROLL_GUTTER)))
@@ -143,6 +149,7 @@ fn hymn_row<'a>(
     selected: bool,
     tag: Option<&'a str>,
     pos: usize,
+    add_label: &'a str,
 ) -> Element<'a, Msg> {
     let number = text(hymn.number.clone().unwrap_or_default())
         .size(14)
@@ -175,14 +182,20 @@ fn hymn_row<'a>(
         .width(Fill)
         .style(ui_theme::list_row(selected))
         .on_press(Msg::Select(pos));
-    // shortcut: a text plus, the icon font has no plus glyph. Subset one in if it reads poorly.
-    let add = button(text("+").size(16).font(ui_theme::BOLD).center())
+    let add = button(icon::icon(Icon::Plus, 15.0))
         .height(ROW_H)
-        .padding([0, 8])
-        .style(ui_theme::ghost_button)
+        .padding([0, 10])
+        .style(ui_theme::quiet_button)
         .on_press(Msg::Program(ProgramMsg::AddPoint(program::hymn_point(
             hymn,
         ))));
+    let add = iced::widget::tooltip(
+        add,
+        container(text(add_label).size(12))
+            .padding(6)
+            .style(ui_theme::card),
+        iced::widget::tooltip::Position::Left,
+    );
     row![open, container(add).id(add_id(pos))]
         .spacing(2)
         .align_y(Alignment::Center)

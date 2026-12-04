@@ -530,9 +530,16 @@ fn preview_pane(app: &App) -> Element<'_, Msg> {
         (count > 0 && crate::state::bible::selection_point(app).is_some())
             .then_some(Msg::AddToProgram),
     );
-    let actions = row![counter, space::horizontal(), clear, add, present]
-        .spacing(ui_theme::SPACING / 2.0)
-        .align_y(Alignment::Center);
+    // Two rows, so Present never leaves a narrow card.
+    let actions = column![
+        row![counter, space::horizontal(), clear]
+            .spacing(ui_theme::SPACING / 2.0)
+            .align_y(Alignment::Center),
+        row![space::horizontal(), add, present]
+            .spacing(ui_theme::SPACING / 2.0)
+            .align_y(Alignment::Center),
+    ]
+    .spacing(ui_theme::SPACING / 2.0);
     let mut col = column![heading(&s.preview), frame, actions].spacing(ui_theme::SPACING);
     if st.text_mode {
         let results = Column::with_children(st.results.iter().map(|(r, verse)| {

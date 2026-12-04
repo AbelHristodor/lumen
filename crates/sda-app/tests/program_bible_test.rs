@@ -344,7 +344,7 @@ fn a_bible_point_previews_its_page_with_the_live_theme() {
     let first = sda_app::state::program::preview_scene(&app).expect("page 1");
     let mut ui = iced_test::Simulator::new(app.view_operator());
     assert!(
-        ui.find("MINI · 2").is_ok(),
+        ui.find("Bible · MINI · 2 slides").is_ok(),
         "the version and the slide count"
     );
     ui.click("2").expect("the thumbnail of page 2");

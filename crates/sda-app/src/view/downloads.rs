@@ -5,11 +5,18 @@ use crate::app::App;
 use crate::msg::{DownloadsMsg, Msg};
 use crate::state::downloads::{self, Phase};
 use crate::ui_theme;
+use crate::view::program::short_name;
+use crate::view::shell::shorten;
 use crate::widgets::card::card;
 use iced::widget::{
     Column, button, column, container, image, progress_bar, row, space, text, text_input,
 };
 use iced::{Alignment, Element, Fill, Shrink};
+
+/// Longest download title and path before the ellipsis. The path is cut
+/// in the middle so the file name stays.
+const TITLE_CHARS: usize = 80;
+const PATH_CHARS: usize = 90;
 
 /// The Downloads section of Settings: its heading, the downloader, the history.
 pub fn section(app: &App) -> Column<'_, Msg> {
@@ -179,17 +186,21 @@ fn history(app: &App) -> Element<'_, Msg> {
         rows = rows.push(
             row![
                 column![
-                    text(&rec.title).size(13),
+                    text(shorten(&rec.title, TITLE_CHARS))
+                        .size(13)
+                        .wrapping(text::Wrapping::None),
                     text(format!(
                         "{}  ·  {}",
                         ymd(rec.at),
-                        rec.path.to_string_lossy()
+                        short_name(&rec.path.to_string_lossy(), PATH_CHARS)
                     ))
                     .size(11)
-                    .color(ui_theme::palette().muted),
+                    .color(ui_theme::palette().muted)
+                    .wrapping(text::Wrapping::None),
                 ]
                 .spacing(2)
-                .width(Fill),
+                .width(Fill)
+                .clip(true),
                 add,
                 ghost(
                     &s.videos_reveal,

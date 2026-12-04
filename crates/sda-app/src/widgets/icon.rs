@@ -27,6 +27,16 @@ pub enum Icon {
     History,
     BookOpen,
     CornerDownLeft,
+    Plus,
+    Check,
+    ChevronDown,
+    TriangleAlert,
+    Music,
+    Image,
+    Film,
+    Presentation,
+    Volume,
+    Trash,
 }
 
 impl Icon {
@@ -50,6 +60,16 @@ impl Icon {
             Icon::History => 0xe1f5,
             Icon::BookOpen => 0xe05f,
             Icon::CornerDownLeft => 0xe0a1,
+            Icon::Plus => 0xe13d,
+            Icon::Check => 0xe06c,
+            Icon::ChevronDown => 0xe06d,
+            Icon::TriangleAlert => 0xe193,
+            Icon::Music => 0xe122,
+            Icon::Image => 0xe0f6,
+            Icon::Film => 0xe0d0,
+            Icon::Presentation => 0xe4ae,
+            Icon::Volume => 0xe1ab,
+            Icon::Trash => 0xe18e,
         };
         char::from_u32(c).expect("private use codepoint")
     }

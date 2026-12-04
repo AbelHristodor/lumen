@@ -278,7 +278,7 @@ fn go_live_is_disabled_on_a_missing_row() {
         vec![hymn, sound_keep(dir.path().join("old.mp3"))],
     );
     assert_eq!(missing(&app), [false, true]);
-    let label = app.core.strings.bible_present_selected.clone();
+    let label = app.core.strings.go_live.clone();
     let _ = app.update(v(ProgramMsg::Select(0)));
     let mut ui = Simulator::new(app.view_operator());
     ui.click(&*label).expect("the go live button");

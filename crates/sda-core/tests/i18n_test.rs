@@ -57,7 +57,7 @@ fn italian_and_romanian_are_translated_not_copied() {
 
 #[test]
 fn field_count_matches_struct() {
-    assert_eq!(Strings::for_language(Language::En).as_fields().len(), 277);
+    assert_eq!(Strings::for_language(Language::En).as_fields().len(), 283);
 }
 
 #[test]

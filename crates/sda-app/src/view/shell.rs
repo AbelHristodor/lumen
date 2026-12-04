@@ -173,9 +173,14 @@ fn status_chips(app: &App) -> Element<'_, Msg> {
         && crate::state::program::removal_toast(app).is_none()
     {
         chips = chips.push(chip(
-            text(shorten(toast, CHIP_CHARS))
-                .size(13)
-                .wrapping(text::Wrapping::None),
+            row![
+                icon(Icon::Check, 13.0).color(ui_theme::palette().success),
+                text(shorten(toast, CHIP_CHARS))
+                    .size(13)
+                    .wrapping(text::Wrapping::None),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
         ));
     }
     // A healthy idle library needs no chip. Settings still shows its state.
