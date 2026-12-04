@@ -42,6 +42,7 @@ pub fn show(app: &App) -> Element<'_, Msg> {
 }
 
 /// The slide numbers of a row: `3`, `4-9`, or nothing for no slides.
+/// The digit keys jump to them while the row is live.
 pub fn slide_label(range: std::ops::Range<usize>) -> String {
     match range.len() {
         0 => String::new(),
@@ -93,7 +94,7 @@ fn deck(app: &App) -> Element<'_, Msg> {
     } else {
         &s.media_clear
     };
-    let can_clear = !v.deck.is_empty() && !program::deck_live(app);
+    let can_clear = !v.deck.is_empty();
     let clear = button(text(clear_label).size(13).wrapping(text::Wrapping::None))
         .padding([6, 12])
         .style(ui_theme::ghost_button)
@@ -112,16 +113,11 @@ fn deck(app: &App) -> Element<'_, Msg> {
     } else {
         let mut rows = column![].spacing(4);
         let live = program::live_item(app);
-        let mut start = 0;
         let labels: Vec<String> = v
             .deck
             .items()
             .iter()
-            .map(|item| {
-                let range = start..start + item.slides.len();
-                start = range.end;
-                slide_label(range)
-            })
+            .map(|item| slide_label(0..item.slides.len()))
             .collect();
         // The number column is as wide as the longest number, so the
         // thumbnails line up and sit close to it.
@@ -168,11 +164,12 @@ fn deck_row<'a>(
     };
     let name_chars = ((TEXT_ROOM - num_w) / NAME_CHAR_W) as usize;
     let name = short_name(&item.name(), name_chars);
-    let mut meta = column![text(name).size(13).wrapping(text::Wrapping::None)]
-        .spacing(2)
-        .width(Fill)
-        .clip(true);
     let is_live = live == Some(i);
+    let mut name = text(name).size(13).wrapping(text::Wrapping::None);
+    if !is_live && v.done.contains(&item.id) {
+        name = name.color(muted);
+    }
+    let mut meta = column![name].spacing(2).width(Fill).clip(true);
     if let Some(e) = item.error.as_ref().or(item.note.as_ref()) {
         let danger = ui_theme::theme().palette().danger;
         meta = meta.push(
@@ -227,13 +224,13 @@ fn deck_row<'a>(
     let area = mouse_area(body)
         .on_press(Msg::Program(ProgramMsg::Press(i)))
         .on_enter(Msg::Program(ProgramMsg::Enter(i)))
-        .on_double_click(Msg::Program(ProgramMsg::PresentFrom(i)))
+        .on_double_click(Msg::Program(ProgramMsg::GoLiveAt(i)))
         .interaction(cursor);
     let remove = iced::widget::tooltip(
         button(icon(Icon::X, 13.0))
             .padding(6)
             .style(ui_theme::ghost_button)
-            .on_press_maybe((!is_live).then_some(Msg::Program(ProgramMsg::Remove(i)))),
+            .on_press(Msg::Program(ProgramMsg::Remove(i))),
         container(text(&s.remove).size(12))
             .padding(6)
             .style(ui_theme::card),
@@ -297,7 +294,7 @@ fn preview(app: &App) -> Element<'_, Msg> {
     ))
     .padding([6, 14])
     .style(ui_theme::accent_button)
-    .on_press_maybe(has_slides.then_some(Msg::Program(ProgramMsg::Present)));
+    .on_press_maybe(has_slides.then_some(Msg::Program(ProgramMsg::GoLive)));
     col = col.push(row![space::horizontal(), present]);
     card(col).width(Fill).height(Fill).into()
 }

@@ -1,9 +1,8 @@
-//! The media deck. An ordered list of files that flattens into the slides
-//! of one presentation. Pure, no I/O.
+//! The media deck. An ordered list of files. Each item goes live as its
+//! own presentation. Pure, no I/O.
 
 use crate::media::Kind;
 use crate::resolve::SlideContent;
-use std::ops::Range;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -103,34 +102,5 @@ impl Deck {
     pub fn reorder(&mut self, ids: &[u64]) {
         self.items
             .sort_by_key(|i| ids.iter().position(|id| *id == i.id).unwrap_or(usize::MAX));
-    }
-
-    /// Every slide of every item, in deck order.
-    pub fn slides(&self) -> Vec<SlideContent> {
-        self.items.iter().flat_map(|i| i.slides.clone()).collect()
-    }
-
-    /// The slide indexes of item `item`. Empty at the end for a bad index.
-    pub fn slide_range(&self, item: usize) -> Range<usize> {
-        let start: usize = self.items.iter().take(item).map(|i| i.slides.len()).sum();
-        let len = self.items.get(item).map_or(0, |i| i.slides.len());
-        start..start + len
-    }
-
-    pub fn item_of_slide(&self, slide: usize) -> Option<usize> {
-        (0..self.items.len()).find(|i| self.slide_range(*i).contains(&slide))
-    }
-
-    /// The item id and the page inside it for slide `slide`.
-    pub fn position_of(&self, slide: usize) -> Option<(u64, usize)> {
-        let item = self.item_of_slide(slide)?;
-        Some((self.items[item].id, slide - self.slide_range(item).start))
-    }
-
-    /// The slide index of page `page` of item `id`. A page past the end
-    /// gives the last page. `None` when the item has no slides.
-    pub fn slide_at(&self, id: u64, page: usize) -> Option<usize> {
-        let range = self.slide_range(self.index_of(id)?);
-        (!range.is_empty()).then(|| range.start + page.min(range.len() - 1))
     }
 }

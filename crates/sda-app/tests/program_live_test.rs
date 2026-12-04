@@ -1,4 +1,4 @@
-//! Live state with a media deck: one player, opened when its slide is
+//! Live state with a program point: one player, opened when its slide is
 //! current.
 
 use sda_app::{App, Msg};
@@ -11,7 +11,7 @@ use std::time::Instant;
 
 fn deck(slides: Vec<SlideContent>) -> Presentation {
     let mut p = Presentation::default();
-    p.load("deck".into(), None, slides, Source::Deck);
+    p.load("deck".into(), None, slides, Source::Program);
     p
 }
 

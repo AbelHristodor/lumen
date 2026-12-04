@@ -37,8 +37,8 @@ pub enum ProgramMsg {
     RemoveSelected,
     /// Empty the deck. The first press asks, the second clears.
     Clear,
-    /// Send the deck live starting at this item.
-    PresentFrom(usize),
+    /// Put this item live as its own presentation.
+    GoLiveAt(usize),
     /// The decoded image of the item with this id.
     ImageLoaded(u64, Result<LoadedImage, String>),
     /// Duration and one frame of the video with this id. A sound has no frame.
@@ -70,6 +70,10 @@ pub enum ProgramMsg {
     MusicTick,
     /// Unload the music. The sound stops and its row stays in the deck.
     MusicClose,
-    /// Send the deck live starting at the selected item.
-    Present,
+    /// Put the selected item live.
+    GoLive,
+    /// Go live on the next point after the live point.
+    NextPoint,
+    /// Go live on the point before the live point.
+    PrevPoint,
 }

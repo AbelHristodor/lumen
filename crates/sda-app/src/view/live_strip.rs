@@ -5,7 +5,7 @@ use crate::app::App;
 use crate::displays;
 use crate::msg::{Msg, ProgramMsg};
 use crate::shortcuts::Action;
-use crate::state::program::music_player;
+use crate::state::program::{self, music_player};
 use crate::state::projector::{self, Target};
 use crate::ui_theme;
 use crate::view::program::short_name;
@@ -70,6 +70,15 @@ pub fn show(app: &App) -> Element<'_, Msg> {
                 .push(one_line(text(" · ").size(12).color(pal.muted)));
         }
         sub = sub.push(one_line(text(counter).size(12).color(pal.muted)));
+        if let Some(i) = program::live_item(app) {
+            let place = s
+                .program_place_fmt
+                .replacen("{}", &(i + 1).to_string(), 1)
+                .replacen("{}", &app.program.deck.len().to_string(), 1);
+            sub = sub
+                .push(one_line(text(" · ").size(12).color(pal.muted)))
+                .push(one_line(text(place).size(12).color(pal.muted)));
+        }
         column![
             container(one_line(text(live.present.title.clone()).size(15)))
                 .width(Fill)
@@ -114,6 +123,16 @@ pub fn show(app: &App) -> Element<'_, Msg> {
             labeled_end(Icon::ChevronRight, &s.next_slide, 13.0, Some(Action::Next)),
             when(Msg::LiveNext)
         ),
+        // Its own width, so Prev and Next share what is left.
+        button(labeled(
+            None,
+            &s.program_next_point,
+            13.0,
+            Some(Action::NextPoint)
+        ))
+        .padding([6, 10])
+        .style(ui_theme::ghost_button)
+        .on_press(Msg::Program(ProgramMsg::NextPoint)),
     ]
     .spacing(gap);
     let screen = row![

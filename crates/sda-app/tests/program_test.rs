@@ -1,9 +1,10 @@
-//! The media deck of the Media tab: add, select, remove, clear, present
-//! and how a live deck follows edits.
+//! The deck of the Program tab: add, select, remove, clear, go live one
+//! point at a time and how the live point follows edits.
 
 use iced_test::Simulator;
 use sda_app::msg::ProgramMsg;
 use sda_app::msg::program::LoadedImage;
+use sda_app::state::program::live_item;
 use sda_app::{App, Msg, Tab};
 use sda_core::present::Source;
 use std::path::PathBuf;
@@ -73,58 +74,167 @@ fn a_failed_image_keeps_its_row_and_gives_no_slide() {
         app.program.deck.items()[0].error.as_deref(),
         Some("bad file")
     );
-    assert_eq!(app.program.deck.slides().len(), 2);
+    assert!(app.program.deck.items()[0].slides.is_empty());
+}
+
+fn title(app: &App) -> &str {
+    &app.live.present.title
 }
 
 #[test]
-fn present_sends_the_deck_live_from_the_selected_item() {
+fn go_live_shows_only_the_slides_of_that_point() {
     let mut app = abc();
     let _ = app.update(v(ProgramMsg::Select(1)));
-    let _ = app.update(v(ProgramMsg::Present));
-    assert_eq!(app.live.present.source, Source::Deck);
-    assert_eq!(app.live.present.slide_count(), 3);
-    assert_eq!(app.live.present.index, 1);
-    assert_eq!(app.live.present.title, "b.jpg");
+    let _ = app.update(v(ProgramMsg::GoLive));
+    assert_eq!(app.live.present.source, Source::Program);
+    assert_eq!(app.live.present.slide_count(), 1);
+    assert_eq!(title(&app), "b.jpg");
+    assert_eq!(app.live.present.point, Some(app.program.deck.items()[1].id));
 }
 
 #[test]
-fn the_selection_and_the_title_follow_the_live_slide() {
+fn right_on_the_last_slide_stays_on_the_point() {
     let mut app = abc();
-    let _ = app.update(v(ProgramMsg::PresentFrom(0)));
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
     let _ = app.update(Msg::LiveNext);
-    assert_eq!(app.program.selected, Some(1));
-    assert_eq!(app.live.present.title, "b.jpg");
-    let _ = app.update(Msg::LiveJump(3));
-    assert_eq!(app.program.selected, Some(2));
-    assert_eq!(app.live.present.title, "c.jpg");
+    assert_eq!(title(&app), "a.jpg");
+    assert_eq!(app.program.selected, Some(0));
+    assert_eq!(live_item(&app), Some(0));
 }
 
 #[test]
-fn the_live_item_cannot_be_removed_and_clear_is_off_while_live() {
+fn next_point_walks_the_program_and_stops_at_the_end() {
     let mut app = abc();
-    let _ = app.update(v(ProgramMsg::PresentFrom(1)));
+    let ids = app.program.deck.ids();
+    for want in ["a.jpg", "b.jpg", "c.jpg"] {
+        let _ = app.update(v(ProgramMsg::NextPoint));
+        assert_eq!(title(&app), want);
+    }
+    assert_eq!(app.program.done, [ids[0], ids[1]].into_iter().collect());
+    assert_eq!(app.program.selected, Some(2));
+    let _ = app.update(v(ProgramMsg::NextPoint));
+    assert_eq!(title(&app), "c.jpg");
+    assert_eq!(app.program.place, Some(ids[2]));
+}
+
+#[test]
+fn next_point_on_an_empty_program_does_nothing() {
+    let mut app = app();
+    let _ = app.update(v(ProgramMsg::NextPoint));
+    let _ = app.update(v(ProgramMsg::PrevPoint));
+    assert!(!app.live.present.is_loaded());
+    assert_eq!(app.program.place, None);
+}
+
+#[test]
+fn next_point_skips_a_point_that_failed() {
+    let mut app = abc();
+    let b = app.program.deck.items()[1].id;
+    let _ = app.update(v(ProgramMsg::ImageLoaded(b, Err("bad file".into()))));
+    let _ = app.update(v(ProgramMsg::NextPoint));
+    assert_eq!(title(&app), "a.jpg");
+    let _ = app.update(v(ProgramMsg::NextPoint));
+    assert_eq!(title(&app), "c.jpg");
+}
+
+#[test]
+fn removing_the_live_point_keeps_the_projector_and_next_takes_the_follower() {
+    let mut app = abc();
+    let _ = app.update(v(ProgramMsg::GoLiveAt(1)));
     let _ = app.update(v(ProgramMsg::Remove(1)));
-    assert_eq!(app.program.deck.len(), 3);
-    let _ = app.update(v(ProgramMsg::Clear));
-    let _ = app.update(v(ProgramMsg::Clear));
-    assert_eq!(app.program.deck.len(), 3);
-    // Removing the item before it keeps the live slide on screen.
+    assert_eq!(title(&app), "b.jpg");
+    assert!(app.live.present.is_loaded());
+    assert_eq!(names(&app), ["a.jpg", "c.jpg"]);
+    assert_eq!(live_item(&app), None);
+    let _ = app.update(v(ProgramMsg::NextPoint));
+    assert_eq!(title(&app), "c.jpg");
+}
+
+#[test]
+fn removing_the_first_live_point_starts_next_point_over() {
+    let mut app = abc();
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
     let _ = app.update(v(ProgramMsg::Remove(0)));
-    assert_eq!(names(&app), ["b.jpg", "c.jpg"]);
-    assert_eq!(app.live.present.index, 0);
-    assert_eq!(app.live.present.slide_count(), 2);
+    assert_eq!(app.program.place, None);
+    let _ = app.update(v(ProgramMsg::NextPoint));
+    assert_eq!(title(&app), "b.jpg");
+}
+
+#[test]
+fn a_live_point_that_fails_keeps_the_projector() {
+    let mut app = abc();
+    let _ = app.update(v(ProgramMsg::GoLiveAt(1)));
+    let b = app.program.deck.items()[1].id;
+    let _ = app.update(v(ProgramMsg::ImageLoaded(b, Err("bad file".into()))));
+    assert!(app.live.present.is_loaded());
+    assert_eq!(title(&app), "b.jpg");
+}
+
+#[test]
+fn prev_point_goes_back_one() {
+    let mut app = abc();
+    let _ = app.update(v(ProgramMsg::GoLiveAt(2)));
+    let _ = app.update(v(ProgramMsg::PrevPoint));
+    assert_eq!(title(&app), "b.jpg");
+    assert_eq!(app.program.selected, Some(1));
+    let _ = app.update(v(ProgramMsg::PrevPoint));
+    let _ = app.update(v(ProgramMsg::PrevPoint));
+    assert_eq!(title(&app), "a.jpg", "the first point stays");
+}
+
+#[test]
+fn clear_works_while_a_point_is_live() {
+    let mut app = abc();
+    let _ = app.update(v(ProgramMsg::GoLiveAt(1)));
+    let _ = app.update(v(ProgramMsg::Clear));
+    let _ = app.update(v(ProgramMsg::Clear));
+    assert!(app.program.deck.is_empty());
+    assert_eq!(title(&app), "b.jpg");
+    assert_eq!(app.program.place, None);
+}
+
+#[test]
+fn a_hymn_from_the_hymns_tab_does_not_move_the_place() {
+    let mut app = abc();
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    let _ = app.update(Msg::Tab(Tab::Hymns));
+    let _ = app.update(Msg::Select(0));
+    let _ = app.update(Msg::GoLive);
+    assert!(matches!(app.live.present.source, Source::Hymn(_)));
+    assert_eq!(live_item(&app), None);
+    let _ = app.update(v(ProgramMsg::NextPoint));
+    assert_eq!(title(&app), "b.jpg");
+}
+
+#[test]
+fn the_live_strip_names_the_place() {
+    let mut app = abc();
+    let _ = app.update(v(ProgramMsg::GoLiveAt(1)));
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find("point 2 of 3").is_ok());
+}
+
+#[test]
+fn the_next_point_button_goes_live_on_the_next_point() {
+    let mut app = abc();
+    let mut ui = Simulator::new(app.view_operator());
+    ui.click(&*app.core.strings.program_next_point).unwrap();
+    let msgs = ui.into_messages().collect();
+    drain(&mut app, msgs);
+    assert_eq!(title(&app), "a.jpg");
 }
 
 #[test]
 fn a_deck_edit_while_live_keeps_the_slide_on_screen() {
     let mut app = abc();
-    let _ = app.update(v(ProgramMsg::PresentFrom(1)));
+    let _ = app.update(v(ProgramMsg::GoLiveAt(1)));
     let _ = app.update(v(ProgramMsg::MoveSelected(-1)));
     assert_eq!(names(&app), ["b.jpg", "a.jpg", "c.jpg"]);
-    assert_eq!(app.live.present.index, 0, "b.jpg is still on screen");
+    assert_eq!(title(&app), "b.jpg");
+    assert_eq!(live_item(&app), Some(0));
     assert_eq!(app.program.selected, Some(0));
     add(&mut app, &["d.jpg"]);
-    assert_eq!(app.live.present.slide_count(), 4);
+    assert_eq!(app.live.present.slide_count(), 1);
 }
 
 #[test]
@@ -142,7 +252,7 @@ fn clear_asks_once() {
 #[test]
 fn a_loaded_image_reaches_a_live_deck() {
     let mut app = abc();
-    let _ = app.update(v(ProgramMsg::PresentFrom(0)));
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
     let id = app.program.deck.items()[0].id;
     let _ = app.update(v(ProgramMsg::ImageLoaded(id, Ok(loaded()))));
     assert!(app.live.bitmaps.contains_key(&PathBuf::from("a.jpg")));
@@ -175,7 +285,7 @@ fn move_selection_clamps_at_both_ends() {
 fn a_note_on_the_live_item_is_cleared_again() {
     use sda_app::state::program::{clear_live_note, note_live};
     let mut app = abc();
-    let _ = app.update(v(ProgramMsg::PresentFrom(1)));
+    let _ = app.update(v(ProgramMsg::GoLiveAt(1)));
     note_live(&mut app, "Invalid data".into());
     assert_eq!(
         app.program.deck.items()[1].note.as_deref(),
@@ -307,11 +417,13 @@ fn a_press_without_a_move_is_a_plain_select() {
 #[test]
 fn a_drag_on_a_live_deck_keeps_the_slide_on_screen() {
     let mut app = abc();
-    let _ = app.update(v(ProgramMsg::PresentFrom(2)));
+    let _ = app.update(v(ProgramMsg::GoLiveAt(2)));
     let _ = app.update(v(ProgramMsg::Press(0)));
     let _ = app.update(v(ProgramMsg::Enter(2)));
     assert_eq!(names(&app), ["b.jpg", "c.jpg", "a.jpg"]);
-    assert_eq!(app.live.present.index, 1, "c.jpg is still on screen");
+    assert_eq!(title(&app), "c.jpg");
+    assert_eq!(app.live.present.slide_count(), 1);
+    assert_eq!(live_item(&app), Some(1));
 }
 
 #[test]
@@ -397,6 +509,30 @@ fn key(key: Key, modifiers: keyboard::Modifiers, tab: Tab) -> Option<Msg> {
         iced::window::Id::unique(),
         tab,
     )
+}
+
+#[test]
+fn the_point_keys_work_on_every_tab() {
+    let cmd = keyboard::Modifiers::COMMAND;
+    let none = keyboard::Modifiers::default();
+    for tab in Tab::ALL {
+        assert!(matches!(
+            key(Key::Named(Named::ArrowRight), cmd, tab),
+            Some(Msg::Program(ProgramMsg::NextPoint))
+        ));
+        assert!(matches!(
+            key(Key::Named(Named::ArrowLeft), cmd, tab),
+            Some(Msg::Program(ProgramMsg::PrevPoint))
+        ));
+    }
+    assert!(matches!(
+        key(Key::Named(Named::ArrowRight), none, Tab::Bible),
+        Some(Msg::LiveNext)
+    ));
+    assert!(matches!(
+        key(Key::Named(Named::ArrowLeft), none, Tab::Bible),
+        Some(Msg::LivePrev)
+    ));
 }
 
 #[test]
@@ -513,10 +649,10 @@ fn rendered(pages: usize) -> Vec<(PathBuf, Arc<image::RgbaImage>)> {
 #[test]
 fn a_parsed_pptx_adds_one_slide_per_page() {
     let (mut app, _, pages) = with_pptx();
-    assert_eq!(app.program.deck.slide_range(1), 1..1 + pages);
-    let _ = app.update(v(ProgramMsg::PresentFrom(1)));
-    assert_eq!(app.live.present.slide_count(), 1 + pages);
-    assert_eq!(app.live.present.index, 1);
+    assert_eq!(app.program.deck.items()[1].slides.len(), pages);
+    let _ = app.update(v(ProgramMsg::GoLiveAt(1)));
+    assert_eq!(app.live.present.slide_count(), pages);
+    assert_eq!(app.live.present.index, 0);
     assert!(matches!(
         app.live.present.current(),
         Some(SlideContent::Styled(_))
@@ -526,15 +662,16 @@ fn a_parsed_pptx_adds_one_slide_per_page() {
 #[test]
 fn rendered_pages_replace_the_parsed_ones_and_keep_the_live_page() {
     let (mut app, id, pages) = with_pptx();
-    let _ = app.update(v(ProgramMsg::PresentFrom(1)));
+    let _ = app.update(v(ProgramMsg::GoLiveAt(1)));
     let _ = app.update(Msg::LiveNext);
-    assert_eq!(app.live.present.index, 2);
+    assert_eq!(app.live.present.index, 1);
     let _ = app.update(v(ProgramMsg::PptxRendered(id, Ok(rendered(pages)))));
     assert!(matches!(
         app.program.deck.items()[1].slides[0],
         SlideContent::Bitmap(_)
     ));
-    assert_eq!(app.live.present.index, 2);
+    assert_eq!(app.live.present.slide_count(), pages);
+    assert_eq!(app.live.present.index, 1);
     assert!(matches!(
         app.live.present.current(),
         Some(SlideContent::Bitmap(p)) if p.ends_with("1.png")
@@ -566,7 +703,7 @@ fn a_pptx_that_cannot_be_parsed_keeps_its_row_with_the_error() {
         app.program.deck.items()[0].error.as_deref(),
         Some("read zip")
     );
-    assert!(app.program.deck.slides().is_empty());
+    assert!(app.program.deck.items()[0].slides.is_empty());
 }
 
 #[test]
@@ -629,34 +766,13 @@ fn two_rows_of_one_file_share_their_pages_until_both_are_gone() {
 }
 
 #[test]
-fn a_live_item_that_fails_shows_the_next_item_in_its_place() {
-    let mut app = abc();
-    let _ = app.update(v(ProgramMsg::PresentFrom(1)));
-    let id = app.program.deck.items()[1].id;
-    let _ = app.update(v(ProgramMsg::ImageLoaded(id, Err("bad file".into()))));
-    assert_eq!(app.live.present.index, 1);
-    assert_eq!(app.live.present.title, "c.jpg");
-    assert_eq!(app.program.selected, Some(2));
-}
-
-#[test]
-fn a_failed_last_live_item_shows_the_one_before() {
-    let mut app = abc();
-    let _ = app.update(v(ProgramMsg::PresentFrom(2)));
-    let id = app.program.deck.items()[2].id;
-    let _ = app.update(v(ProgramMsg::ImageLoaded(id, Err("bad file".into()))));
-    assert_eq!(app.live.present.index, 1);
-    assert_eq!(app.live.present.title, "b.jpg");
-}
-
-#[test]
 fn present_on_a_row_without_slides_puts_nothing_live() {
     let mut app = app();
     add(&mut app, &["a.jpg"]);
     let _ = app.update(v(ProgramMsg::FilesChosen(vec![pptx()])));
     let _ = app.update(v(ProgramMsg::Select(1)));
-    let _ = app.update(v(ProgramMsg::Present));
-    assert_ne!(app.live.present.source, Source::Deck);
+    let _ = app.update(v(ProgramMsg::GoLive));
+    assert_ne!(app.live.present.source, Source::Program);
     assert_eq!(app.live.present.slide_count(), 0);
 }
 
@@ -691,14 +807,14 @@ fn a_sound_probe_stores_the_duration_and_no_thumb() {
 #[test]
 fn deck_edits_that_keep_the_live_item_leave_the_selection_alone() {
     let mut app = abc();
-    let _ = app.update(v(ProgramMsg::PresentFrom(0)));
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
     let _ = app.update(v(ProgramMsg::Select(2)));
     let id = app.program.deck.items()[1].id;
     let _ = app.update(v(ProgramMsg::ImageLoaded(id, Ok(loaded()))));
     assert_eq!(app.program.selected, Some(2));
 
     let mut app = abc();
-    let _ = app.update(v(ProgramMsg::PresentFrom(2)));
+    let _ = app.update(v(ProgramMsg::GoLiveAt(2)));
     let _ = app.update(v(ProgramMsg::Remove(0)));
     assert_eq!(app.program.selected, Some(1));
 }

@@ -210,12 +210,12 @@ fn a_deck_of_a_photo_and_a_sound_goes_live_with_one_slide() {
     let _env = lock();
     let mut app = app();
     add(&mut app, &["a.jpg", "song.mp3"]);
-    let _ = app.update(v(ProgramMsg::PresentFrom(1)));
+    let _ = app.update(v(ProgramMsg::GoLiveAt(1)));
     assert!(
         !app.live.present.is_loaded(),
         "a sound row presents nothing"
     );
-    let _ = app.update(v(ProgramMsg::PresentFrom(0)));
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
     assert_eq!(app.live.present.slide_count(), 1);
 }
 
@@ -306,7 +306,7 @@ fn a_live_video_that_opens_late_pauses_the_music() {
     let _env = lock();
     let (mut app, p) = music_app();
     let _ = app.update(v(ProgramMsg::MusicToggle));
-    let _ = app.update(v(ProgramMsg::PresentFrom(2)));
+    let _ = app.update(v(ProgramMsg::GoLiveAt(2)));
     assert_eq!(p.state(), State::Playing, "the video is still opening");
     let _ = app.update(Msg::LiveVideoOpened(
         "clip.mp4".into(),
@@ -319,7 +319,7 @@ fn a_live_video_that_opens_late_pauses_the_music() {
 fn play_on_the_music_pauses_a_playing_video() {
     let _env = lock();
     let (mut app, p) = music_app();
-    let _ = app.update(v(ProgramMsg::PresentFrom(2)));
+    let _ = app.update(v(ProgramMsg::GoLiveAt(2)));
     let clip = player("clip.mp4");
     let _ = app.update(Msg::LiveVideoOpened("clip.mp4".into(), Ok(clip.clone())));
     assert_eq!(clip.state(), State::Playing);
@@ -332,7 +332,7 @@ fn play_on_the_music_pauses_a_playing_video() {
 fn space_and_the_end_of_a_blank_start_the_video_and_pause_the_music() {
     let _env = lock();
     let (mut app, p) = music_app();
-    let _ = app.update(v(ProgramMsg::PresentFrom(2)));
+    let _ = app.update(v(ProgramMsg::GoLiveAt(2)));
     let clip = player("clip.mp4");
     let _ = app.update(Msg::LiveVideoOpened("clip.mp4".into(), Ok(clip.clone())));
     let _ = app.update(v(ProgramMsg::MusicToggle));

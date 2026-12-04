@@ -175,7 +175,7 @@ fn enter_presents_on_present_and_bible_only() {
             window::Id::unique(),
             Tab::Program
         ),
-        Some(Msg::Program(sda_app::msg::ProgramMsg::Present))
+        Some(Msg::Program(sda_app::msg::ProgramMsg::GoLive))
     ));
     for tab in [Tab::Themes, Tab::Settings] {
         assert!(
@@ -690,7 +690,8 @@ fn a_video_presentation_has_one_slide_and_a_black_background() {
         slides: vec![SlideContent::Video(path)],
         index: 0,
         blank: false,
-        source: Source::Deck,
+        source: Source::Program,
+        point: None,
     });
     assert!(app.live.present.is_loaded());
     assert_eq!(app.live.present.slide_count(), 1);
@@ -726,7 +727,7 @@ fn live_video_plays_on_go_and_pauses_on_blank() {
         "clip.mp4".into(),
         None,
         vec![SlideContent::Video("clip.mp4".into())],
-        Source::Deck,
+        Source::Program,
     );
     app.live.go_deck(one, Some(player.clone()));
     assert_eq!(player.state(), State::Playing, "going live starts playback");

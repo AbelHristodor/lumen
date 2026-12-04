@@ -430,11 +430,11 @@ mod with_fake_ffmpeg {
     fn present_puts_the_same_player_live_and_enter_does_too() {
         let _env = env_lock();
         let (mut app, player) = opened_app();
-        let _ = app.update(Msg::Program(ProgramMsg::Present));
+        let _ = app.update(Msg::Program(ProgramMsg::GoLive));
         assert!(Arc::ptr_eq(app.live.player.as_ref().unwrap(), &player));
         assert_eq!(player.state(), State::Playing);
         assert_eq!(app.live.present.title, "clip.mp4");
-        assert_eq!(app.live.present.source, sda_core::present::Source::Deck);
+        assert_eq!(app.live.present.source, sda_core::present::Source::Program);
         // Enter on the Program tab is the same action.
         use iced::keyboard::{self, Key, key::Named};
         let enter = iced::Event::Keyboard(keyboard::Event::KeyPressed {
@@ -455,7 +455,7 @@ mod with_fake_ffmpeg {
                 iced::window::Id::unique(),
                 Tab::Program
             ),
-            Some(Msg::Program(ProgramMsg::Present))
+            Some(Msg::Program(ProgramMsg::GoLive))
         ));
         // Space pauses the live video, a second Space resumes it.
         let _ = app.update(Msg::LiveSpace);

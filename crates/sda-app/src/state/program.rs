@@ -9,7 +9,7 @@ use sda_core::deck::Deck;
 use sda_core::media::{self, Kind};
 use sda_core::present::{Presentation, Source};
 use sda_core::resolve::{ResolvedSlide, SlideContent, resolve};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -81,6 +81,10 @@ pub struct ProgramState {
     /// The resolved first page of the previewed pptx by item id and theme
     /// key, so the renderer sees one `Arc` and keeps its texture.
     preview_text: Mutex<Option<(PreviewKey, Arc<ResolvedSlide>)>>,
+    /// The item id of the live point, the last point that went live.
+    pub place: Option<u64>,
+    /// Item ids of the points that went live before the live point.
+    pub done: HashSet<u64>,
 }
 
 impl Default for ProgramState {
@@ -106,6 +110,8 @@ impl Default for ProgramState {
             scrub: None,
             music: None,
             preview_text: Mutex::new(None),
+            place: None,
+            done: HashSet::new(),
         }
     }
 }
@@ -173,17 +179,9 @@ pub fn renders(app: &App) -> (bool, usize) {
     (app.program.rendering, app.program.render_queue.len())
 }
 
-/// True while the media deck is what is live.
-pub fn deck_live(app: &App) -> bool {
-    app.live.present.source == Source::Deck
-}
-
-/// The deck item the live slide belongs to.
+/// The deck index of the item that is live.
 pub fn live_item(app: &App) -> Option<usize> {
-    if !deck_live(app) {
-        return None;
-    }
-    app.program.deck.item_of_slide(app.live.present.index)
+    app.program.deck.index_of(app.live.present.point?)
 }
 
 /// The frame the preview card draws for the selected item. `None` while
@@ -266,38 +264,30 @@ fn share_images(app: &mut App) {
     app.live.bitmaps.extend(images);
 }
 
-/// Change the deck through `f`. A live deck gets the new slides at once
-/// and keeps the slide on screen, found again by item and page.
-pub(super) fn edit_deck(app: &mut App, f: impl FnOnce(&mut Deck)) {
-    let live = deck_live(app);
-    let at = live
-        .then(|| app.program.deck.position_of(app.live.present.index))
-        .flatten();
+/// Change the deck through `f`. The live item hands new slides to the
+/// projector, such as the rendered pages of a pptx, on the same page.
+pub(super) fn edit(app: &mut App, f: impl FnOnce(&mut Deck)) {
+    let before = live_item(app).map(|i| app.program.deck.items()[i].slides.clone());
     f(&mut app.program.deck);
-    if !live {
+    let Some(i) = live_item(app) else {
         return;
-    }
-    let deck = &app.program.deck;
-    let found = at.and_then(|(id, page)| deck.slide_at(id, page));
-    // The live item lost its slides. The same index now shows the next item.
-    let index = found.unwrap_or(app.live.present.index);
-    let slides = deck.slides();
+    };
     share_images(app);
-    app.live.replace_slides(slides, index);
-    if found.is_none() {
-        follow_live(app);
+    let slides = app.program.deck.items()[i].slides.clone();
+    // A live item that failed keeps what the projector shows.
+    if before.as_ref() != Some(&slides) && !slides.is_empty() {
+        let index = app.live.present.index;
+        app.live.replace_slides(slides, index);
     }
 }
 
-/// After a live slide change on the deck. The selection, the Live strip
-/// title and the transport follow the live slide.
+/// After a live slide change of a point. The selection and the transport
+/// follow the live item.
 pub fn follow_live(app: &mut App) {
     let Some(i) = live_item(app) else {
         return;
     };
-    let item = &app.program.deck.items()[i];
-    let (name, path) = (item.name(), item.path.clone());
-    app.live.present.title = name;
+    let path = app.program.deck.items()[i].path.clone();
     let v = &mut app.program;
     v.selected = Some(i);
     v.scrub = None;
@@ -335,7 +325,7 @@ fn thumb_handle(img: &RgbaImage) -> image::Handle {
 /// Mark item `id` as failed. It keeps its row and loses its slides.
 fn fail(app: &mut App, id: u64, error: String) {
     log::warn!("media item failed to load: {error}");
-    edit_deck(app, |deck| {
+    edit(app, |deck| {
         if let Some(item) = deck.item_mut(id) {
             item.slides.clear();
             item.error = Some(error);
@@ -355,7 +345,7 @@ fn add(app: &mut App, paths: Vec<PathBuf>) -> Task<Msg> {
     }
     let mut ids = Vec::new();
     let mut skipped = 0;
-    edit_deck(app, |deck| {
+    edit(app, |deck| {
         for p in files {
             match media::kind_of(&p) {
                 Some(kind) => ids.push(deck.push(p, kind)),
@@ -490,18 +480,19 @@ fn in_use(deck: &Deck, path: &Path) -> bool {
     })
 }
 
-/// Remove row `i`. The live item stays.
+/// Remove row `i`. The projector keeps showing a live item.
 fn remove(app: &mut App, i: usize) -> Task<Msg> {
-    if live_item(app) == Some(i) {
-        return Task::none();
-    }
     let mut gone = None;
-    edit_deck(app, |deck| gone = deck.remove(i));
+    edit(app, |deck| gone = deck.remove(i));
     let Some(item) = gone else {
         return Task::none();
     };
     let v = &mut app.program;
     v.confirm_clear = false;
+    if v.place == Some(item.id) {
+        // Next point then takes the item that followed the removed one.
+        v.place = i.checked_sub(1).map(|j| v.deck.items()[j].id);
+    }
     if v.music.as_ref().is_some_and(|m| m.id == item.id) {
         v.music = None;
     }
@@ -536,24 +527,50 @@ fn remove(app: &mut App, i: usize) -> Task<Msg> {
     Task::none()
 }
 
-/// Send the deck live, starting at the first slide of item `item`.
-fn present_from(app: &mut App, item: usize) -> Task<Msg> {
-    let deck = &app.program.deck;
-    let slides = deck.slides();
-    let has_slides = deck.items().get(item).is_some_and(|i| !i.slides.is_empty());
-    if !has_slides {
+/// True when the item at `i` can go live.
+fn ready(deck: &Deck, i: usize) -> bool {
+    deck.items()
+        .get(i)
+        .is_some_and(|it| !it.slides.is_empty() && it.error.is_none())
+}
+
+/// Put item `item` live as its own presentation and make it the live point.
+pub fn go_live(app: &mut App, item: usize) -> Task<Msg> {
+    let v = &mut app.program;
+    if !ready(&v.deck, item) {
         return Task::none();
     }
-    let start = deck.slide_range(item).start.min(slides.len() - 1);
+    let it = &v.deck.items()[item];
+    let id = it.id;
     let mut p = Presentation::default();
-    p.load(String::new(), None, slides, Source::Deck);
-    p.jump(start + 1);
+    p.load(it.name(), None, it.slides.clone(), Source::Program);
+    p.point = Some(id);
+    if let Some(old) = v.place.replace(id)
+        && old != id
+    {
+        v.done.insert(old);
+    }
     share_images(app);
     let player = app.program.player.clone();
     app.live.go_deck(p, player);
     follow_live(app);
     let max = projector_size(app);
     crate::workers::live_video(&mut app.live, max)
+}
+
+/// Go live on the next ready item after the live point, or the one before.
+fn step_point(app: &mut App, forward: bool) -> Task<Msg> {
+    let deck = &app.program.deck;
+    let at = app.program.place.and_then(|id| deck.index_of(id));
+    let found = if forward {
+        (at.map_or(0, |i| i + 1)..deck.len()).find(|i| ready(deck, *i))
+    } else {
+        at.and_then(|i| (0..i).rev().find(|i| ready(deck, *i)))
+    };
+    match found {
+        Some(i) => go_live(app, i),
+        None => Task::none(),
+    }
 }
 
 pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
@@ -597,7 +614,7 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
                 return Task::none();
             };
             if from != to && to < v.deck.len() {
-                edit_deck(app, |deck| deck.move_item(from, to));
+                edit(app, |deck| deck.move_item(from, to));
                 app.program.selected = Some(to);
             }
         }
@@ -605,7 +622,7 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
         ProgramMsg::CancelDrag => {
             v.confirm_clear = false;
             if let Some(drag) = v.drag.take() {
-                edit_deck(app, |deck| deck.reorder(&drag.before));
+                edit(app, |deck| deck.reorder(&drag.before));
                 app.program.selected = app.program.deck.index_of(drag.id);
             }
         }
@@ -623,7 +640,7 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
                 return Task::none();
             };
             let to = (from as i64 + by as i64).clamp(0, v.deck.len() as i64 - 1) as usize;
-            edit_deck(app, |deck| deck.move_item(from, to));
+            edit(app, |deck| deck.move_item(from, to));
             app.program.selected = Some(to);
         }
         ProgramMsg::Remove(i) => return remove(app, i),
@@ -633,7 +650,7 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             }
         }
         ProgramMsg::Clear => {
-            if deck_live(app) || app.program.deck.is_empty() {
+            if app.program.deck.is_empty() {
                 return Task::none();
             }
             let v = &mut app.program;
@@ -655,6 +672,8 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             v.opening = false;
             v.error = None;
             v.music = None;
+            v.place = None;
+            v.done.clear();
         }
         ProgramMsg::ImageLoaded(id, result) => {
             v.loading = false;
@@ -664,8 +683,8 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
                         let path = v.deck.items()[i].path.clone();
                         v.images.insert(path, img.full);
                         v.thumbs.insert(id, thumb_handle(&img.thumb));
-                        // A live deck draws the image as soon as it is decoded.
-                        edit_deck(app, |_| {});
+                        // A live item draws the image as soon as it is decoded.
+                        edit(app, |_| {});
                     }
                 }
                 Err(e) => fail(app, id, e),
@@ -691,7 +710,7 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             v.loading = false;
             let render = match result {
                 Ok(slides) => {
-                    edit_deck(app, |deck| {
+                    edit(app, |deck| {
                         if let Some(item) = deck.item_mut(id) {
                             item.slides = slides.into_iter().map(SlideContent::Styled).collect();
                         }
@@ -716,7 +735,7 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
                     }
                     let pngs: Vec<PathBuf> = pages.iter().map(|(p, _)| p.clone()).collect();
                     v.images.extend(pages);
-                    edit_deck(app, |deck| {
+                    edit(app, |deck| {
                         if let Some(item) = deck.item_mut(id) {
                             item.slides = pngs.into_iter().map(SlideContent::Bitmap).collect();
                         }
@@ -837,11 +856,13 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             }
         }
         ProgramMsg::MusicClose => v.music = None,
-        ProgramMsg::Present => {
+        ProgramMsg::GoLive => {
             let i = v.selected.unwrap_or(0);
-            return present_from(app, i);
+            return go_live(app, i);
         }
-        ProgramMsg::PresentFrom(i) => return present_from(app, i),
+        ProgramMsg::GoLiveAt(i) => return go_live(app, i),
+        ProgramMsg::NextPoint => return step_point(app, true),
+        ProgramMsg::PrevPoint => return step_point(app, false),
     }
     Task::none()
 }

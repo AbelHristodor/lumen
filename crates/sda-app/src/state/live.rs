@@ -23,7 +23,7 @@ pub struct LiveState {
     pub video: Option<Arc<FrameSource>>,
     /// The player of the current video slide. Set by `go_deck` and
     /// `install_player`. Dropped when the slide changes, by `stop` and by
-    /// any `go`. The Media tab may share the Arc, so it is paused first.
+    /// any `go`. The Program tab may share the Arc, so it is paused first.
     pub player: Option<Arc<Player>>,
     /// Blank paused the live video. Only then does unblank resume it.
     paused_by_blank: bool,
@@ -204,8 +204,8 @@ impl LiveState {
         self.step(prev);
     }
 
-    /// Put a media deck live. `player` is taken when it plays the video of
-    /// the start slide, so a previewed video goes live where it stands.
+    /// Put a program point live. `player` is taken when it plays the video
+    /// of the first slide, so a previewed video goes live where it stands.
     pub fn go_deck(&mut self, presentation: Presentation, player: Option<Arc<Player>>) {
         self.go(presentation);
         let fits = match (&player, self.current_video()) {

@@ -23,39 +23,31 @@ fn an_image_and_a_video_are_one_slide_and_a_pptx_starts_empty() {
     d.push(PathBuf::from("a.jpg"), Kind::Image);
     d.push(PathBuf::from("b.mp4"), Kind::Video);
     d.push(PathBuf::from("c.pptx"), Kind::Pptx);
+    let slides: Vec<_> = d.items().iter().map(|i| i.slides.clone()).collect();
     assert_eq!(
-        d.slides(),
+        slides,
         vec![
-            SlideContent::Image(PathBuf::from("a.jpg")),
-            SlideContent::Video(PathBuf::from("b.mp4")),
+            vec![SlideContent::Image(PathBuf::from("a.jpg"))],
+            vec![SlideContent::Video(PathBuf::from("b.mp4"))],
+            vec![],
         ]
     );
     assert_eq!(d.items()[2].name(), "c.pptx");
 }
 
 #[test]
-fn a_sound_has_no_slide_and_the_deck_skips_it() {
+fn a_sound_has_no_slide() {
     let mut d = Deck::default();
     d.push(PathBuf::from("a.jpg"), Kind::Image);
     let id = d.push(PathBuf::from("song.mp3"), Kind::Audio);
     assert!(d.items()[d.index_of(id).unwrap()].slides.is_empty());
-    assert_eq!(
-        d.slides(),
-        vec![SlideContent::Image(PathBuf::from("a.jpg"))]
-    );
 }
 
 #[test]
-fn slides_flatten_in_item_order_with_ranges() {
+fn each_item_keeps_its_own_slides_in_item_order() {
     let d = deck();
-    assert_eq!(d.slides().len(), 5);
-    assert_eq!(d.slide_range(0), 0..1);
-    assert_eq!(d.slide_range(1), 1..2);
-    assert_eq!(d.slide_range(2), 2..5);
-    assert_eq!(d.slide_range(9), 5..5);
-    assert_eq!(d.item_of_slide(0), Some(0));
-    assert_eq!(d.item_of_slide(4), Some(2));
-    assert_eq!(d.item_of_slide(5), None);
+    let counts: Vec<usize> = d.items().iter().map(|i| i.slides.len()).collect();
+    assert_eq!(counts, [1, 1, 3]);
 }
 
 #[test]
@@ -90,21 +82,18 @@ fn reorder_restores_an_earlier_order() {
 }
 
 #[test]
-fn a_slide_keeps_its_place_through_a_move() {
+fn an_item_keeps_its_slides_through_a_move() {
     let mut d = deck();
-    let at = d.position_of(3).unwrap();
-    assert_eq!(at.1, 1, "second page of the pptx");
+    let id = d.items()[2].id;
     d.move_item(2, 0);
-    assert_eq!(d.slide_at(at.0, at.1), Some(1));
-    // A page past the end lands on the last page of the item.
-    assert_eq!(d.slide_at(at.0, 9), Some(2));
+    assert_eq!(d.index_of(id), Some(0));
+    assert_eq!(d.items()[0].slides.len(), 3);
 }
 
 #[test]
-fn an_item_without_slides_has_no_slide_position() {
+fn remove_takes_the_item_and_ignores_a_bad_index() {
     let mut d = Deck::default();
     let id = d.push(PathBuf::from("c.pptx"), Kind::Pptx);
-    assert_eq!(d.slide_at(id, 0), None);
     assert_eq!(d.remove(0).map(|i| i.id), Some(id));
     assert!(d.is_empty());
     assert!(d.remove(0).is_none());
