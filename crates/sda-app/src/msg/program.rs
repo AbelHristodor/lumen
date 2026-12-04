@@ -103,4 +103,8 @@ pub enum ProgramMsg {
     /// Ask before the open program is deleted.
     DeleteAsk,
     DeleteConfirm,
+    /// The add box text.
+    Query(String),
+    /// Add the add box result at this index.
+    ResultPick(usize),
 }

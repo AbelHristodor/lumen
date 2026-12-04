@@ -3,12 +3,12 @@
 
 use crate::app::App;
 use crate::msg::{Msg, ProgramMsg};
-use crate::shortcuts::Action;
+use crate::shortcuts::{self, Action};
 use crate::state::present::{self, MAX_THUMBS};
 use crate::state::program;
 use crate::ui_theme;
 use crate::widgets::card::card;
-use crate::widgets::hint::labeled;
+use crate::widgets::hint::{self, labeled};
 use crate::widgets::icon::{Icon, icon};
 use crate::widgets::scene_view::{key, scene_view};
 use crate::widgets::segmented::segmented_on_card;
@@ -36,6 +36,8 @@ const TEXT_ROOM: f32 = DECK_W - 24.0 - 10.0 - 4.0 - 26.0 - 12.0 - 64.0 - 12.0;
 const NAME_CHAR_W: f32 = 7.2;
 /// Container id of the name and the screen switch a sound row shows in the preview.
 pub const SOUND_PREVIEW_ID: &str = "media-sound-preview";
+/// Text input id of the add box.
+pub const ADD_ID: &str = "program-add";
 
 pub fn show(app: &App) -> Element<'_, Msg> {
     let page: Element<'_, Msg> = row![deck(app), preview(app)]
@@ -260,7 +262,11 @@ fn deck(app: &App) -> Element<'_, Msg> {
             .height(Fill)
             .into()
     };
-    let mut col = column![head, body].spacing(ui_theme::SPACING);
+    let body = match add_results(app) {
+        Some(list) => stack![body, list].into(),
+        None => body,
+    };
+    let mut col = column![head, add_field(app), body].spacing(ui_theme::SPACING);
     if v.skipped > 0 {
         let line = s.media_skipped_fmt.replace("{}", &v.skipped.to_string());
         col = col.push(text(line).size(12).color(muted));
@@ -275,6 +281,66 @@ fn deck(app: &App) -> Element<'_, Msg> {
         ui_theme::card
     };
     card(col).width(DECK_W).height(Fill).style(style).into()
+}
+
+/// The add box field with the key pill of the search shortcut.
+fn add_field(app: &App) -> Element<'_, Msg> {
+    let add = &app.program.add;
+    let field = text_input(&app.core.strings.program_add_hint, &add.query)
+        .id(ADD_ID)
+        .on_input(|t| p(ProgramMsg::Query(t)))
+        .on_submit(p(ProgramMsg::ResultPick(add.at)))
+        .icon(crate::widgets::icon::input_icon(Icon::Search, 13.0))
+        .style(ui_theme::input)
+        .padding([6, 10])
+        .size(13);
+    row![field, hint::key(shortcuts::hint(Action::FocusSearch))]
+        .spacing(6)
+        .align_y(Alignment::Center)
+        .into()
+}
+
+fn hit_icon(hit: &program::AddHit) -> Icon {
+    match hit {
+        program::AddHit::File(path) => match sda_core::media::kind_of(path) {
+            Some(kind) => kind_icon(&Point::file(path.clone(), kind)),
+            None => Icon::BookOpen,
+        },
+        program::AddHit::Bible(_) | program::AddHit::Hymn(_) => Icon::BookOpen,
+    }
+}
+
+/// The add box results over the top of the rows. `None` while there are none.
+fn add_results(app: &App) -> Option<Element<'_, Msg>> {
+    let add = &app.program.add;
+    if add.results.is_empty() {
+        return None;
+    }
+    let mut list = column![].spacing(2);
+    for (i, hit) in add.results.iter().enumerate() {
+        let line = row![
+            icon(hit_icon(hit), 14.0).color(ui_theme::palette().muted),
+            text(program::hit_label(app, hit))
+                .size(13)
+                .width(Fill)
+                .wrapping(text::Wrapping::None),
+        ]
+        .spacing(ui_theme::SPACING / 2.0)
+        .align_y(Alignment::Center);
+        list = list.push(
+            button(line)
+                .padding([6, 8])
+                .width(Fill)
+                .style(ui_theme::list_row(i == add.at))
+                .on_press(p(ProgramMsg::ResultPick(i))),
+        );
+    }
+    Some(
+        container(opaque(card(list).width(Fill)))
+            .width(Fill)
+            .align_y(Alignment::Start)
+            .into(),
+    )
 }
 
 /// One deck row: slide number, thumbnail, name, then the remove button.
@@ -406,7 +472,53 @@ fn preview(app: &App) -> Element<'_, Msg> {
     let v = &app.program;
     let item = v.selected.and_then(|i| v.deck.items().get(i));
     let failed = item.and_then(|item| item.error.as_deref());
-    let frame: Element<'_, Msg> = match (program::preview_scene(app), app.gpu_ok) {
+    // While results show, the preview follows the highlighted result.
+    let hit = v.add.results.get(v.add.at);
+    let frame: Element<'_, Msg> = match hit {
+        Some(hit) => hit_preview(app, hit),
+        None => item_frame(app, item, failed),
+    };
+    let frame = container(frame)
+        .width(Fill)
+        .height(Fill)
+        .align_x(iced::Center)
+        .align_y(iced::Center)
+        .style(ui_theme::thumb_frame);
+    let mut col = column![ui_theme::section_label(&s.preview), frame].spacing(ui_theme::SPACING);
+    let item = item.filter(|_| hit.is_none());
+    if let Some(strip) = item.and_then(|i| hymn_thumbs(app, i).or_else(|| bible_thumbs(app, i))) {
+        col = col.push(strip);
+    }
+    if let (Some(e), None) = (&v.error, hit) {
+        let danger = ui_theme::theme().palette().danger;
+        col = col.push(text(e.as_str()).size(12).color(danger));
+    }
+    if let (Some(p), None) = (&v.player, hit) {
+        col = col.push(transport(app, p));
+    }
+    let has_slides = v.deck.items().iter().any(|i| !i.slides.is_empty())
+        || v.selected.is_some_and(|i| program::ready(&v.deck, i));
+    let present = button(labeled(
+        Some(Icon::Play),
+        &s.bible_present_selected,
+        13.0,
+        Some(Action::Present),
+    ))
+    .padding([6, 14])
+    .style(ui_theme::accent_button)
+    .on_press_maybe(has_slides.then_some(Msg::Program(ProgramMsg::GoLive)));
+    col = col.push(row![space::horizontal(), present]);
+    card(col).width(Fill).height(Fill).into()
+}
+
+/// The frame of the selected row.
+fn item_frame<'a>(
+    app: &'a App,
+    item: Option<&'a Item>,
+    failed: Option<&'a str>,
+) -> Element<'a, Msg> {
+    let s = &app.core.strings;
+    match (program::preview_scene(app), app.gpu_ok) {
         (Some(scene), true) => scene_view(key("video_preview"), scene),
         (Some(_), false) => text(&s.gpu_unavailable).size(13).center().into(),
         (None, _) if program::preview_waiting(app) => text(&s.videos_opening)
@@ -426,37 +538,26 @@ fn preview(app: &App) -> Element<'_, Msg> {
                 None => space::horizontal().into(),
             },
         },
-    };
-    let frame = container(frame)
-        .width(Fill)
-        .height(Fill)
-        .align_x(iced::Center)
-        .align_y(iced::Center)
-        .style(ui_theme::thumb_frame);
-    let mut col = column![ui_theme::section_label(&s.preview), frame].spacing(ui_theme::SPACING);
-    if let Some(strip) = item.and_then(|i| hymn_thumbs(app, i).or_else(|| bible_thumbs(app, i))) {
-        col = col.push(strip);
     }
-    if let Some(e) = &v.error {
-        let danger = ui_theme::theme().palette().danger;
-        col = col.push(text(e.as_str()).size(12).color(danger));
+}
+
+/// The frame of the highlighted add box result: its first slide, else its
+/// kind icon and its name.
+fn hit_preview<'a>(app: &'a App, hit: &'a program::AddHit) -> Element<'a, Msg> {
+    match (program::hit_scene(app, hit), app.gpu_ok) {
+        (Some(scene), true) => scene_view(key("program_add_preview"), scene),
+        (Some(_), false) => text(&app.core.strings.gpu_unavailable)
+            .size(13)
+            .center()
+            .into(),
+        (None, _) => column![
+            icon(hit_icon(hit), 24.0).color(ui_theme::palette().muted),
+            text(program::hit_label(app, hit)).size(15),
+        ]
+        .spacing(ui_theme::SPACING / 2.0)
+        .align_x(Alignment::Center)
+        .into(),
     }
-    if let Some(p) = &v.player {
-        col = col.push(transport(app, p));
-    }
-    let has_slides = v.deck.items().iter().any(|i| !i.slides.is_empty())
-        || v.selected.is_some_and(|i| program::ready(&v.deck, i));
-    let present = button(labeled(
-        Some(Icon::Play),
-        &s.bible_present_selected,
-        13.0,
-        Some(Action::Present),
-    ))
-    .padding([6, 14])
-    .style(ui_theme::accent_button)
-    .on_press_maybe(has_slides.then_some(Msg::Program(ProgramMsg::GoLive)));
-    col = col.push(row![space::horizontal(), present]);
-    card(col).width(Fill).height(Fill).into()
 }
 
 /// The name and length of a sound point and what the projector shows meanwhile.

@@ -397,10 +397,12 @@ impl App {
             }
             Msg::FocusSearch => {
                 self.end_drags();
-                // The Bible tab has its own bar. Every other tab goes to the
-                // hymn search.
+                // The Bible tab has its own bar and the Program tab its add
+                // box. Every other tab goes to the hymn search.
                 let id = if self.tab == Tab::Bible {
                     view::bible::INPUT_ID
+                } else if self.tab == Tab::Program {
+                    view::program::ADD_ID
                 } else {
                     self.tab = Tab::Hymns;
                     view::present::SEARCH_ID
@@ -423,6 +425,12 @@ impl App {
                         Tab::Bible => return bible::clear(self),
                         Tab::Program if self.program.menu.is_some() => {
                             program::menu_escape(self);
+                        }
+                        Tab::Program
+                            if !self.program.add.query.is_empty()
+                                || self.program.add.replace.is_some() =>
+                        {
+                            self.program.add = Default::default();
                         }
                         Tab::Program => {
                             return program::update(self, crate::msg::ProgramMsg::CancelDrag);

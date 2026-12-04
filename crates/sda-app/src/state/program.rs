@@ -59,7 +59,33 @@ pub const MENU_FILTER_ID: &str = "program-menu-filter";
 /// Text input id of the rename field.
 pub const RENAME_ID: &str = "program-rename";
 
+/// The most results the add box shows.
+pub const ADD_MAX: usize = 8;
+
+/// One result of the add box.
+#[derive(Debug, Clone, PartialEq)]
+pub enum AddHit {
+    Bible(Reference),
+    /// The path of an indexed hymn.
+    Hymn(PathBuf),
+    /// A file of the download folder.
+    File(PathBuf),
+}
+
+/// The add box at the top of the list.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AddBox {
+    pub query: String,
+    pub results: Vec<AddHit>,
+    /// Index of the highlighted result.
+    pub at: usize,
+    /// The item whose point the next pick replaces.
+    pub replace: Option<u64>,
+}
+
 pub struct ProgramState {
+    /// The add box.
+    pub add: AddBox,
     /// The program menu while it is open.
     pub menu: Option<Menu>,
     /// Every saved program, sorted. Never empty.
@@ -123,6 +149,7 @@ pub struct ProgramState {
 impl Default for ProgramState {
     fn default() -> Self {
         ProgramState {
+            add: AddBox::default(),
             menu: None,
             programs: Vec::new(),
             open: 0,
@@ -466,6 +493,163 @@ pub fn refresh_hymns(app: &mut App) {
     if moved {
         save_open(app);
     }
+}
+
+/// The add box results for `query`: a Bible reference, then hymns, then
+/// files of the download folder. A blank query finds nothing.
+pub fn add_hits(app: &mut App, query: &str) -> Vec<AddHit> {
+    if query.trim().is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let has_main = app.bible.bible.is_some() || app.core.cfg.bible_version.is_some();
+    if has_main && let Some(r) = sda_core::bible::parse_reference(query, app.bible.language()) {
+        out.push(AddHit::Bible(r));
+    }
+    if let Some(s) = app.core.searcher.as_mut() {
+        let hymns = s.search_in(query, None, false);
+        out.extend(
+            hymns
+                .iter()
+                .take(5)
+                .map(|h| AddHit::Hymn(h.entry.path.clone())),
+        );
+    }
+    let q = sda_core::fold::fold(query.trim());
+    // shortcut: reads the download folder on every keystroke, cache the list if big folders lag.
+    let files = media::list_media(&super::downloads::dir(app))
+        .into_iter()
+        .filter(|p| {
+            p.file_name()
+                .is_some_and(|n| sda_core::fold::fold(&n.to_string_lossy()).contains(&q))
+        })
+        .take(3)
+        .map(AddHit::File);
+    out.extend(files);
+    out.truncate(ADD_MAX);
+    out
+}
+
+/// The code of the main Bible: the loaded one, else the config choice.
+fn main_version(app: &App) -> Option<String> {
+    app.bible
+        .bible
+        .as_ref()
+        .map(|b| b.code.clone())
+        .or_else(|| app.core.cfg.bible_version.clone())
+}
+
+/// The label of an add box result: the reference, the hymn number and
+/// title, or the file name.
+pub fn hit_label(app: &App, hit: &AddHit) -> String {
+    match hit {
+        AddHit::Bible(r) => {
+            let lang = main_version(app)
+                .map_or(app.bible.language(), |c| super::bible::version_language(&c));
+            sda_core::bible::format_reference(r, lang)
+        }
+        AddHit::Hymn(path) => app
+            .core
+            .searcher
+            .as_ref()
+            .and_then(|s| s.hymn_at(path))
+            .map(super::present::title_of)
+            .unwrap_or_default(),
+        AddHit::File(path) => path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+    }
+}
+
+/// The first slide of an add box result under the live theme. `None` for a
+/// file and for a Bible version that is not loaded. Nothing is decoded.
+pub fn hit_scene(app: &App, hit: &AddHit) -> Option<Arc<sda_render::Scene>> {
+    let size = (1280, 720);
+    match hit {
+        AddHit::Hymn(path) => {
+            let hymn = app.core.searcher.as_ref()?.hymn_at(path)?;
+            super::present::hymn_scene(app, hymn, 0, size)
+        }
+        AddHit::Bible(r) => {
+            let Point::Bible {
+                version, verses, ..
+            } = hit_point(app, hit)?
+            else {
+                return None;
+            };
+            let b = bible_for(app, &version)?;
+            let slides = super::bible::slides_for(app, &b, r, &verses);
+            super::bible::verse_scene(app, slides.first()?, &shown_title(&b, *r, &verses), size)
+        }
+        AddHit::File(_) => None,
+    }
+}
+
+/// The point an add box result adds. `None` when the hymn left the index.
+fn hit_point(app: &App, hit: &AddHit) -> Option<Point> {
+    match hit {
+        AddHit::Hymn(path) => Some(hymn_point(app.core.searcher.as_ref()?.hymn_at(path)?)),
+        AddHit::File(path) => Some(Point::file(path.clone(), media::kind_of(path)?)),
+        AddHit::Bible(r) => Some(Point::Bible {
+            version: main_version(app)?,
+            book: r.book,
+            chapter: r.chapter,
+            verses: r.verses.map(|(a, b)| (a..=b).collect()).unwrap_or_default(),
+        }),
+    }
+}
+
+/// Add result `i`, or put it in place of the item the box replaces. The
+/// box empties and its field keeps the focus for the next point.
+fn pick(app: &mut App, i: usize) -> Task<Msg> {
+    let Some(point) = app
+        .program
+        .add
+        .results
+        .get(i)
+        .and_then(|h| hit_point(app, h))
+    else {
+        return Task::none();
+    };
+    let v = &mut app.program;
+    let replace = v.add.replace.filter(|id| v.deck.index_of(*id).is_some());
+    v.add = AddBox::default();
+    let done = match replace {
+        Some(id) => replace_point(app, id, point),
+        None => add_points(app, vec![point]),
+    };
+    let focus: Task<Msg> =
+        iced::widget::operation::focus(iced::widget::Id::new(crate::view::program::ADD_ID));
+    Task::batch([done, focus])
+}
+
+/// Give item `id` a new point on the same row and load it again.
+fn replace_point(app: &mut App, id: u64, point: Point) -> Task<Msg> {
+    edit(app, |deck| {
+        if let Some(item) = deck.item_mut(id) {
+            item.point = point;
+            item.slides.clear();
+            item.missing = false;
+            item.error = None;
+            item.note = None;
+        }
+    });
+    let v = &mut app.program;
+    v.thumbs.remove(&id);
+    v.durations.remove(&id);
+    if let Some(m) = v.music.as_mut().filter(|m| m.id == Some(id)) {
+        m.id = None;
+    }
+    v.queue.push_back(id);
+    let row = v.deck.index_of(id);
+    refresh_hymns(app);
+    let bibles = refresh_bibles(app);
+    let selected = match row {
+        Some(i) if app.program.selected == Some(i) => select(app, i),
+        _ => Task::none(),
+    };
+    Task::batch([bibles, selected, load_next(app)])
 }
 
 /// Insert `points` after the selected row, or at the end with no
@@ -1199,6 +1383,12 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
     {
         return menu_update(app, msg);
     }
+    if let (ProgramMsg::MoveSelection(by), false) = (&msg, app.program.add.results.is_empty()) {
+        let add = &mut app.program.add;
+        let last = add.results.len() as i64 - 1;
+        add.at = (add.at as i64 + *by as i64).clamp(0, last) as usize;
+        return Task::none();
+    }
     let v = &mut app.program;
     match msg {
         ProgramMsg::Add => {
@@ -1532,6 +1722,13 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
         }
         ProgramMsg::NextPoint => return step_point(app, true),
         ProgramMsg::PrevPoint => return step_point(app, false),
+        ProgramMsg::Query(text) => {
+            app.program.add.results = add_hits(app, &text);
+            let add = &mut app.program.add;
+            add.query = text;
+            add.at = 0;
+        }
+        ProgramMsg::ResultPick(i) => return pick(app, i),
         m @ (ProgramMsg::MenuToggle
         | ProgramMsg::MenuFilter(_)
         | ProgramMsg::MenuMove(_)
