@@ -18,8 +18,8 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
 
-/// A deck item id and a theme cache key.
-type PreviewKey = (u64, u64);
+/// A deck item id, its page and a theme cache key.
+type PreviewKey = (u64, usize, u64);
 
 /// A row drag in progress.
 #[derive(Debug, Clone, PartialEq)]
@@ -135,7 +135,7 @@ pub struct ProgramState {
     /// The sound that went live last. Only another sound point or
     /// `MusicClose` replaces it.
     pub music: Option<Music>,
-    /// The resolved first page of the previewed pptx by item id and theme
+    /// The resolved page of the previewed pptx by item id, page and theme
     /// key, so the renderer sees one `Arc` and keeps its texture.
     preview_text: Mutex<Option<(PreviewKey, Arc<ResolvedSlide>)>>,
     /// The item id of the live point, the last point that went live.
@@ -277,6 +277,12 @@ pub fn live_item(app: &App) -> Option<usize> {
     app.program.deck.index_of(app.live.present.point?)
 }
 
+/// The slide of the selected point the preview draws.
+pub fn preview_slide(app: &App) -> Option<&SlideContent> {
+    let v = &app.program;
+    v.deck.items().get(v.selected?)?.slides.get(v.preview_page)
+}
+
 /// The frame the preview card draws for the selected item. `None` while
 /// its image or its player is not ready.
 pub fn preview_scene(app: &App) -> Option<Arc<sda_render::Scene>> {
@@ -290,7 +296,7 @@ pub fn preview_scene(app: &App) -> Option<Arc<sda_render::Scene>> {
     if let Point::Bible { .. } = &item.point {
         return bible_page_scene(app, item, v.preview_page, (1280, 720));
     }
-    let layer = match item.slides.first()? {
+    let layer = match preview_slide(app)? {
         SlideContent::Image(p) => Layer::Image(v.images.get(p)?.clone()),
         SlideContent::Video(_) => Layer::Video(v.player.as_ref()?.frames()),
         SlideContent::Bitmap(p) => {
@@ -304,7 +310,7 @@ pub fn preview_scene(app: &App) -> Option<Arc<sda_render::Scene>> {
         }
         page @ SlideContent::Styled(_) => {
             let theme = &app.live.theme;
-            let key = (item.id, theme.cache_key());
+            let key = (item.id, v.preview_page, theme.cache_key());
             let mut cache = v.preview_text.lock().ok()?;
             let slide = match cache.as_ref().filter(|(k, _)| *k == key) {
                 Some((_, slide)) => slide.clone(),
@@ -911,8 +917,10 @@ pub fn follow_live(app: &mut App) {
         return;
     };
     let path = app.program.deck.items()[i].path().map(Path::to_path_buf);
+    let page = app.live.present.index;
     let v = &mut app.program;
     v.selected = Some(i);
+    v.preview_page = page;
     v.scrub = None;
     v.opening = false;
     v.error = None;

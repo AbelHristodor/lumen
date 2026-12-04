@@ -319,3 +319,99 @@ fn a_hymn_row_shows_its_title_and_slide_count() {
     let mut ui = Simulator::new(app.view_operator());
     assert!(ui.find("2").is_ok(), "the slide count of fixture 150");
 }
+
+/// The fixture hymn with the most slides, at least four.
+fn long_hymn(app: &App) -> Hymn {
+    let s = app.core.searcher.as_ref().unwrap();
+    let h = (0..s.len())
+        .filter_map(|i| s.entry(i))
+        .max_by_key(|h| h.slides.len())
+        .unwrap()
+        .clone();
+    assert!(h.slides.len() >= 4, "a fixture hymn has four slides or more");
+    h
+}
+
+/// A program of the long hymn and `a.jpg`, the hymn live on its first slide.
+fn live_hymn() -> App {
+    let mut app = App::for_test();
+    let h = long_hymn(&app);
+    let _ = app.update(v(ProgramMsg::AddPoint(point_of(&h))));
+    let _ = app.update(v(ProgramMsg::FilesChosen(vec![PathBuf::from("a.jpg")])));
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    app
+}
+
+#[test]
+fn live_next_moves_the_preview_to_the_live_slide() {
+    let mut app = live_hymn();
+    let _ = app.update(Msg::LiveNext);
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(app.live.present.index, 2);
+    assert_eq!(app.program.preview_page, 2);
+    assert_eq!(app.program.selected, Some(0));
+}
+
+#[test]
+fn live_prev_moves_the_preview_back() {
+    let mut app = live_hymn();
+    let _ = app.update(Msg::LiveNext);
+    let _ = app.update(Msg::LiveNext);
+    let _ = app.update(Msg::LivePrev);
+    assert_eq!(app.live.present.index, 1);
+    assert_eq!(app.program.preview_page, 1);
+}
+
+#[test]
+fn a_digit_jump_moves_the_preview_to_that_slide() {
+    let mut app = live_hymn();
+    let _ = app.update(Msg::LiveJump(4));
+    assert_eq!(app.live.present.index, 3);
+    assert_eq!(app.program.preview_page, 3);
+}
+
+#[test]
+fn a_live_move_brings_the_selection_back_to_the_live_point() {
+    let mut app = live_hymn();
+    let _ = app.update(v(ProgramMsg::Select(1)));
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(app.program.selected, Some(0));
+    assert_eq!(app.program.preview_page, app.live.present.index);
+    assert_eq!(app.program.preview_page, 1);
+}
+
+#[test]
+fn a_live_move_of_a_hymn_from_the_hymns_tab_leaves_the_program() {
+    let mut app = App::for_test();
+    let h = long_hymn(&app);
+    let _ = app.update(v(ProgramMsg::AddPoint(point_of(&h))));
+    let _ = app.update(Msg::Tab(Tab::Hymns));
+    let _ = app.update(Msg::Select(0));
+    let _ = app.update(Msg::GoLive);
+    assert_eq!(app.live.present.point, None);
+    assert!(app.live.present.slide_count() > 1);
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(app.live.present.index, 1);
+    assert_eq!(app.program.selected, Some(0));
+    assert_eq!(app.program.preview_page, 0);
+}
+
+#[test]
+fn the_preview_of_a_live_pptx_point_follows_the_live_page() {
+    let mut app = App::for_test();
+    let pptx = PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../sda-core/tests/fixtures/001.pptx"
+    ));
+    let _ = app.update(v(ProgramMsg::FilesChosen(vec![pptx.clone()])));
+    let id = app.program.deck.items()[0].id;
+    let slides: Vec<_> = sda_core::pptx::extract(&pptx).unwrap().slides;
+    let slides = slides.into_iter().take(3).collect();
+    let _ = app.update(v(ProgramMsg::PptxParsed(id, Ok(slides))));
+    assert_eq!(app.program.deck.items()[0].slides.len(), 3);
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    let _ = app.update(Msg::LiveNext);
+    let page = &app.program.deck.items()[0].slides[1];
+    assert_ne!(page, &app.program.deck.items()[0].slides[0]);
+    assert_eq!(sda_app::state::program::preview_slide(&app), Some(page));
+}
