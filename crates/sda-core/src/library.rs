@@ -218,6 +218,11 @@ pub fn bibles_dir() -> Option<PathBuf> {
     dirs().map(|d| d.data_dir().join("bibles"))
 }
 
+/// One JSON file per saved program.
+pub fn programs_dir() -> Option<PathBuf> {
+    dirs().map(|d| d.data_dir().join("programs"))
+}
+
 /// Recently opened hymns.
 pub fn history_path() -> Option<PathBuf> {
     dirs().map(|d| d.data_dir().join("history.json"))

@@ -141,6 +141,7 @@ impl App {
             show_shortcuts: false,
         };
         app.program.volume = app.core.cfg.video_volume;
+        program::load(&mut app);
         if !app.program.deck.is_empty() {
             app.tab = Tab::Program;
         }
@@ -179,6 +180,7 @@ impl App {
             workers::background(BgTarget::Live, &mut app.live),
             workers::boot(&mut app.core),
             Task::perform(async { displays::list() }, Msg::DisplaysListed),
+            program::load_next(&mut app),
         ]);
         (app, task)
     }
@@ -210,6 +212,11 @@ impl App {
     /// Like `for_test` with the themes folder at `themes_dir`. The other
     /// files sit next to it.
     pub fn for_test_with_dirs(themes_dir: PathBuf) -> App {
+        App::for_test_with_config(themes_dir, Config::default())
+    }
+
+    /// Like `for_test_with_dirs` with `cfg` as the config.
+    pub fn for_test_with_config(themes_dir: PathBuf, cfg: Config) -> App {
         let root = themes_dir
             .parent()
             .map(Path::to_path_buf)
@@ -218,7 +225,7 @@ impl App {
             themes_dir,
             ..Paths::under(&root)
         };
-        let core = Core::with(Config::default(), None, paths, Language::En);
+        let core = Core::with(cfg, None, paths, Language::En);
         let mut app = App::new(core, window::Id::unique(), false);
         let fixtures = Path::new(concat!(
             env!("CARGO_MANIFEST_DIR"),

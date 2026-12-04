@@ -34,7 +34,10 @@ fn loaded() -> LoadedImage {
 }
 
 fn names(app: &App) -> Vec<String> {
-    app.program.deck.items().iter().map(|i| i.name()).collect()
+    let deck = app.program.deck.items();
+    deck.iter()
+        .map(|i| sda_app::state::program::title(app, i))
+        .collect()
 }
 
 fn abc() -> App {
@@ -49,7 +52,7 @@ fn files_chosen_become_rows_in_order_and_unknown_files_are_counted() {
     add(&mut app, &["b.jpg", "a.mp4", "notes.txt"]);
     assert_eq!(names(&app), ["b.jpg", "a.mp4"]);
     assert_eq!(app.program.skipped, 1);
-    assert_eq!(app.program.selected, Some(0));
+    assert_eq!(app.program.selected, Some(1));
 }
 
 #[test]
@@ -275,7 +278,7 @@ fn remove_selected_moves_the_selection_to_the_next_row() {
 #[test]
 fn move_selection_clamps_at_both_ends() {
     let mut app = abc();
-    let _ = app.update(v(ProgramMsg::MoveSelection(-1)));
+    let _ = app.update(v(ProgramMsg::MoveSelection(-5)));
     assert_eq!(app.program.selected, Some(0));
     let _ = app.update(v(ProgramMsg::MoveSelection(5)));
     assert_eq!(app.program.selected, Some(2));
@@ -308,7 +311,7 @@ fn an_empty_deck_shows_the_drop_hint_and_add_files() {
     let mut ui = Simulator::new(app.view_operator());
     let s = &app.core.strings;
     assert!(ui.find(&*s.media_add).is_ok());
-    assert!(ui.find(&*s.media_drop_hint).is_ok());
+    assert!(ui.find(&*s.program_empty).is_ok());
     assert!(ui.find(&*s.play).is_err());
     assert!(ui.find(&*s.videos_download.to_uppercase()).is_err());
 }
@@ -322,7 +325,7 @@ fn rows_show_the_name_and_the_load_error() {
     assert!(ui.find("a.jpg").is_ok());
     assert!(ui.find("b.jpg").is_ok());
     assert!(ui.find("bad file").is_ok());
-    assert!(ui.find(&*app.core.strings.media_drop_hint).is_err());
+    assert!(ui.find(&*app.core.strings.program_empty).is_err());
 }
 
 #[test]
@@ -361,6 +364,7 @@ fn the_skipped_count_is_shown() {
 #[test]
 fn a_failed_item_shows_its_error_in_the_preview_and_never_opening() {
     let mut app = abc();
+    let _ = app.update(v(ProgramMsg::Select(0)));
     let id = app.program.deck.items()[0].id;
     let _ = app.update(v(ProgramMsg::ImageLoaded(id, Err("bad file".into()))));
     assert!(!sda_app::state::program::preview_waiting(&app));
@@ -600,6 +604,7 @@ fn the_other_tabs_keep_their_keys() {
 #[test]
 fn keyboard_reorder_and_remove_work_on_the_deck() {
     let mut app = abc();
+    let _ = app.update(v(ProgramMsg::Select(0)));
     let cmd = keyboard::Modifiers::COMMAND;
     let none = keyboard::Modifiers::default();
     let down = key(Key::Named(Named::ArrowDown), cmd, Tab::Program).unwrap();

@@ -16,6 +16,7 @@ use iced::widget::{
 use iced::{Alignment, Element, Fill};
 use sda_core::deck::Item;
 use sda_core::media::{Kind, format_time};
+use sda_core::program::Point;
 use sda_media::State;
 
 const DECK_W: f32 = 300.0;
@@ -71,16 +72,16 @@ pub fn short_name(name: &str, max: usize) -> String {
     format!("{start}…{end}")
 }
 
-fn kind_icon(kind: Kind) -> Icon {
-    match kind {
-        Kind::Image => Icon::Monitor,
+fn kind_icon(point: &Point) -> Icon {
+    match point.kind() {
+        Some(Kind::Image) => Icon::Monitor,
         // shortcut: no sound glyph in the icon font, subset one in if rows read unclear.
-        Kind::Video | Kind::Audio => Icon::Play,
-        Kind::Pptx => Icon::BookOpen,
+        Some(Kind::Video | Kind::Audio) => Icon::Play,
+        Some(Kind::Pptx) | None => Icon::BookOpen,
     }
 }
 
-/// The deck: its head, then the rows, or the drop hint when it is empty.
+/// The deck: its head, then the rows or the empty hint, then the count.
 fn deck(app: &App) -> Element<'_, Msg> {
     let s = &app.core.strings;
     let v = &app.program;
@@ -107,7 +108,7 @@ fn deck(app: &App) -> Element<'_, Msg> {
     ]
     .spacing(ui_theme::SPACING / 2.0);
     let body: Element<'_, Msg> = if v.deck.is_empty() {
-        container(text(&s.media_drop_hint).size(13).color(muted).center())
+        container(text(&s.program_empty).size(13).color(muted).center())
             .center(Fill)
             .into()
     } else {
@@ -135,6 +136,10 @@ fn deck(app: &App) -> Element<'_, Msg> {
         let line = s.media_skipped_fmt.replace("{}", &v.skipped.to_string());
         col = col.push(text(line).size(12).color(muted));
     }
+    let count = s
+        .program_points_fmt
+        .replace("{}", &v.deck.len().to_string());
+    col = col.push(text(count).size(12).color(muted));
     let style = if v.hover {
         ui_theme::card_hover
     } else {
@@ -157,13 +162,13 @@ fn deck_row<'a>(
     let muted = ui_theme::palette().muted;
     let thumb: Element<'a, Msg> = match v.thumbs.get(&item.id) {
         Some(h) => image(h.clone()).width(64).height(36).into(),
-        None => icon(kind_icon(item.kind), 16.0)
+        None => icon(kind_icon(&item.point), 16.0)
             .color(muted)
             .center()
             .into(),
     };
     let name_chars = ((TEXT_ROOM - num_w) / NAME_CHAR_W) as usize;
-    let name = short_name(&item.name(), name_chars);
+    let name = short_name(&program::title(app, item), name_chars);
     let is_live = live == Some(i);
     let mut name = text(name).size(13).wrapping(text::Wrapping::None);
     if !is_live && v.done.contains(&item.id) {
@@ -185,9 +190,9 @@ fn deck_row<'a>(
                 .color(ui_theme::palette().accent)
                 .wrapping(text::Wrapping::None),
         );
-    } else if let Some(d) = v.durations.get(&item.id) {
+    } else if let Some(fact) = fact(app, item) {
         meta = meta.push(
-            text(format_time(*d))
+            text(fact)
                 .size(11)
                 .color(muted)
                 .wrapping(text::Wrapping::None),
@@ -242,6 +247,16 @@ fn deck_row<'a>(
         .into()
 }
 
+/// The second line of a row: the word for an image, the length of a video
+/// or a sound, the page count of a pptx.
+fn fact(app: &App, item: &Item) -> Option<String> {
+    match item.kind()? {
+        Kind::Image => Some(app.core.strings.theme_bg_image.clone()),
+        Kind::Video | Kind::Audio => app.program.durations.get(&item.id).map(|d| format_time(*d)),
+        Kind::Pptx => (!item.slides.is_empty()).then(|| item.slides.len().to_string()),
+    }
+}
+
 /// The preview frame, the transport of a video and the Present button.
 fn preview(app: &App) -> Element<'_, Msg> {
     let s = &app.core.strings;
@@ -263,8 +278,8 @@ fn preview(app: &App) -> Element<'_, Msg> {
                 .center()
                 .into(),
             // A sound has no picture, so its name fills the frame.
-            None => match item.filter(|i| i.kind == Kind::Audio) {
-                Some(i) => container(text(i.name()).size(15).center())
+            None => match item.filter(|i| i.kind() == Some(Kind::Audio)) {
+                Some(i) => container(text(program::title(app, i)).size(15).center())
                     .id(SOUND_PREVIEW_ID)
                     .into(),
                 None => space::horizontal().into(),

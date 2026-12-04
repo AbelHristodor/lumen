@@ -5,9 +5,10 @@ use crate::msg::{Msg, ProgramMsg};
 use ::image::RgbaImage;
 use iced::Task;
 use iced::widget::image;
-use sda_core::deck::Deck;
+use sda_core::deck::{Deck, Item};
 use sda_core::media::{self, Kind};
 use sda_core::present::{Presentation, Source};
+use sda_core::program::{self as saved, Point, Program};
 use sda_core::resolve::{ResolvedSlide, SlideContent, resolve};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -39,7 +40,11 @@ pub struct Music {
 }
 
 pub struct ProgramState {
-    /// The media deck. Lives for the session only.
+    /// Every saved program, sorted. Never empty.
+    pub programs: Vec<Program>,
+    /// Index of the open program in `programs`.
+    pub open: usize,
+    /// The runtime list of the open program.
     pub deck: Deck,
     /// Index of the selected deck row.
     pub selected: Option<usize>,
@@ -90,6 +95,8 @@ pub struct ProgramState {
 impl Default for ProgramState {
     fn default() -> Self {
         ProgramState {
+            programs: Vec::new(),
+            open: 0,
             deck: Deck::default(),
             selected: None,
             images: HashMap::new(),
@@ -243,15 +250,135 @@ pub fn preview_waiting(app: &App) -> bool {
     let Some(item) = v.selected.and_then(|i| v.deck.items().get(i)) else {
         return false;
     };
-    item.kind != Kind::Audio
+    item.kind() != Some(Kind::Audio)
         && item.error.is_none()
         && v.error.is_none()
-        && (v.opening || item.kind != Kind::Video)
+        && (v.opening || item.kind() != Some(Kind::Video))
 }
 
 fn selected_path(app: &App) -> Option<PathBuf> {
     let v = &app.program;
-    v.deck.items().get(v.selected?).map(|i| i.path.clone())
+    Some(v.deck.items().get(v.selected?)?.path()?.to_path_buf())
+}
+
+/// The row title: the file name, the hymn number and title, or the
+/// Bible reference.
+pub fn title(_app: &App, item: &Item) -> String {
+    match &item.point {
+        Point::File { path, .. } => path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        Point::Hymn { number, title, .. } => match number {
+            Some(n) => format!("{n} {title}"),
+            None => title.clone(),
+        },
+        Point::Bible {
+            version,
+            book,
+            chapter,
+            verses,
+        } => {
+            let r = sda_core::bible::Reference {
+                book: *book,
+                chapter: *chapter,
+                verses: verses
+                    .iter()
+                    .min()
+                    .zip(verses.iter().max())
+                    .map(|(a, b)| (*a, *b)),
+            };
+            sda_core::bible::format_reference(&r, super::bible::version_language(version))
+        }
+    }
+}
+
+/// Write the deck into the open program on disk. A failed write is only logged.
+fn save_open(app: &mut App) {
+    let v = &mut app.program;
+    let Some(p) = v.programs.get_mut(v.open) else {
+        return;
+    };
+    let points = v.deck.points();
+    // Loader results edit the deck too but leave the points as they are.
+    if p.points == points {
+        return;
+    }
+    p.points = points;
+    if let Err(e) = saved::save(&app.core.paths.programs, p) {
+        log::warn!("saving program {} failed: {e}", p.id);
+    }
+}
+
+/// Read the saved programs, pick the one the config names and build its
+/// deck. Its loaders wait in the queue until `load_next` runs.
+pub fn load(app: &mut App) {
+    let mut programs = saved::load_all(&app.core.paths.programs);
+    if programs.is_empty() {
+        // Not written until its first edit.
+        programs.push(Program {
+            id: saved::fresh_id(&[]),
+            name: app.core.strings.program_default_name.clone(),
+            points: Vec::new(),
+        });
+    }
+    let want = app.core.cfg.program.as_deref();
+    let v = &mut app.program;
+    v.open = programs
+        .iter()
+        .position(|p| Some(p.id.as_str()) == want)
+        .unwrap_or(0);
+    v.programs = programs;
+    v.deck = Deck::from_points(v.programs[v.open].points.clone(), v.deck.next_id());
+    v.queue.extend(v.deck.ids());
+}
+
+/// Open program `index`. The live point and the music keep playing.
+pub fn open_program(app: &mut App, index: usize) -> Task<Msg> {
+    let v = &mut app.program;
+    let Some(p) = v.programs.get(index) else {
+        return Task::none();
+    };
+    app.core.cfg.program = Some(p.id.clone());
+    v.deck = Deck::from_points(p.points.clone(), v.deck.next_id());
+    v.open = index;
+    v.selected = None;
+    v.place = None;
+    v.done.clear();
+    v.player = None;
+    v.opening = false;
+    v.error = None;
+    v.scrub = None;
+    v.drag = None;
+    v.confirm_clear = false;
+    v.queue = v.deck.ids().into();
+    app.core.save_cfg();
+    load_next(app)
+}
+
+/// Insert `points` after the selected row, or at the end with no
+/// selection, and select the last one so the next add follows it.
+pub fn add_points(app: &mut App, points: Vec<Point>) -> Task<Msg> {
+    if points.is_empty() {
+        return Task::none();
+    }
+    let mut at = app.program.selected.map_or(usize::MAX, |i| i + 1);
+    let mut ids = Vec::new();
+    edit(app, |deck| {
+        for p in points {
+            let id = deck.insert(at, p);
+            at = deck.index_of(id).unwrap_or(at) + 1;
+            ids.push(id);
+        }
+    });
+    let v = &mut app.program;
+    v.confirm_clear = false;
+    // Only an add into an empty selection loads a sound, as a click would.
+    let music = v.selected.is_none();
+    let row = ids.last().and_then(|id| v.deck.index_of(*id));
+    v.queue.extend(ids);
+    let selected = row.map_or_else(Task::none, |i| select(app, i, music));
+    Task::batch([selected, load_next(app)])
 }
 
 /// Hand the decoded deck images to the live state. Clones of an `Arc`.
@@ -269,6 +396,7 @@ fn share_images(app: &mut App) {
 pub(super) fn edit(app: &mut App, f: impl FnOnce(&mut Deck)) {
     let before = live_item(app).map(|i| app.program.deck.items()[i].slides.clone());
     f(&mut app.program.deck);
+    save_open(app);
     let Some(i) = live_item(app) else {
         return;
     };
@@ -287,13 +415,17 @@ pub fn follow_live(app: &mut App) {
     let Some(i) = live_item(app) else {
         return;
     };
-    let path = app.program.deck.items()[i].path.clone();
+    let path = app.program.deck.items()[i].path().map(Path::to_path_buf);
     let v = &mut app.program;
     v.selected = Some(i);
     v.scrub = None;
     v.opening = false;
     v.error = None;
-    v.player = app.live.player.clone().filter(|p| p.file() == path);
+    v.player = app
+        .live
+        .player
+        .clone()
+        .filter(|p| Some(p.file()) == path.as_deref());
 }
 
 /// Show `error` on the row of the live item.
@@ -333,7 +465,7 @@ fn fail(app: &mut App, id: u64, error: String) {
     });
 }
 
-/// Add files and the media inside folders to the end of the deck.
+/// Add files and the media inside folders as file points.
 fn add(app: &mut App, paths: Vec<PathBuf>) -> Task<Msg> {
     let mut files = Vec::new();
     for p in paths {
@@ -343,32 +475,21 @@ fn add(app: &mut App, paths: Vec<PathBuf>) -> Task<Msg> {
             files.push(p);
         }
     }
-    let mut ids = Vec::new();
+    let mut points = Vec::new();
     let mut skipped = 0;
-    edit(app, |deck| {
-        for p in files {
-            match media::kind_of(&p) {
-                Some(kind) => ids.push(deck.push(p, kind)),
-                None => skipped += 1,
-            }
+    for p in files {
+        match media::kind_of(&p) {
+            Some(kind) => points.push(Point::file(p, kind)),
+            None => skipped += 1,
         }
-    });
-    let v = &mut app.program;
-    v.skipped += skipped;
-    v.confirm_clear = false;
-    v.queue.extend(ids);
-    let first = v.selected.is_none() && !v.deck.is_empty();
-    let selected = if first {
-        select(app, 0, true)
-    } else {
-        Task::none()
-    };
-    Task::batch([selected, load_next(app)])
+    }
+    app.program.skipped += skipped;
+    add_points(app, points)
 }
 
 /// Start the loader of the next queued item. One file loads at a time, so
 /// a drop of 200 photos never decodes them all at once.
-fn load_next(app: &mut App) -> Task<Msg> {
+pub fn load_next(app: &mut App) -> Task<Msg> {
     if app.program.loading {
         return Task::none();
     }
@@ -378,8 +499,11 @@ fn load_next(app: &mut App) -> Task<Msg> {
         let Some(item) = v.deck.items().iter().find(|i| i.id == id) else {
             continue;
         };
-        let path = item.path.clone();
-        let task = match item.kind {
+        // Hymn and Bible points have no loader yet.
+        let (Some(path), Some(kind)) = (item.path().map(Path::to_path_buf), item.kind()) else {
+            continue;
+        };
+        let task = match kind {
             Kind::Image => crate::workers::load_image(id, path, max),
             Kind::Video => crate::workers::video_meta(id, path),
             Kind::Audio => crate::workers::audio_meta(id, path),
@@ -405,10 +529,15 @@ fn render_next(app: &mut App) -> Task<Msg> {
     let cache = app.core.paths.asis_cache.clone();
     let v = &mut app.program;
     while let Some(id) = v.render_queue.pop_front() {
-        let Some(i) = v.deck.index_of(id) else {
+        let Some(path) = v
+            .deck
+            .items()
+            .iter()
+            .find(|i| i.id == id)
+            .and_then(|i| i.path().map(Path::to_path_buf))
+        else {
             continue;
         };
-        let path = v.deck.items()[i].path.clone();
         v.rendering = true;
         return crate::workers::deck_pptx_render(id, conv, path, cache);
     }
@@ -429,9 +558,12 @@ fn select(app: &mut App, i: usize, music: bool) -> Task<Msg> {
         return Task::none();
     };
     let ok = item.error.is_none();
-    let sound = item.kind == Kind::Audio && ok;
-    let video = item.kind == Kind::Video && ok;
-    let (id, path) = (item.id, item.path.clone());
+    let sound = item.kind() == Some(Kind::Audio) && ok;
+    let video = item.kind() == Some(Kind::Video) && ok;
+    let (id, path) = (
+        item.id,
+        item.path().map(Path::to_path_buf).unwrap_or_default(),
+    );
     let live = app
         .live
         .player
@@ -472,7 +604,7 @@ fn select(app: &mut App, i: usize, music: bool) -> Task<Msg> {
 /// True when a row has `path` as its file or as one of its pages.
 fn in_use(deck: &Deck, path: &Path) -> bool {
     deck.items().iter().any(|item| {
-        item.path == path
+        item.path() == Some(path)
             || item
                 .slides
                 .iter()
@@ -502,7 +634,7 @@ fn remove(app: &mut App, i: usize) -> Task<Msg> {
         SlideContent::Bitmap(page) => Some(page),
         _ => None,
     });
-    for path in std::iter::once(&item.path).chain(pages) {
+    for path in item.path().into_iter().chain(pages.map(PathBuf::as_path)) {
         if !in_use(&v.deck, path) {
             v.images.remove(path);
         }
@@ -536,15 +668,15 @@ fn ready(deck: &Deck, i: usize) -> bool {
 
 /// Put item `item` live as its own presentation and make it the live point.
 pub fn go_live(app: &mut App, item: usize) -> Task<Msg> {
-    let v = &mut app.program;
-    if !ready(&v.deck, item) {
+    if !ready(&app.program.deck, item) {
         return Task::none();
     }
-    let it = &v.deck.items()[item];
+    let it = &app.program.deck.items()[item];
     let id = it.id;
     let mut p = Presentation::default();
-    p.load(it.name(), None, it.slides.clone(), Source::Program);
+    p.load(title(app, it), None, it.slides.clone(), Source::Program);
     p.point = Some(id);
+    let v = &mut app.program;
     if let Some(old) = v.place.replace(id)
         && old != id
     {
@@ -618,7 +750,11 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
                 app.program.selected = Some(to);
             }
         }
-        ProgramMsg::Release => v.drag = None,
+        ProgramMsg::Release => {
+            if v.drag.take().is_some() {
+                save_open(app);
+            }
+        }
         ProgramMsg::CancelDrag => {
             v.confirm_clear = false;
             if let Some(drag) = v.drag.take() {
@@ -674,14 +810,16 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             v.music = None;
             v.place = None;
             v.done.clear();
+            save_open(app);
         }
         ProgramMsg::ImageLoaded(id, result) => {
             v.loading = false;
             match result {
                 Ok(img) => {
                     if let Some(i) = v.deck.index_of(id) {
-                        let path = v.deck.items()[i].path.clone();
-                        v.images.insert(path, img.full);
+                        if let Some(path) = v.deck.items()[i].path() {
+                            v.images.insert(path.to_path_buf(), img.full);
+                        }
                         v.thumbs.insert(id, thumb_handle(&img.thumb));
                         // A live item draws the image as soon as it is decoded.
                         edit(app, |_| {});

@@ -109,9 +109,9 @@ fn another_sound_row_swaps_the_music() {
     let _env = lock();
     let (mut app, _p) = music_app();
     add(&mut app, &["other.mp3"]);
-    let _ = app.update(v(ProgramMsg::Select(3)));
+    let _ = app.update(v(ProgramMsg::Select(2)));
     let m = app.program.music.as_ref().unwrap();
-    assert_eq!(m.id, app.program.deck.items()[3].id);
+    assert_eq!(m.id, app.program.deck.items()[2].id);
     assert!(m.player.is_none(), "the new sound still opens");
 }
 
@@ -121,7 +121,7 @@ fn a_late_result_for_a_sound_that_is_not_loaded_is_dropped() {
     let (mut app, _p) = music_app();
     let old = app.program.deck.items()[1].id;
     add(&mut app, &["other.mp3"]);
-    let _ = app.update(v(ProgramMsg::Select(3)));
+    let _ = app.update(v(ProgramMsg::Select(2)));
     let _ = app.update(v(ProgramMsg::MusicOpened(old, Ok(player("song.mp3")))));
     assert!(app.program.music.as_ref().unwrap().player.is_none());
 }
@@ -157,11 +157,16 @@ fn removing_a_row_never_swaps_the_music() {
     let _env = lock();
     let (mut app, p) = music_app();
     let id = music_id(&app);
+    // From the last row the add lands at the end.
+    let _ = app.update(v(ProgramMsg::Select(2)));
     add(&mut app, &["other.mp3"]);
     let _ = app.update(v(ProgramMsg::MusicToggle));
     let _ = app.update(v(ProgramMsg::Select(2)));
     let _ = app.update(v(ProgramMsg::Remove(2)));
-    assert_eq!(app.program.deck.items()[2].name(), "other.mp3");
+    assert_eq!(
+        sda_app::state::program::title(&app, &app.program.deck.items()[2]),
+        "other.mp3"
+    );
     assert_eq!(app.program.selected, Some(2), "the next row is selected");
     assert_eq!(
         music_id(&app),
@@ -189,7 +194,7 @@ fn the_music_belongs_to_one_row_of_a_file_added_twice() {
     let _env = lock();
     let (mut app, _p) = music_app();
     add(&mut app, &["song.mp3"]);
-    let _ = app.update(v(ProgramMsg::Remove(3)));
+    let _ = app.update(v(ProgramMsg::Remove(2)));
     assert_eq!(music_id(&app), Some(app.program.deck.items()[1].id));
 }
 
@@ -200,7 +205,10 @@ fn moving_the_music_row_keeps_the_music() {
     let id = music_id(&app);
     let _ = app.update(v(ProgramMsg::Select(1)));
     let _ = app.update(v(ProgramMsg::MoveSelected(1)));
-    assert_eq!(app.program.deck.items()[2].name(), "song.mp3");
+    assert_eq!(
+        sda_app::state::program::title(&app, &app.program.deck.items()[2]),
+        "song.mp3"
+    );
     assert_eq!(music_id(&app), id);
     assert!(app.program.music.as_ref().unwrap().player.is_some());
 }
@@ -224,14 +232,14 @@ fn a_failed_sound_row_does_not_take_the_music() {
     let _env = lock();
     let (mut app, p) = music_app();
     add(&mut app, &["bad.mp3"]);
-    let bad = app.program.deck.items()[3].id;
-    let _ = app.update(v(ProgramMsg::Select(3)));
+    let bad = app.program.deck.items()[2].id;
+    let _ = app.update(v(ProgramMsg::Select(2)));
     let _ = app.update(v(ProgramMsg::MusicOpened(bad, Err("Invalid data".into()))));
     assert!(app.program.music.is_none(), "a failed open unloads");
     let _ = app.update(v(ProgramMsg::Select(1)));
     let id = app.program.deck.items()[1].id;
     let _ = app.update(v(ProgramMsg::MusicOpened(id, Ok(p.clone()))));
-    let _ = app.update(v(ProgramMsg::Select(3)));
+    let _ = app.update(v(ProgramMsg::Select(2)));
     assert_eq!(
         music_id(&app),
         Some(id),
@@ -410,8 +418,8 @@ fn a_late_failed_open_leaves_the_loaded_music() {
     let (mut app, p) = music_app();
     let id = music_id(&app);
     add(&mut app, &["bad.mp3"]);
-    let bad = app.program.deck.items()[3].id;
-    let _ = app.update(v(ProgramMsg::Select(3)));
+    let bad = app.program.deck.items()[2].id;
+    let _ = app.update(v(ProgramMsg::Select(2)));
     let _ = app.update(v(ProgramMsg::Select(1)));
     let _ = app.update(v(ProgramMsg::MusicOpened(id.unwrap(), Ok(p.clone()))));
     let _ = app.update(v(ProgramMsg::MusicOpened(bad, Err("Invalid data".into()))));
