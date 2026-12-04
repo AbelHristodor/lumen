@@ -4,6 +4,7 @@
 use crate::app::App;
 use crate::msg::{Msg, ProgramMsg};
 use crate::shortcuts::Action;
+use crate::state::present::{self, MAX_THUMBS};
 use crate::state::program;
 use crate::ui_theme;
 use crate::widgets::card::card;
@@ -377,6 +378,9 @@ fn deck_row<'a>(
 /// The second line of a row: the word for an image, the length of a video
 /// or a sound, the page count of a pptx.
 fn fact(app: &App, item: &Item) -> Option<String> {
+    if let Point::Hymn { .. } = item.point {
+        return (!item.slides.is_empty()).then(|| item.slides.len().to_string());
+    }
     match item.kind()? {
         Kind::Image => Some(app.core.strings.theme_bg_image.clone()),
         Kind::Video | Kind::Audio => app.program.durations.get(&item.id).map(|d| format_time(*d)),
@@ -420,6 +424,9 @@ fn preview(app: &App) -> Element<'_, Msg> {
         .align_y(iced::Center)
         .style(ui_theme::thumb_frame);
     let mut col = column![ui_theme::section_label(&s.preview), frame].spacing(ui_theme::SPACING);
+    if let Some(strip) = item.and_then(|i| hymn_thumbs(app, i)) {
+        col = col.push(strip);
+    }
     if let Some(e) = &v.error {
         let danger = ui_theme::theme().palette().danger;
         col = col.push(text(e.as_str()).size(12).color(danger));
@@ -439,6 +446,61 @@ fn preview(app: &App) -> Element<'_, Msg> {
     .on_press_maybe(has_slides.then_some(Msg::Program(ProgramMsg::GoLive)));
     col = col.push(row![space::horizontal(), present]);
     card(col).width(Fill).height(Fill).into()
+}
+
+const THUMB: (f32, f32) = (128.0, 72.0);
+const THUMB_PAD: f32 = 3.0;
+
+/// The slide strip of a hymn point, as on the Hymns tab.
+fn hymn_thumbs<'a>(app: &'a App, item: &'a Item) -> Option<Element<'a, Msg>> {
+    let Point::Hymn { path, .. } = &item.point else {
+        return None;
+    };
+    let hymn = app.core.searcher.as_ref()?.hymn_at(path)?;
+    let count = hymn.slides.len();
+    let mut strip = row![]
+        .spacing(ui_theme::SPACING / 2.0)
+        .align_y(Alignment::Center);
+    for i in 0..count.min(MAX_THUMBS) {
+        let inner: Element<'a, Msg> = match app
+            .gpu_ok
+            .then(|| present::hymn_scene(app, hymn, i, (THUMB.0 as u32, THUMB.1 as u32)))
+            .flatten()
+        {
+            Some(scene) => scene_view(key(("program_thumb", i)), scene),
+            None => space::horizontal().into(),
+        };
+        let number = container(text((i + 1).to_string()).size(10))
+            .padding([0, 4])
+            .style(ui_theme::tile_label);
+        let tile = stack![inner, container(number).width(Fill).height(Fill).padding(2),];
+        strip = strip.push(
+            button(tile)
+                .width(THUMB.0 + 2.0 * THUMB_PAD)
+                .height(THUMB.1 + 2.0 * THUMB_PAD)
+                .padding(THUMB_PAD)
+                .style(ui_theme::tile(i == app.program.preview_page))
+                .on_press(Msg::Program(ProgramMsg::PreviewPage(i))),
+        );
+    }
+    if count > MAX_THUMBS {
+        strip = strip.push(
+            text(format!("+{}", count - MAX_THUMBS))
+                .size(13)
+                .color(ui_theme::palette().muted),
+        );
+    }
+    Some(
+        scrollable(container(strip).padding(iced::Padding::ZERO.bottom(10)))
+            .direction(scrollable::Direction::Horizontal(
+                scrollable::Scrollbar::new()
+                    .width(6)
+                    .margin(2)
+                    .scroller_width(6),
+            ))
+            .width(Fill)
+            .into(),
+    )
 }
 
 fn transport<'a>(app: &'a App, p: &'a sda_media::Player) -> Element<'a, Msg> {

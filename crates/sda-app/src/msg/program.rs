@@ -3,6 +3,7 @@
 use crate::msg::present::Bitmap;
 use image::RgbaImage;
 use sda_core::model::Slide;
+use sda_core::program::Point;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,6 +21,10 @@ pub enum ProgramMsg {
     Add,
     /// Files and folders to add, from the picker or a drop.
     FilesChosen(Vec<PathBuf>),
+    /// Add one point after the selected row.
+    AddPoint(Point),
+    /// Show this page of the selected point. On the live point the live slide follows.
+    PreviewPage(usize),
     Select(usize),
     /// The left button went down on a row. Selects it and starts a drag.
     Press(usize),

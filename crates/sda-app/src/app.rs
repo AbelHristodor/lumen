@@ -307,6 +307,7 @@ impl App {
         self.core.searcher = Some(searcher);
         present::relink_history(self);
         present::run_search(self);
+        program::refresh_hymns(self);
         Some(len)
     }
 
@@ -379,6 +380,14 @@ impl App {
             Msg::GoLiveAt(i) => {
                 present::go_live(self, i);
                 return present::pending_load(self);
+            }
+            Msg::AddToProgram => {
+                if self.tab == Tab::Hymns
+                    && let Some((_, hymn)) = present::selected_hymn(self)
+                {
+                    let point = program::hymn_point(hymn);
+                    return program::update(self, crate::msg::ProgramMsg::AddPoint(point));
+                }
             }
             Msg::FocusSearch => {
                 self.end_drags();

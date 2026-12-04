@@ -3,9 +3,10 @@
 //! and history.
 
 use crate::app::App;
-use crate::msg::{Msg, PresentMsg, ThemesMsg};
+use crate::msg::{Msg, PresentMsg, ProgramMsg, ThemesMsg};
 use crate::shortcuts::Action;
 use crate::state::present::{self as st, MAX_THUMBS};
+use crate::state::program;
 use crate::ui_theme::{self, SPACING};
 use crate::view::hymnals;
 use crate::view::shell::shorten;
@@ -22,6 +23,11 @@ use iced::{Alignment, Element, Fill, Shrink, Size};
 use sda_core::model::Hymn;
 
 pub use crate::state::present::SEARCH_ID;
+
+/// Container id of the add button of result row `pos`.
+pub fn add_id(pos: usize) -> String {
+    format!("hymn-add-{pos}")
+}
 
 const LEFT_WIDTH: f32 = 320.0;
 const RIGHT_WIDTH: f32 = 280.0;
@@ -163,12 +169,23 @@ fn hymn_row<'a>(
                 .wrapping(text::Wrapping::None),
         );
     }
-    button(line)
+    let open = button(line)
         .height(ROW_H)
         .padding([0, 10])
         .width(Fill)
         .style(ui_theme::list_row(selected))
-        .on_press(Msg::Select(pos))
+        .on_press(Msg::Select(pos));
+    // shortcut: a text plus, the icon font has no plus glyph. Subset one in if it reads poorly.
+    let add = button(text("+").size(16).font(ui_theme::BOLD).center())
+        .height(ROW_H)
+        .padding([0, 8])
+        .style(ui_theme::ghost_button)
+        .on_press(Msg::Program(ProgramMsg::AddPoint(program::hymn_point(
+            hymn,
+        ))));
+    row![open, container(add).id(add_id(pos))]
+        .spacing(2)
+        .align_y(Alignment::Center)
         .into()
 }
 
@@ -312,7 +329,18 @@ fn actions(app: &App) -> Element<'_, Msg> {
     .padding([9, 18])
     .style(ui_theme::accent_button)
     .on_press_maybe(selected.map(|_| Msg::GoLiveAt(p.preview_slide)));
-    let mut actions = row![go_live].spacing(SPACING).align_y(Alignment::Center);
+    let add = button(labeled(
+        None,
+        &s.program_add_to,
+        14.0,
+        Some(Action::AddToProgram),
+    ))
+    .padding([9, 14])
+    .style(ui_theme::ghost_button)
+    .on_press_maybe(selected.map(|_| Msg::AddToProgram));
+    let mut actions = row![go_live, add]
+        .spacing(SPACING)
+        .align_y(Alignment::Center);
     if p.as_is_busy {
         actions = actions.push(
             container(text(&s.status_rendering).size(12))

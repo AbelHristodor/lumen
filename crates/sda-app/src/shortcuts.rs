@@ -45,6 +45,7 @@ pub enum Action {
     Rename,
     PreviewPrev,
     PreviewNext,
+    AddToProgram,
     Sheet,
 }
 
@@ -68,6 +69,8 @@ pub enum Scope {
     Program,
     /// The tabs that present content: Program, Hymns, Bible.
     Content,
+    /// The tabs points come from: Hymns and Bible.
+    Sources,
 }
 
 impl Scope {
@@ -78,6 +81,7 @@ impl Scope {
             Scope::Preview => matches!(tab, Tab::Bible | Tab::Program),
             Scope::Program => tab == Tab::Program,
             Scope::Content => matches!(tab, Tab::Program | Tab::Hymns | Tab::Bible),
+            Scope::Sources => matches!(tab, Tab::Hymns | Tab::Bible),
         }
     }
 }
@@ -222,6 +226,12 @@ pub const TABLE: &[Shortcut] = &[
         false,
         Scope::Preview,
     ),
+    sc(
+        Action::AddToProgram,
+        KeyDef::Named(Named::Enter),
+        true,
+        Scope::Sources,
+    ),
     sc(Action::Sheet, KeyDef::Char("/"), true, Scope::Everywhere),
 ];
 
@@ -306,6 +316,7 @@ pub fn message(action: Action, tab: Tab) -> Msg {
         Action::PreviewNext if tab == Tab::Program => Msg::Program(ProgramMsg::Step(10)),
         Action::PreviewPrev => Msg::Bible(BibleMsg::PreviewStep(-1)),
         Action::PreviewNext => Msg::Bible(BibleMsg::PreviewStep(1)),
+        Action::AddToProgram => Msg::AddToProgram,
         Action::Sheet => Msg::ToggleShortcuts,
         Action::Tabs => Msg::Tab(Tab::Program),
         Action::Jump => Msg::LiveJump(1),
@@ -397,6 +408,7 @@ pub fn label(action: Action, s: &Strings) -> &str {
         Action::NewProgram => &s.sc_new_program,
         Action::Rename => &s.sc_rename,
         Action::PreviewPrev | Action::PreviewNext => &s.sc_preview_step,
+        Action::AddToProgram => &s.sc_add_to_program,
         Action::Sheet => &s.sc_sheet,
     }
 }

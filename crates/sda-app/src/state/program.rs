@@ -7,6 +7,7 @@ use iced::Task;
 use iced::widget::image;
 use sda_core::deck::{Deck, Item};
 use sda_core::media::{self, Kind};
+use sda_core::model::Hymn;
 use sda_core::present::{Presentation, Source};
 use sda_core::program::{self as saved, Point, Program};
 use sda_core::resolve::{ResolvedSlide, SlideContent, resolve};
@@ -108,6 +109,8 @@ pub struct ProgramState {
     pub place: Option<u64>,
     /// Item ids of the points that went live before the live point.
     pub done: HashSet<u64>,
+    /// The page of the selected point the preview shows.
+    pub preview_page: usize,
 }
 
 impl Default for ProgramState {
@@ -138,6 +141,7 @@ impl Default for ProgramState {
             preview_text: Mutex::new(None),
             place: None,
             done: HashSet::new(),
+            preview_page: 0,
         }
     }
 }
@@ -216,6 +220,10 @@ pub fn preview_scene(app: &App) -> Option<Arc<sda_render::Scene>> {
     use sda_render::{BackgroundState, Layer, Scene};
     let v = &app.program;
     let item = v.deck.items().get(v.selected?)?;
+    if let Point::Hymn { path, .. } = &item.point {
+        let hymn = app.core.searcher.as_ref()?.hymn_at(path)?;
+        return super::present::hymn_scene(app, hymn, v.preview_page, (1280, 720));
+    }
     let layer = match item.slides.first()? {
         SlideContent::Image(p) => Layer::Image(v.images.get(p)?.clone()),
         SlideContent::Video(_) => Layer::Video(v.player.as_ref()?.frames()),
@@ -270,6 +278,7 @@ pub fn preview_waiting(app: &App) -> bool {
         return false;
     };
     item.kind() != Some(Kind::Audio)
+        && !item.missing
         && item.error.is_none()
         && v.error.is_none()
         && (v.opening || item.kind() != Some(Kind::Video))
@@ -377,7 +386,61 @@ pub fn open_program(app: &mut App, index: usize) -> Task<Msg> {
     let deck = &v.deck;
     v.images.retain(|path, _| in_use(deck, path));
     app.core.save_cfg();
+    refresh_hymns(app);
     load_next(app)
+}
+
+/// The point of a hymn picked on the Hymns tab.
+pub fn hymn_point(hymn: &Hymn) -> Point {
+    Point::Hymn {
+        path: hymn.path.clone(),
+        number: hymn.number.clone(),
+        title: hymn.title.clone(),
+        library: hymn.library.clone(),
+    }
+}
+
+/// Give hymn points the slides of their indexed hymn. A hymn whose file is
+/// gone moves to the hymn with the same number and title, else it is missing.
+/// With no index yet nothing is known, so nothing changes.
+pub fn refresh_hymns(app: &mut App) {
+    let Some(searcher) = app.core.searcher.as_ref() else {
+        return;
+    };
+    let mut moved = false;
+    for id in app.program.deck.ids() {
+        let Some(item) = app.program.deck.item_mut(id) else {
+            continue;
+        };
+        let Point::Hymn {
+            path,
+            number,
+            title,
+            ..
+        } = &mut item.point
+        else {
+            continue;
+        };
+        if !searcher.has_path(path)
+            && let Some(found) = searcher.path_of(number.as_deref(), title)
+        {
+            *path = found.to_path_buf();
+            moved = true;
+        }
+        match searcher.hymn_at(path) {
+            Some(h) => {
+                item.slides = h.slides.iter().cloned().map(SlideContent::Styled).collect();
+                item.missing = false;
+            }
+            None => {
+                item.slides.clear();
+                item.missing = true;
+            }
+        }
+    }
+    if moved {
+        save_open(app);
+    }
 }
 
 /// Insert `points` after the selected row, or at the end with no
@@ -395,6 +458,7 @@ pub fn add_points(app: &mut App, points: Vec<Point>) -> Task<Msg> {
             ids.push(id);
         }
     });
+    refresh_hymns(app);
     let v = &mut app.program;
     v.confirm_clear = false;
     // Only an add into an empty selection loads a sound, as a click would.
@@ -596,6 +660,7 @@ fn select(app: &mut App, i: usize, music: bool) -> Task<Msg> {
     let max = projector_size(app);
     let v = &mut app.program;
     v.selected = Some(i);
+    v.preview_page = 0;
     v.scrub = None;
     v.error = None;
     if !video {
@@ -687,7 +752,7 @@ fn remove(app: &mut App, i: usize) -> Task<Msg> {
 fn ready(deck: &Deck, i: usize) -> bool {
     deck.items()
         .get(i)
-        .is_some_and(|it| !it.slides.is_empty() && it.error.is_none())
+        .is_some_and(|it| !it.slides.is_empty() && it.error.is_none() && !it.missing)
 }
 
 /// Put item `item` live as its own presentation and make it the live point.
@@ -698,9 +763,31 @@ pub fn go_live(app: &mut App, item: usize) -> Task<Msg> {
     let it = &app.program.deck.items()[item];
     let id = it.id;
     let mut p = Presentation::default();
-    p.load(title(app, it), None, it.slides.clone(), Source::Program);
+    let hymn = match &it.point {
+        Point::Hymn { path, .. } => {
+            let Some(h) = app.core.searcher.as_ref().and_then(|s| s.hymn_at(path)) else {
+                return Task::none();
+            };
+            Some(h.clone())
+        }
+        _ => {
+            p.load(title(app, it), None, it.slides.clone(), Source::Program);
+            None
+        }
+    };
+    if let Some(h) = &hymn {
+        let slides = super::present::hymn_slides(app, h);
+        // Source::Hymn lets the as is swap find the live hymn.
+        p.load(
+            super::present::title_of(h),
+            Some(h.library.clone()),
+            slides,
+            Source::Hymn(h.path.clone()),
+        );
+    }
     p.point = Some(id);
     let v = &mut app.program;
+    v.preview_page = 0;
     if let Some(old) = v.place.replace(id)
         && old != id
     {
@@ -710,8 +797,12 @@ pub fn go_live(app: &mut App, item: usize) -> Task<Msg> {
     let player = app.program.player.clone();
     app.live.go_deck(p, player);
     follow_live(app);
+    if let Some(h) = &hymn {
+        super::present::record_hymn(app, h);
+    }
     let max = projector_size(app);
-    crate::workers::live_video(&mut app.live, max)
+    let video = crate::workers::live_video(&mut app.live, max);
+    Task::batch([super::present::pending_load(app), video])
 }
 
 /// Go live on the next ready item after the live point, or the one before.
@@ -934,6 +1025,15 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             );
         }
         ProgramMsg::FilesChosen(paths) => return add(app, paths),
+        ProgramMsg::AddPoint(point) => return add_points(app, vec![point]),
+        ProgramMsg::PreviewPage(page) => {
+            v.preview_page = page;
+            let selected = v.selected;
+            if selected.is_some() && selected == live_item(app) {
+                app.live.jump(page + 1);
+                follow_live(app);
+            }
+        }
         ProgramMsg::Select(i) => {
             v.confirm_clear = false;
             return select(app, i, true);

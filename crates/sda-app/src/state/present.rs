@@ -297,15 +297,10 @@ pub fn snap_to_selection(app: &App) -> Task<Msg> {
     operation::snap_to(app.present.scroll.clone(), RelativeOffset { x: 0.0, y })
 }
 
-/// Put the selected hymn live starting at `slide`. With the Original
-/// override on and a finished cache whose PNGs are not decoded yet, the
-/// styled slides go live now and a bitmap load is queued. `AsIsRendered`
-/// swaps the slides when it lands.
-pub fn go_live(app: &mut App, slide: usize) {
-    let Some((_, hymn)) = selected_hymn(app) else {
-        return;
-    };
-    let hymn = hymn.clone();
+/// The slides `hymn` goes live with. With the Original override on and a
+/// finished cache whose PNGs are not decoded yet, the styled slides come
+/// now and a bitmap load is queued. `AsIsRendered` swaps them when it lands.
+pub fn hymn_slides(app: &mut App, hymn: &Hymn) -> Vec<SlideContent> {
     let styled = || {
         hymn.slides
             .iter()
@@ -313,7 +308,7 @@ pub fn go_live(app: &mut App, slide: usize) {
             .map(SlideContent::Styled)
             .collect::<Vec<_>>()
     };
-    let slides = match asis_paths(app, &hymn) {
+    match asis_paths(app, hymn) {
         Some(pngs) if !bitmaps_missing(app, &pngs) => {
             pngs.into_iter().map(SlideContent::Bitmap).collect()
         }
@@ -325,7 +320,30 @@ pub fn go_live(app: &mut App, slide: usize) {
             styled()
         }
         None => styled(),
+    }
+}
+
+/// Put `hymn` at the top of the history and save it.
+pub fn record_hymn(app: &mut App, hymn: &Hymn) {
+    history::record(
+        &mut app.core.history,
+        HistoryEntry {
+            path: hymn.path.clone(),
+            number: hymn.number.clone(),
+            title: hymn.title.clone(),
+            opened_at: history::unix_now(),
+        },
+    );
+    app.core.save_history();
+}
+
+/// Put the selected hymn live starting at `slide`.
+pub fn go_live(app: &mut App, slide: usize) {
+    let Some((_, hymn)) = selected_hymn(app) else {
+        return;
     };
+    let hymn = hymn.clone();
+    let slides = hymn_slides(app, &hymn);
     let mut p = Presentation::default();
     p.load(
         title_of(&hymn),
@@ -335,17 +353,7 @@ pub fn go_live(app: &mut App, slide: usize) {
     );
     p.jump(slide + 1);
     app.live.go(p);
-    let opened_at = history::unix_now();
-    history::record(
-        &mut app.core.history,
-        HistoryEntry {
-            path: hymn.path,
-            number: hymn.number,
-            title: hymn.title,
-            opened_at,
-        },
-    );
-    app.core.save_history();
+    record_hymn(app, &hymn);
 }
 
 /// The theme background without video. Previews show a still.
@@ -434,7 +442,11 @@ fn resolve_slide(
 
 /// A still frame of slide `slide` of the selected hymn under the live theme.
 pub fn slide_scene(app: &App, slide: usize, size: (u32, u32)) -> Option<Arc<Scene>> {
-    let (_, hymn) = selected_hymn(app)?;
+    hymn_scene(app, selected_hymn(app)?.1, slide, size)
+}
+
+/// A still frame of slide `slide` of `hymn` under the live theme.
+pub fn hymn_scene(app: &App, hymn: &Hymn, slide: usize, size: (u32, u32)) -> Option<Arc<Scene>> {
     let theme = &app.live.theme;
     if let Some(pngs) = asis_paths(app, hymn)
         && let Some(bitmap) = pngs.get(slide).and_then(|p| app.live.bitmaps.get(p))

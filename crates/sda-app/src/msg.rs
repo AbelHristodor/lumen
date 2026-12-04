@@ -118,6 +118,8 @@ pub enum Msg {
     PreviewSlide(usize),
     GoLive,
     GoLiveAt(usize),
+    /// Add what the current tab previews to the program.
+    AddToProgram,
     FocusSearch,
     /// Shift, Ctrl, Alt, Cmd state. Updated on every change, captured or not.
     Modifiers(iced::keyboard::Modifiers),
