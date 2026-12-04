@@ -2,6 +2,7 @@
 //! No process, no I/O beyond a directory read. The player itself lives in
 //! the `sda-media` crate.
 
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -9,7 +10,8 @@ use std::time::Duration;
 pub const STEP: Duration = Duration::from_secs(10);
 
 /// What a deck file is, by its extension.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Kind {
     Image,
     Video,

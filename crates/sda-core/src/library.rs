@@ -120,6 +120,9 @@ pub struct Config {
     /// Code of the operator window palette. `None` => the app default.
     #[serde(default)]
     pub app_theme: Option<String>,
+    /// Id of the open program. `None` => no program open.
+    #[serde(default)]
+    pub program: Option<String>,
 }
 
 impl Default for Config {
@@ -142,6 +145,7 @@ impl Default for Config {
             video_dir: None,
             video_volume: 1.0,
             app_theme: None,
+            program: None,
         }
     }
 }
