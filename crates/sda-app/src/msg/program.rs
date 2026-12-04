@@ -43,6 +43,10 @@ pub enum ProgramMsg {
     MoveSelected(i32),
     Remove(usize),
     RemoveSelected,
+    /// Put the last removed point back where it was.
+    Undo,
+    /// Hide the toast when `seq` is still the latest toast.
+    ToastGone(u64),
     /// Empty the deck. The first press asks, the second clears.
     Clear,
     /// Put this item live as its own presentation.

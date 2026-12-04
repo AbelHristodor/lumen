@@ -37,6 +37,8 @@ pub enum Action {
     ItemDown,
     /// Remove the selected deck item.
     Remove,
+    /// Bring back the last removed point.
+    Undo,
     AddFiles,
     /// Open or close the program menu.
     ProgramMenu,
@@ -205,6 +207,7 @@ pub const TABLE: &[Shortcut] = &[
         false,
         Scope::Program,
     ),
+    sc(Action::Undo, KeyDef::Char("z"), true, Scope::Program),
     sc(Action::AddFiles, KeyDef::Char("i"), true, Scope::Program),
     sc(Action::ProgramMenu, KeyDef::Char("p"), true, Scope::Program),
     sc(Action::NewProgram, KeyDef::Char("n"), true, Scope::Program),
@@ -308,6 +311,7 @@ pub fn message(action: Action, tab: Tab) -> Msg {
         Action::ItemUp => Msg::Program(ProgramMsg::MoveSelected(-1)),
         Action::ItemDown => Msg::Program(ProgramMsg::MoveSelected(1)),
         Action::Remove => Msg::Program(ProgramMsg::RemoveSelected),
+        Action::Undo => Msg::Program(ProgramMsg::Undo),
         Action::AddFiles => Msg::Program(ProgramMsg::Add),
         Action::ProgramMenu => Msg::Program(ProgramMsg::MenuToggle),
         Action::NewProgram => Msg::Program(ProgramMsg::New),
@@ -403,6 +407,7 @@ pub fn label(action: Action, s: &Strings) -> &str {
         Action::Up | Action::Down => &s.sc_move,
         Action::ItemUp | Action::ItemDown => &s.sc_item_move,
         Action::Remove => &s.sc_remove,
+        Action::Undo => &s.sc_undo,
         Action::AddFiles => &s.sc_add_files,
         Action::ProgramMenu => &s.sc_program_menu,
         Action::NewProgram => &s.sc_new_program,

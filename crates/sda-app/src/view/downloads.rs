@@ -170,6 +170,12 @@ fn history(app: &App) -> Element<'_, Msg> {
         );
     }
     for rec in &app.core.downloads {
+        let add = rec.path.exists().then(|| {
+            ghost(
+                &s.program_add_to,
+                Some(Msg::Downloads(DownloadsMsg::AddToProgram(rec.path.clone()))),
+            )
+        });
         rows = rows.push(
             row![
                 column![
@@ -184,6 +190,7 @@ fn history(app: &App) -> Element<'_, Msg> {
                 ]
                 .spacing(2)
                 .width(Fill),
+                add,
                 ghost(
                     &s.videos_reveal,
                     Some(Msg::Downloads(DownloadsMsg::Reveal(rec.path.clone())))

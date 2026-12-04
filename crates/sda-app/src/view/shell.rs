@@ -168,6 +168,16 @@ fn status_chips(app: &App) -> Element<'_, Msg> {
     let full = st.library_detail.as_deref().unwrap_or(&st.library);
     let library = with_tooltip(library, full, truncated || st.library_detail.is_some());
     let mut chips = row![].spacing(ui_theme::SPACING / 2.0);
+    // The removal toast belongs to the Program list footer with its Undo.
+    if let Some((_, toast)) = &app.program.toast
+        && crate::state::program::removal_toast(app).is_none()
+    {
+        chips = chips.push(chip(
+            text(shorten(toast, CHIP_CHARS))
+                .size(13)
+                .wrapping(text::Wrapping::None),
+        ));
+    }
     // A healthy idle library needs no chip. Settings still shows its state.
     if st.library_error || st.sync_busy {
         chips = chips.push(library);

@@ -18,4 +18,6 @@ pub enum DownloadsMsg {
     /// The download event stream closed. Only meaningful while downloading.
     Ended,
     Reveal(PathBuf),
+    /// Add this downloaded file to the open program.
+    AddToProgram(PathBuf),
 }

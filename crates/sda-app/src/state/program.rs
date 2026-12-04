@@ -148,6 +148,12 @@ pub struct ProgramState {
     pub bibles: HashMap<String, Arc<Bible>>,
     /// Codes of the versions that are loading for the points.
     bible_loads: HashSet<String>,
+    /// The row and the point of the last removal.
+    pub undo: Option<(usize, Point)>,
+    /// The short note that shows after a removal or an add, with its sequence number.
+    pub toast: Option<(u64, String)>,
+    /// The sequence number of the last toast.
+    toast_seq: u64,
 }
 
 impl Default for ProgramState {
@@ -182,6 +188,9 @@ impl Default for ProgramState {
             preview_page: 0,
             bibles: HashMap::new(),
             bible_loads: HashSet::new(),
+            undo: None,
+            toast: None,
+            toast_seq: 0,
         }
     }
 }
@@ -352,7 +361,11 @@ fn selected_path(app: &App) -> Option<PathBuf> {
 /// The row title: the file name, the hymn number and title, or the
 /// Bible reference.
 pub fn title(_app: &App, item: &Item) -> String {
-    match &item.point {
+    point_title(&item.point)
+}
+
+fn point_title(point: &Point) -> String {
+    match point {
         Point::File { path, .. } => path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -388,6 +401,44 @@ fn save_open(app: &mut App) {
     if let Err(e) = saved::save(&app.core.paths.programs, p) {
         log::warn!("saving program {} failed: {e}", p.id);
     }
+}
+
+/// How long a toast stays up.
+pub const TOAST_SECS: u64 = 5;
+
+/// Show `text` as the toast. Its timer hides only this toast.
+fn show_toast(app: &mut App, text: String) -> Task<Msg> {
+    let v = &mut app.program;
+    v.toast_seq += 1;
+    let seq = v.toast_seq;
+    v.toast = Some((seq, text));
+    Task::perform(
+        async { tokio::time::sleep(Duration::from_secs(TOAST_SECS)).await },
+        move |_| Msg::Program(ProgramMsg::ToastGone(seq)),
+    )
+}
+
+/// The toast an add from another tab shows.
+pub fn added_toast(app: &mut App) -> Task<Msg> {
+    let v = &app.program;
+    let name = v.programs.get(v.open).map_or("", |p| p.name.as_str());
+    let text = app.core.strings.program_added_fmt.replace("{}", name);
+    show_toast(app, text)
+}
+
+fn removed_text(app: &App, point: &Point) -> String {
+    app.core
+        .strings
+        .program_removed_fmt
+        .replace("{}", &point_title(point))
+}
+
+/// The toast text while it is the toast of the removal Undo can bring back.
+pub fn removal_toast(app: &App) -> Option<&str> {
+    let v = &app.program;
+    let (_, text) = v.toast.as_ref()?;
+    let (_, point) = v.undo.as_ref()?;
+    (*text == removed_text(app, point)).then_some(text.as_str())
 }
 
 /// Read the saved programs, pick the one the config names and build its
@@ -432,6 +483,11 @@ pub fn open_program(app: &mut App, index: usize) -> Task<Msg> {
     v.scrub = None;
     v.drag = None;
     v.confirm_clear = false;
+    if removal_toast(app).is_some() {
+        app.program.toast = None;
+    }
+    let v = &mut app.program;
+    v.undo = None;
     if let Some(m) = v.music.as_mut() {
         m.id = None;
     }
@@ -1050,6 +1106,16 @@ fn remove(app: &mut App, i: usize) -> Task<Msg> {
         return Task::none();
     };
     let v = &mut app.program;
+    v.undo = Some((i, item.point.clone()));
+    let text = removed_text(app, &item.point);
+    let toast = show_toast(app, text);
+    let done = removed(app, i, item);
+    Task::batch([toast, done])
+}
+
+/// Drop what removed row `i` held and move the selection.
+fn removed(app: &mut App, i: usize, item: Item) -> Task<Msg> {
+    let v = &mut app.program;
     v.confirm_clear = false;
     if v.place == Some(item.id) {
         // Next point then takes the item that followed the removed one.
@@ -1086,6 +1152,25 @@ fn remove(app: &mut App, i: usize) -> Task<Msg> {
         v.selected = Some(sel - 1);
     }
     Task::none()
+}
+
+/// Put the last removed point back on its row, or the last row when the
+/// list got shorter.
+fn undo(app: &mut App) -> Task<Msg> {
+    let Some((i, point)) = app.program.undo.take() else {
+        return Task::none();
+    };
+    let at = i.min(app.program.deck.len());
+    let mut id = 0;
+    edit(app, |deck| id = deck.insert(at, point));
+    let v = &mut app.program;
+    v.toast = None;
+    v.confirm_clear = false;
+    v.queue.push_back(id);
+    refresh_hymns(app);
+    let bibles = refresh_bibles(app);
+    let selected = select(app, at);
+    Task::batch([bibles, selected, load_next(app)])
 }
 
 /// True when the item at `i` can go live. A sound has no slides.
@@ -1456,7 +1541,13 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             );
         }
         ProgramMsg::FilesChosen(paths) => return add(app, paths),
-        ProgramMsg::AddPoint(point) => return add_points(app, vec![point]),
+        ProgramMsg::AddPoint(point) => {
+            let done = add_points(app, vec![point]);
+            if app.tab == crate::msg::Tab::Program {
+                return done;
+            }
+            return Task::batch([done, added_toast(app)]);
+        }
         ProgramMsg::BibleLoaded(code, result) => {
             v.bible_loads.remove(&code);
             match result {
@@ -1529,6 +1620,12 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             app.program.selected = Some(to);
         }
         ProgramMsg::Remove(i) => return remove(app, i),
+        ProgramMsg::Undo => return undo(app),
+        ProgramMsg::ToastGone(seq) => {
+            if v.toast.as_ref().is_some_and(|(s, _)| *s == seq) {
+                v.toast = None;
+            }
+        }
         ProgramMsg::RemoveSelected => {
             if let Some(i) = v.selected {
                 return remove(app, i);
@@ -1561,6 +1658,10 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             }
             v.place = None;
             v.done.clear();
+            if removal_toast(app).is_some() {
+                app.program.toast = None;
+            }
+            app.program.undo = None;
             save_open(app);
         }
         ProgramMsg::ImageLoaded(id, result) => {

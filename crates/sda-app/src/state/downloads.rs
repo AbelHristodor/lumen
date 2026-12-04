@@ -188,6 +188,14 @@ pub fn update(app: &mut App, msg: DownloadsMsg) -> Task<Msg> {
                 log::warn!("reveal failed for {}: {e}", target.display());
             }
         }
+        DownloadsMsg::AddToProgram(p) => {
+            let Some(kind) = sda_core::media::kind_of(&p) else {
+                return Task::none();
+            };
+            let point = sda_core::program::Point::file(p, kind);
+            let added = super::program::add_points(app, vec![point]);
+            return Task::batch([added, super::program::added_toast(app)]);
+        }
     }
     Task::none()
 }

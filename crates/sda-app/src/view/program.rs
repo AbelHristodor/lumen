@@ -274,7 +274,25 @@ fn deck(app: &App) -> Element<'_, Msg> {
     let count = s
         .program_points_fmt
         .replace("{}", &v.deck.len().to_string());
-    col = col.push(text(count).size(12).color(muted));
+    let mut foot = row![text(count).size(12).color(muted)]
+        .spacing(ui_theme::SPACING / 2.0)
+        .align_y(Alignment::Center);
+    if let Some(toast) = program::removal_toast(app) {
+        let undo = button(labeled(None, &s.program_undo, 12.0, Some(Action::Undo)))
+            .padding([2, 8])
+            .style(ui_theme::ghost_button)
+            .on_press(Msg::Program(ProgramMsg::Undo));
+        foot = foot.push(space::horizontal()).push(
+            container(
+                row![text(toast).size(12), undo]
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+            )
+            .padding([2, 8])
+            .style(ui_theme::chip),
+        );
+    }
+    col = col.push(foot);
     let style = if v.hover {
         ui_theme::card_hover
     } else {
