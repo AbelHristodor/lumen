@@ -1,8 +1,7 @@
-//! Videos tab messages. Owned by the Videos tab task.
+//! Program tab messages.
 
 use crate::msg::present::Bitmap;
 use image::RgbaImage;
-use sda_core::downloader::{DownloadEvent, Probe};
 use sda_core::model::Slide;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -16,20 +15,7 @@ pub struct LoadedImage {
 }
 
 #[derive(Debug, Clone)]
-pub enum VideosMsg {
-    Url(String),
-    Fetch,
-    Probed(Result<Probe, String>),
-    /// Thumbnail bytes fetched after a probe. `None` when the fetch failed.
-    Thumbnail(Option<Vec<u8>>),
-    Quality(String),
-    ChooseFolder,
-    FolderChosen(Option<PathBuf>),
-    Download,
-    Event(DownloadEvent),
-    /// The download event stream closed. Only meaningful while downloading.
-    Ended,
-    Reveal(PathBuf),
+pub enum ProgramMsg {
     /// Open the picker for files to add to the deck.
     Add,
     /// Files and folders to add, from the picker or a drop.

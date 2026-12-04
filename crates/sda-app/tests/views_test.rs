@@ -69,18 +69,18 @@ fn for_test_indexes_the_four_fixture_hymns() {
     assert_eq!(app.core.searcher.as_ref().unwrap().len(), 4);
     assert!(!app.gpu_ok);
     assert_eq!(app.displays.len(), 1);
-    assert_eq!(app.tab, Tab::Present);
+    assert_eq!(app.tab, Tab::Hymns);
 }
 
 #[test]
 fn tab_buttons_switch_and_strip_stays() {
     let mut app = app();
     let mut ui = Simulator::new(app.view_operator());
-    ui.click(&*app.core.strings.tab_videos).unwrap();
+    ui.click(&*app.core.strings.tab_program).unwrap();
     for m in ui.into_messages() {
         let _ = app.update(m);
     }
-    assert_eq!(app.tab, Tab::Videos);
+    assert_eq!(app.tab, Tab::Program);
     let mut ui = Simulator::new(app.view_operator());
     assert!(ui.find(&*app.core.strings.nothing_live).is_ok());
 }
@@ -93,7 +93,7 @@ fn shortcut_filter_ignores_captured_and_maps_keys() {
             plain(Key::Named(Named::ArrowRight)),
             event::Status::Ignored,
             window::Id::unique(),
-            Tab::Present
+            Tab::Hymns
         ),
         Some(Msg::LiveNext)
     ));
@@ -102,7 +102,7 @@ fn shortcut_filter_ignores_captured_and_maps_keys() {
             plain(Key::Named(Named::ArrowRight)),
             event::Status::Captured,
             window::Id::unique(),
-            Tab::Present
+            Tab::Hymns
         )
         .is_none()
     );
@@ -111,7 +111,7 @@ fn shortcut_filter_ignores_captured_and_maps_keys() {
             plain(Key::Character("3".into())),
             event::Status::Ignored,
             window::Id::unique(),
-            Tab::Present
+            Tab::Hymns
         ),
         Some(Msg::LiveJump(3))
     ));
@@ -121,16 +121,16 @@ fn shortcut_filter_ignores_captured_and_maps_keys() {
             press(Key::Character("3".into()), cmd),
             event::Status::Ignored,
             window::Id::unique(),
-            Tab::Present
+            Tab::Hymns
         ),
-        Some(Msg::Tab(Tab::Videos))
+        Some(Msg::Tab(Tab::Bible))
     ));
     assert!(matches!(
         sda_app::shortcuts::filter(
             press(Key::Character("k".into()), cmd),
             event::Status::Ignored,
             window::Id::unique(),
-            Tab::Present
+            Tab::Hymns
         ),
         Some(Msg::FocusSearch)
     ));
@@ -139,7 +139,7 @@ fn shortcut_filter_ignores_captured_and_maps_keys() {
             plain(Key::Character("x".into())),
             event::Status::Ignored,
             window::Id::unique(),
-            Tab::Present
+            Tab::Hymns
         )
         .is_none()
     );
@@ -155,7 +155,7 @@ fn enter_presents_on_present_and_bible_only() {
             enter(),
             event::Status::Ignored,
             window::Id::unique(),
-            Tab::Present
+            Tab::Hymns
         ),
         Some(Msg::GoLive)
     ));
@@ -173,9 +173,9 @@ fn enter_presents_on_present_and_bible_only() {
             enter(),
             event::Status::Ignored,
             window::Id::unique(),
-            Tab::Videos
+            Tab::Program
         ),
-        Some(Msg::Videos(sda_app::msg::VideosMsg::Present))
+        Some(Msg::Program(sda_app::msg::ProgramMsg::Present))
     ));
     for tab in [Tab::Themes, Tab::Settings] {
         assert!(
@@ -251,7 +251,7 @@ fn move_selection_only_acts_on_present_tab() {
     let _ = app.update(Msg::Tab(Tab::Themes));
     let _ = app.update(Msg::MoveSelection(1));
     assert_eq!(app.present.selected, before);
-    let _ = app.update(Msg::Tab(Tab::Present));
+    let _ = app.update(Msg::Tab(Tab::Hymns));
     let _ = app.update(Msg::MoveSelection(1));
     assert_ne!(app.present.selected, before);
 }
@@ -636,7 +636,7 @@ fn shortcut_table_backs_hints_sheet_and_scopes() {
             plain(Key::Character("]".into())),
             event::Status::Ignored,
             window::Id::unique(),
-            Tab::Present
+            Tab::Hymns
         )
         .is_none()
     );
@@ -744,4 +744,48 @@ fn live_video_plays_on_go_and_pauses_on_blank() {
     let _ = app.update(Msg::LiveStop);
     assert_eq!(player.state(), State::Paused);
     assert!(app.live.player.is_none());
+}
+
+#[test]
+fn the_tabs_are_program_hymns_bible_themes_settings() {
+    assert_eq!(
+        Tab::ALL,
+        [
+            Tab::Program,
+            Tab::Hymns,
+            Tab::Bible,
+            Tab::Themes,
+            Tab::Settings
+        ]
+    );
+    assert_eq!(Tab::Hymns.label(&App::for_test().core.strings), "Hymns");
+}
+
+#[test]
+fn an_empty_program_starts_on_the_hymns_tab() {
+    assert_eq!(App::for_test().tab, Tab::Hymns);
+}
+
+#[test]
+fn a_dropped_file_opens_the_program_tab() {
+    let mut app = app();
+    let operator = app.operator;
+    let _ = app.update(Msg::FileDropped(
+        operator,
+        std::path::PathBuf::from("a.jpg"),
+    ));
+    assert_eq!(app.tab, Tab::Program);
+}
+
+#[test]
+fn settings_shows_the_downloader() {
+    use sda_app::msg::settings::{Section, SettingsMsg};
+    let mut app = app();
+    let _ = app.update(Msg::Tab(Tab::Settings));
+    let _ = app.update(Msg::Settings(SettingsMsg::Section(Section::Downloads)));
+    let s = app.core.strings.clone();
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(&*s.settings_downloads).is_ok());
+    assert!(ui.find(&*s.videos_fetch).is_ok(), "the downloader card");
+    assert!(ui.find(&*s.downloads_empty).is_ok(), "the history card");
 }

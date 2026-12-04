@@ -1,21 +1,19 @@
-//! Media tab view. Owned by the Media tab task. The deck on the left, the
-//! preview and its transport in the middle, the downloader and its history
+//! Program tab view. The deck on the left, the preview and its transport
 //! on the right.
 
 use crate::app::App;
-use crate::msg::{Msg, VideosMsg};
+use crate::msg::{Msg, ProgramMsg};
 use crate::shortcuts::Action;
-use crate::state::videos::{self, Phase};
+use crate::state::program;
 use crate::ui_theme;
 use crate::widgets::card::card;
 use crate::widgets::hint::labeled;
 use crate::widgets::icon::{Icon, icon};
 use crate::widgets::scene_view::{key, scene_view};
 use iced::widget::{
-    button, column, container, image, mouse_area, progress_bar, row, scrollable, slider, space,
-    text, text_input,
+    button, column, container, image, mouse_area, row, scrollable, slider, space, text,
 };
-use iced::{Alignment, Element, Fill, Shrink};
+use iced::{Alignment, Element, Fill};
 use sda_core::deck::Item;
 use sda_core::media::{Kind, format_time};
 use sda_media::State;
@@ -32,16 +30,11 @@ const TEXT_ROOM: f32 = DECK_W - 24.0 - 10.0 - 4.0 - 26.0 - 12.0 - 64.0 - 12.0;
 // ponytail: an average glyph width, not a measured one. Wide names are
 // still clipped by the row. Measure with cosmic-text if names look cut.
 const NAME_CHAR_W: f32 = 7.2;
-const SIDE_W: f32 = 340.0;
 /// Container id of the name a sound row shows in the preview.
 pub const SOUND_PREVIEW_ID: &str = "media-sound-preview";
 
 pub fn show(app: &App) -> Element<'_, Msg> {
-    let side = column![downloader(app), history(app)]
-        .spacing(ui_theme::SPACING)
-        .width(SIDE_W)
-        .height(Fill);
-    row![deck(app), preview(app), side]
+    row![deck(app), preview(app)]
         .spacing(ui_theme::SPACING)
         .padding([0, ui_theme::SPACING as u16])
         .height(Fill)
@@ -89,24 +82,24 @@ fn kind_icon(kind: Kind) -> Icon {
 /// The deck: its head, then the rows, or the drop hint when it is empty.
 fn deck(app: &App) -> Element<'_, Msg> {
     let s = &app.core.strings;
-    let v = &app.videos;
+    let v = &app.program;
     let muted = ui_theme::palette().muted;
     let add = button(labeled(None, &s.media_add, 13.0, Some(Action::AddFiles)))
         .padding([6, 12])
         .style(ui_theme::accent_button)
-        .on_press(Msg::Videos(VideosMsg::Add));
+        .on_press(Msg::Program(ProgramMsg::Add));
     let clear_label = if v.confirm_clear {
         &s.media_clear_confirm
     } else {
         &s.media_clear
     };
-    let can_clear = !v.deck.is_empty() && !videos::deck_live(app);
+    let can_clear = !v.deck.is_empty() && !program::deck_live(app);
     let clear = button(text(clear_label).size(13).wrapping(text::Wrapping::None))
         .padding([6, 12])
         .style(ui_theme::ghost_button)
-        .on_press_maybe(can_clear.then_some(Msg::Videos(VideosMsg::Clear)));
+        .on_press_maybe(can_clear.then_some(Msg::Program(ProgramMsg::Clear)));
     let head = column![
-        ui_theme::section_label(&s.tab_videos),
+        ui_theme::section_label(&s.tab_program),
         row![add, space::horizontal(), clear]
             .spacing(ui_theme::SPACING / 2.0)
             .align_y(Alignment::Center),
@@ -118,7 +111,7 @@ fn deck(app: &App) -> Element<'_, Msg> {
             .into()
     } else {
         let mut rows = column![].spacing(4);
-        let live = videos::live_item(app);
+        let live = program::live_item(app);
         let mut start = 0;
         let labels: Vec<String> = v
             .deck
@@ -164,7 +157,7 @@ fn deck_row<'a>(
     num_w: f32,
 ) -> Element<'a, Msg> {
     let s = &app.core.strings;
-    let v = &app.videos;
+    let v = &app.program;
     let muted = ui_theme::palette().muted;
     let thumb: Element<'a, Msg> = match v.thumbs.get(&item.id) {
         Some(h) => image(h.clone()).width(64).height(36).into(),
@@ -232,15 +225,15 @@ fn deck_row<'a>(
         iced::mouse::Interaction::Grab
     };
     let area = mouse_area(body)
-        .on_press(Msg::Videos(VideosMsg::Press(i)))
-        .on_enter(Msg::Videos(VideosMsg::Enter(i)))
-        .on_double_click(Msg::Videos(VideosMsg::PresentFrom(i)))
+        .on_press(Msg::Program(ProgramMsg::Press(i)))
+        .on_enter(Msg::Program(ProgramMsg::Enter(i)))
+        .on_double_click(Msg::Program(ProgramMsg::PresentFrom(i)))
         .interaction(cursor);
     let remove = iced::widget::tooltip(
         button(icon(Icon::X, 13.0))
             .padding(6)
             .style(ui_theme::ghost_button)
-            .on_press_maybe((!is_live).then_some(Msg::Videos(VideosMsg::Remove(i)))),
+            .on_press_maybe((!is_live).then_some(Msg::Program(ProgramMsg::Remove(i)))),
         container(text(&s.remove).size(12))
             .padding(6)
             .style(ui_theme::card),
@@ -255,13 +248,13 @@ fn deck_row<'a>(
 /// The preview frame, the transport of a video and the Present button.
 fn preview(app: &App) -> Element<'_, Msg> {
     let s = &app.core.strings;
-    let v = &app.videos;
+    let v = &app.program;
     let item = v.selected.and_then(|i| v.deck.items().get(i));
     let failed = item.and_then(|item| item.error.as_deref());
-    let frame: Element<'_, Msg> = match (videos::preview_scene(app), app.gpu_ok) {
+    let frame: Element<'_, Msg> = match (program::preview_scene(app), app.gpu_ok) {
         (Some(scene), true) => scene_view(key("video_preview"), scene),
         (Some(_), false) => text(&s.gpu_unavailable).size(13).center().into(),
-        (None, _) if videos::preview_waiting(app) => text(&s.videos_opening)
+        (None, _) if program::preview_waiting(app) => text(&s.videos_opening)
             .size(13)
             .color(ui_theme::palette().muted)
             .center()
@@ -304,7 +297,7 @@ fn preview(app: &App) -> Element<'_, Msg> {
     ))
     .padding([6, 14])
     .style(ui_theme::accent_button)
-    .on_press_maybe(has_slides.then_some(Msg::Videos(VideosMsg::Present)));
+    .on_press_maybe(has_slides.then_some(Msg::Program(ProgramMsg::Present)));
     col = col.push(row![space::horizontal(), present]);
     card(col).width(Fill).height(Fill).into()
 }
@@ -315,11 +308,11 @@ fn transport<'a>(app: &'a App, p: &'a sda_media::Player) -> Element<'a, Msg> {
     let dur = p.duration();
     let playing = p.state() == State::Playing;
     // While dragging the slider shows the scrub value. The seek runs once on release.
-    let shown = app.videos.scrub.unwrap_or(pos.as_secs_f32());
+    let shown = app.program.scrub.unwrap_or(pos.as_secs_f32());
     let seek = slider(0.0..=dur.as_secs_f32().max(0.01), shown, |x| {
-        Msg::Videos(VideosMsg::Scrub(x))
+        Msg::Program(ProgramMsg::Scrub(x))
     })
-    .on_release(Msg::Videos(VideosMsg::Seek(shown)))
+    .on_release(Msg::Program(ProgramMsg::Seek(shown)))
     .step(0.1_f32);
     let shown_time = std::time::Duration::from_secs_f32(shown.max(0.0));
     let time = text(format!(
@@ -338,11 +331,11 @@ fn transport<'a>(app: &'a App, p: &'a sda_media::Player) -> Element<'a, Msg> {
     };
     let back = tbtn(
         icon(Icon::SkipBack, 14.0).into(),
-        Msg::Videos(VideosMsg::Step(-10)),
+        Msg::Program(ProgramMsg::Step(-10)),
     );
     let fwd = tbtn(
         icon(Icon::SkipForward, 14.0).into(),
-        Msg::Videos(VideosMsg::Step(10)),
+        Msg::Program(ProgramMsg::Step(10)),
     );
     let (play_icon, play_label) = if playing {
         (Icon::Square, s.pause.as_str())
@@ -351,10 +344,10 @@ fn transport<'a>(app: &'a App, p: &'a sda_media::Player) -> Element<'a, Msg> {
     };
     let toggle = tbtn(
         labeled(Some(play_icon), play_label, 13.0, None),
-        Msg::Videos(VideosMsg::Toggle),
+        Msg::Program(ProgramMsg::Toggle),
     );
-    let volume = slider(0.0..=1.0, app.videos.volume, |x| {
-        Msg::Videos(VideosMsg::Volume(x))
+    let volume = slider(0.0..=1.0, app.program.volume, |x| {
+        Msg::Program(ProgramMsg::Volume(x))
     })
     .step(0.05_f32)
     .width(100);
@@ -393,216 +386,8 @@ fn transport<'a>(app: &'a App, p: &'a sda_media::Player) -> Element<'a, Msg> {
     .into()
 }
 
-fn ghost<'a>(label: &'a str, msg: Option<Msg>) -> Element<'a, Msg> {
-    button(text(label).size(13))
-        .padding([6, 12])
-        .style(ui_theme::ghost_button)
-        .on_press_maybe(msg)
-        .into()
-}
-
-fn downloader(app: &App) -> Element<'_, Msg> {
-    let s = &app.core.strings;
-    let v = &app.videos;
-    let busy = matches!(v.phase, Phase::Probing | Phase::Downloading);
-
-    let url_row = row![
-        text_input(&s.downloader_url_placeholder, &v.url)
-            .on_input(|u| Msg::Videos(VideosMsg::Url(u)))
-            .on_submit(Msg::Videos(VideosMsg::Fetch))
-            .style(ui_theme::input)
-            .padding(10)
-            .size(14)
-            .width(Fill),
-        button(text(&s.videos_fetch).size(13))
-            .padding([10, 14])
-            .style(ui_theme::ghost_button)
-            .on_press_maybe(
-                (!busy && !v.url.trim().is_empty()).then_some(Msg::Videos(VideosMsg::Fetch))
-            ),
-    ]
-    .spacing(ui_theme::SPACING);
-
-    let mut col = column![
-        ui_theme::section_label(&s.videos_download),
-        text(&s.downloader_subtitle)
-            .size(13)
-            .color(ui_theme::palette().muted),
-        url_row,
-    ]
-    .spacing(ui_theme::SPACING);
-
-    if let Some(p) = &v.probe {
-        let mut head = row![].spacing(ui_theme::SPACING).align_y(Alignment::Center);
-        if let Some(h) = &v.thumbnail {
-            head = head.push(image(h.clone()).width(160));
-        }
-        col = col.push(head.push(text(&p.title).size(15)));
-        let mut qualities = row![].spacing(ui_theme::SPACING / 2.0);
-        for q in &p.qualities {
-            let active = v.format_id.as_deref() == Some(q.format_id.as_str());
-            qualities = qualities.push(
-                button(text(&q.label).size(13))
-                    .padding([6, 12])
-                    .style(ui_theme::segment_button(active))
-                    .on_press(Msg::Videos(VideosMsg::Quality(q.format_id.clone()))),
-            );
-        }
-        // A video can offer eight qualities and the panel fits about four,
-        // so they wrap. The label takes the padding of a button to sit on
-        // the first line.
-        col = col.push(
-            row![
-                container(
-                    text(&s.videos_quality)
-                        .size(13)
-                        .color(ui_theme::palette().muted)
-                )
-                .padding([6, 0]),
-                qualities.wrap().vertical_spacing(ui_theme::SPACING / 2.0),
-            ]
-            .spacing(ui_theme::SPACING / 2.0),
-        );
-    }
-
-    let dir = videos::dir(app).to_string_lossy().into_owned();
-    let folder_row = row![
-        text(&s.videos_folder)
-            .size(13)
-            .color(ui_theme::palette().muted),
-        text_input("", &dir)
-            .style(ui_theme::input)
-            .padding([6, 10])
-            .size(13)
-            .width(Fill),
-        ghost(
-            &s.choose,
-            (!busy).then_some(Msg::Videos(VideosMsg::ChooseFolder))
-        ),
-    ]
-    .spacing(ui_theme::SPACING)
-    .align_y(Alignment::Center);
-    col = col.push(folder_row);
-
-    match &v.phase {
-        Phase::Downloading => {
-            let detail = if v.message.is_empty() {
-                format!("{:.0}%  {}  {}", v.percent, v.speed, v.eta)
-            } else {
-                v.message.clone()
-            };
-            col = col
-                .push(progress_bar(0.0..=100.0, v.percent).girth(6))
-                .push(text(detail).size(13).color(ui_theme::palette().muted));
-        }
-        Phase::Done(path) => {
-            col = col.push(
-                row![
-                    text(&v.message).size(13),
-                    space::horizontal(),
-                    ghost(
-                        &s.videos_reveal,
-                        Some(Msg::Videos(VideosMsg::Reveal(path.clone())))
-                    ),
-                ]
-                .spacing(ui_theme::SPACING)
-                .align_y(Alignment::Center),
-            );
-        }
-        Phase::Failed => col = col.push(text(&v.message).size(13)),
-        Phase::Probing => {
-            col = col.push(text(&s.probing).size(13).color(ui_theme::palette().muted))
-        }
-        Phase::Idle | Phase::Ready => {}
-    }
-
-    col = col.push(
-        row![
-            space::horizontal(),
-            button(text(&s.videos_download).size(13))
-                .padding([6, 14])
-                .style(ui_theme::accent_button)
-                .on_press_maybe(
-                    (v.probe.is_some() && !busy).then_some(Msg::Videos(VideosMsg::Download))
-                ),
-        ]
-        .align_y(Alignment::Center),
-    );
-    card(col).width(Fill).height(Shrink).into()
-}
-
-fn history(app: &App) -> Element<'_, Msg> {
-    let s = &app.core.strings;
-    let mut rows = column![].spacing(ui_theme::SPACING / 2.0);
-    if app.core.downloads.is_empty() {
-        rows = rows.push(
-            text(&s.downloads_empty)
-                .size(13)
-                .color(ui_theme::palette().muted),
-        );
-    }
-    for rec in &app.core.downloads {
-        rows = rows.push(
-            row![
-                column![
-                    text(&rec.title).size(13),
-                    text(format!(
-                        "{}  ·  {}",
-                        ymd(rec.at),
-                        rec.path.to_string_lossy()
-                    ))
-                    .size(11)
-                    .color(ui_theme::palette().muted),
-                ]
-                .spacing(2)
-                .width(Fill),
-                ghost(
-                    &s.videos_reveal,
-                    Some(Msg::Videos(VideosMsg::Reveal(rec.path.clone())))
-                ),
-            ]
-            .spacing(ui_theme::SPACING)
-            .align_y(Alignment::Center),
-        );
-    }
-    card(
-        column![
-            ui_theme::section_label(&s.videos_history),
-            scrollable(container(rows).padding(iced::Padding::ZERO.right(10))).height(Fill),
-        ]
-        .spacing(ui_theme::SPACING),
-    )
-    .width(Fill)
-    .height(Fill)
-    .into()
-}
-
-/// `YYYY-MM-DD` in UTC for a unix time. Civil from days, Howard Hinnant.
-pub fn ymd(unix: i64) -> String {
-    let z = unix.div_euclid(86_400) + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = if m <= 2 { y + 1 } else { y };
-    format!("{y:04}-{m:02}-{d:02}")
-}
-
 #[cfg(test)]
 mod tests {
-    use super::ymd;
-
-    #[test]
-    fn ymd_matches_known_dates() {
-        assert_eq!(ymd(0), "1970-01-01");
-        assert_eq!(ymd(951_782_400), "2000-02-29");
-        assert_eq!(ymd(1_760_745_600), "2025-10-18");
-    }
-
     #[test]
     fn short_name_cuts_the_middle_and_keeps_the_extension() {
         use super::short_name;

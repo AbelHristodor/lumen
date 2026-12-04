@@ -172,7 +172,7 @@ fn open_shows_the_dialog_on_the_present_tab_and_escape_closes_it() {
     app.tab = Tab::Settings;
     let _ = app.update(h(HymnalsMsg::Open));
     assert!(app.hymnals.open);
-    assert_eq!(app.tab, Tab::Present);
+    assert_eq!(app.tab, Tab::Hymns);
     assert_eq!(app.hymnals.busy.as_deref(), Some("index"));
 
     let _ = app.update(h(HymnalsMsg::Filter("ro".into())));
@@ -509,7 +509,7 @@ fn settings_lists_the_downloaded_hymnals() {
     let msgs: Vec<Msg> = ui.into_messages().collect();
     drain(&mut app, msgs);
     assert!(app.hymnals.open);
-    assert_eq!(app.tab, Tab::Present);
+    assert_eq!(app.tab, Tab::Hymns);
 }
 
 #[test]

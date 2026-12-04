@@ -1,43 +1,47 @@
 use iced_test::Simulator;
-use sda_app::msg::VideosMsg;
-use sda_app::state::videos::Phase;
+use sda_app::msg::settings::{Section, SettingsMsg};
+use sda_app::msg::{DownloadsMsg, ProgramMsg};
+use sda_app::state::downloads::Phase;
 use sda_app::{App, Msg, Tab};
 use sda_core::downloader::{DownloadEvent, DownloadProgress, parse_probe};
 use std::path::PathBuf;
 
-fn videos_app() -> App {
+fn downloads_app() -> App {
     let mut app = App::for_test();
-    let _ = app.update(Msg::Tab(Tab::Videos));
+    let _ = app.update(Msg::Tab(Tab::Settings));
+    let _ = app.update(Msg::Settings(SettingsMsg::Section(Section::Downloads)));
     app
 }
 
 fn probed_app() -> App {
-    let mut app = videos_app();
+    let mut app = downloads_app();
     let probe = parse_probe(include_str!(
         "../../sda-core/tests/fixtures/ytdlp_probe.json"
     ))
     .unwrap();
-    let _ = app.update(Msg::Videos(VideosMsg::Url("https://youtu.be/x".into())));
-    let _ = app.update(Msg::Videos(VideosMsg::Probed(Ok(probe))));
+    let _ = app.update(Msg::Downloads(DownloadsMsg::Url(
+        "https://youtu.be/x".into(),
+    )));
+    let _ = app.update(Msg::Downloads(DownloadsMsg::Probed(Ok(probe))));
     app
 }
 
 #[test]
 fn quality_radio_sets_format_id() {
     let mut app = probed_app();
-    assert_eq!(app.videos.phase, Phase::Ready);
+    assert_eq!(app.downloads.phase, Phase::Ready);
     let mut ui = Simulator::new(app.view_operator());
     ui.click("720p").unwrap();
     for m in ui.into_messages() {
         let _ = app.update(m);
     }
-    assert_eq!(app.videos.format_id.as_deref(), Some("136"));
+    assert_eq!(app.downloads.format_id.as_deref(), Some("136"));
 }
 
-/// The Media tab after a probe that offers `labels` as its qualities.
+/// The downloader after a probe that offers `labels` as its qualities.
 fn app_with_qualities(labels: &[&str]) -> App {
     use sda_core::downloader::{Probe, Quality};
-    let mut app = videos_app();
+    let mut app = downloads_app();
     let probe = Probe {
         title: "A long video".into(),
         thumbnail: None,
@@ -52,8 +56,10 @@ fn app_with_qualities(labels: &[&str]) -> App {
             })
             .collect(),
     };
-    let _ = app.update(Msg::Videos(VideosMsg::Url("https://youtu.be/x".into())));
-    let _ = app.update(Msg::Videos(VideosMsg::Probed(Ok(probe))));
+    let _ = app.update(Msg::Downloads(DownloadsMsg::Url(
+        "https://youtu.be/x".into(),
+    )));
+    let _ = app.update(Msg::Downloads(DownloadsMsg::Probed(Ok(probe))));
     app
 }
 
@@ -94,42 +100,44 @@ fn every_quality_of_a_long_list_is_whole_and_inside_the_panel() {
 
 #[test]
 fn download_button_disabled_until_probed() {
-    let app = videos_app();
+    let app = downloads_app();
     let label = app.core.strings.videos_download.clone();
     let mut ui = Simulator::new(app.view_operator());
     ui.click(&*label).unwrap();
     assert!(ui.into_messages().next().is_none());
-    assert_eq!(app.videos.phase, Phase::Idle);
+    assert_eq!(app.downloads.phase, Phase::Idle);
 
     let app = probed_app();
     let mut ui = Simulator::new(app.view_operator());
     ui.click(&*label).unwrap();
     assert!(
         ui.into_messages()
-            .any(|m| matches!(m, Msg::Videos(VideosMsg::Download)))
+            .any(|m| matches!(m, Msg::Downloads(DownloadsMsg::Download)))
     );
 }
 
 #[test]
 fn download_events_drive_phase_and_history() {
     let mut app = probed_app();
-    let _ = app.update(Msg::Videos(VideosMsg::Event(DownloadEvent::Resolving)));
-    assert_eq!(app.videos.phase, Phase::Downloading);
-    let _ = app.update(Msg::Videos(VideosMsg::Event(DownloadEvent::Progress(
-        DownloadProgress {
+    let _ = app.update(Msg::Downloads(DownloadsMsg::Event(
+        DownloadEvent::Resolving,
+    )));
+    assert_eq!(app.downloads.phase, Phase::Downloading);
+    let _ = app.update(Msg::Downloads(DownloadsMsg::Event(
+        DownloadEvent::Progress(DownloadProgress {
             percent: 42.0,
             speed: "1MiB/s".into(),
             eta: "00:10".into(),
             title: "Sample".into(),
-        },
-    ))));
-    assert_eq!(app.videos.percent, 42.0);
-    assert_eq!(app.videos.eta, "00:10");
+        }),
+    )));
+    assert_eq!(app.downloads.percent, 42.0);
+    assert_eq!(app.downloads.eta, "00:10");
     let dir = PathBuf::from("/tmp/vid");
-    let _ = app.update(Msg::Videos(VideosMsg::Event(DownloadEvent::Done {
+    let _ = app.update(Msg::Downloads(DownloadsMsg::Event(DownloadEvent::Done {
         path: dir.clone(),
     })));
-    assert_eq!(app.videos.phase, Phase::Done(dir.clone()));
+    assert_eq!(app.downloads.phase, Phase::Done(dir.clone()));
     assert_eq!(app.core.downloads.len(), 1);
     assert_eq!(app.core.downloads[0].title, "Sample");
     assert_eq!(app.core.downloads[0].path, dir);
@@ -138,7 +146,7 @@ fn download_events_drive_phase_and_history() {
         let mut ui = Simulator::new(app.view_operator());
         assert!(ui.find("Sample").is_ok());
     }
-    let _ = app.update(Msg::Videos(VideosMsg::Event(DownloadEvent::Done {
+    let _ = app.update(Msg::Downloads(DownloadsMsg::Event(DownloadEvent::Done {
         path: dir.clone(),
     })));
     assert_eq!(
@@ -147,11 +155,11 @@ fn download_events_drive_phase_and_history() {
         "the same file and title is one history row"
     );
 
-    let _ = app.update(Msg::Videos(VideosMsg::Event(DownloadEvent::Failed {
+    let _ = app.update(Msg::Downloads(DownloadsMsg::Event(DownloadEvent::Failed {
         message: "boom".into(),
     })));
-    assert_eq!(app.videos.phase, Phase::Failed);
-    assert!(app.videos.message.contains("boom"));
+    assert_eq!(app.downloads.phase, Phase::Failed);
+    assert!(app.downloads.message.contains("boom"));
 }
 
 #[test]
@@ -162,14 +170,16 @@ fn opening_the_tab_drops_history_rows_whose_file_is_gone() {
     std::fs::write(&kept, b"x").unwrap();
     let gone = dir.path().join("gone.mp4");
     for path in [kept.clone(), gone] {
-        let _ = app.update(Msg::Videos(VideosMsg::Event(DownloadEvent::Title(
+        let _ = app.update(Msg::Downloads(DownloadsMsg::Event(DownloadEvent::Title(
             path.file_name().unwrap().to_string_lossy().into_owned(),
         ))));
-        let _ = app.update(Msg::Videos(VideosMsg::Event(DownloadEvent::Done { path })));
+        let _ = app.update(Msg::Downloads(DownloadsMsg::Event(DownloadEvent::Done {
+            path,
+        })));
     }
     assert_eq!(app.core.downloads.len(), 2);
-    let _ = app.update(Msg::Tab(Tab::Present));
-    let _ = app.update(Msg::Tab(Tab::Videos));
+    let _ = app.update(Msg::Tab(Tab::Hymns));
+    let _ = app.update(Msg::Tab(Tab::Settings));
     assert_eq!(app.core.downloads.len(), 1);
     assert_eq!(app.core.downloads[0].path, kept);
     let mut ui = Simulator::new(app.view_operator());
@@ -180,13 +190,17 @@ fn opening_the_tab_drops_history_rows_whose_file_is_gone() {
 #[test]
 fn fetch_is_ignored_while_downloading() {
     let mut app = probed_app();
-    let _ = app.update(Msg::Videos(VideosMsg::Event(DownloadEvent::Resolving)));
-    assert_eq!(app.videos.phase, Phase::Downloading);
-    let _ = app.update(Msg::Videos(VideosMsg::Url("https://youtu.be/other".into())));
-    let _ = app.update(Msg::Videos(VideosMsg::Fetch));
-    assert_eq!(app.videos.phase, Phase::Downloading);
-    assert!(app.videos.probe.is_some());
-    assert_eq!(app.videos.format_id.as_deref(), Some("299"));
+    let _ = app.update(Msg::Downloads(DownloadsMsg::Event(
+        DownloadEvent::Resolving,
+    )));
+    assert_eq!(app.downloads.phase, Phase::Downloading);
+    let _ = app.update(Msg::Downloads(DownloadsMsg::Url(
+        "https://youtu.be/other".into(),
+    )));
+    let _ = app.update(Msg::Downloads(DownloadsMsg::Fetch));
+    assert_eq!(app.downloads.phase, Phase::Downloading);
+    assert!(app.downloads.probe.is_some());
+    assert_eq!(app.downloads.format_id.as_deref(), Some("299"));
 
     let label = app.core.strings.videos_fetch.clone();
     let mut ui = Simulator::new(app.view_operator());
@@ -196,15 +210,15 @@ fn fetch_is_ignored_while_downloading() {
 
 #[test]
 fn enter_in_the_url_field_is_fetch_while_probing() {
-    let mut app = videos_app();
+    let mut app = downloads_app();
     let url = "https://youtu.be/probing";
-    let _ = app.update(Msg::Videos(VideosMsg::Url(url.into())));
-    let _ = app.update(Msg::Videos(VideosMsg::Fetch));
-    assert_eq!(app.videos.phase, Phase::Probing);
-    let _ = app.update(Msg::Videos(VideosMsg::Fetch));
-    assert_eq!(app.videos.phase, Phase::Probing);
-    assert_eq!(app.videos.url, url);
-    assert!(app.videos.probe.is_none());
+    let _ = app.update(Msg::Downloads(DownloadsMsg::Url(url.into())));
+    let _ = app.update(Msg::Downloads(DownloadsMsg::Fetch));
+    assert_eq!(app.downloads.phase, Phase::Probing);
+    let _ = app.update(Msg::Downloads(DownloadsMsg::Fetch));
+    assert_eq!(app.downloads.phase, Phase::Probing);
+    assert_eq!(app.downloads.url, url);
+    assert!(app.downloads.probe.is_none());
 
     // The field must take Enter while busy. Else the shortcut filter turns
     // it into Present and the deck goes live.
@@ -213,35 +227,39 @@ fn enter_in_the_url_field_is_fetch_while_probing() {
     let _ = ui.tap_key(iced::keyboard::key::Named::Enter);
     assert!(
         ui.into_messages()
-            .any(|m| matches!(m, Msg::Videos(VideosMsg::Fetch)))
+            .any(|m| matches!(m, Msg::Downloads(DownloadsMsg::Fetch)))
     );
 }
 
 #[test]
 fn stream_end_without_done_fails_the_download() {
     let mut app = probed_app();
-    let _ = app.update(Msg::Videos(VideosMsg::Event(DownloadEvent::Resolving)));
-    let _ = app.update(Msg::Videos(VideosMsg::Ended));
-    assert_eq!(app.videos.phase, Phase::Failed);
+    let _ = app.update(Msg::Downloads(DownloadsMsg::Event(
+        DownloadEvent::Resolving,
+    )));
+    let _ = app.update(Msg::Downloads(DownloadsMsg::Ended));
+    assert_eq!(app.downloads.phase, Phase::Failed);
     assert!(
-        app.videos
+        app.downloads
             .message
             .starts_with(&app.core.strings.download_failed_prefix)
     );
 
     let dir = PathBuf::from("/tmp/vid");
-    let _ = app.update(Msg::Videos(VideosMsg::Event(DownloadEvent::Resolving)));
-    let _ = app.update(Msg::Videos(VideosMsg::Event(DownloadEvent::Done {
+    let _ = app.update(Msg::Downloads(DownloadsMsg::Event(
+        DownloadEvent::Resolving,
+    )));
+    let _ = app.update(Msg::Downloads(DownloadsMsg::Event(DownloadEvent::Done {
         path: dir.clone(),
     })));
-    let _ = app.update(Msg::Videos(VideosMsg::Ended));
-    assert_eq!(app.videos.phase, Phase::Done(dir));
+    let _ = app.update(Msg::Downloads(DownloadsMsg::Ended));
+    assert_eq!(app.downloads.phase, Phase::Done(dir));
 }
 
 #[test]
 fn thumbnail_bytes_are_shown_after_probe() {
     let mut app = probed_app();
-    assert!(app.videos.thumbnail.is_none());
+    assert!(app.downloads.thumbnail.is_none());
     let png = {
         let mut buf = std::io::Cursor::new(Vec::new());
         image::RgbaImage::from_pixel(2, 2, image::Rgba([10, 20, 30, 255]))
@@ -249,13 +267,13 @@ fn thumbnail_bytes_are_shown_after_probe() {
             .unwrap();
         buf.into_inner()
     };
-    let _ = app.update(Msg::Videos(VideosMsg::Thumbnail(None)));
-    assert!(app.videos.thumbnail.is_none());
-    let _ = app.update(Msg::Videos(VideosMsg::Thumbnail(Some(png))));
-    assert!(app.videos.thumbnail.is_some());
+    let _ = app.update(Msg::Downloads(DownloadsMsg::Thumbnail(None)));
+    assert!(app.downloads.thumbnail.is_none());
+    let _ = app.update(Msg::Downloads(DownloadsMsg::Thumbnail(Some(png))));
+    assert!(app.downloads.thumbnail.is_some());
     let _ = Simulator::new(app.view_operator());
-    let _ = app.update(Msg::Videos(VideosMsg::Fetch));
-    assert!(app.videos.thumbnail.is_none());
+    let _ = app.update(Msg::Downloads(DownloadsMsg::Fetch));
+    assert!(app.downloads.thumbnail.is_none());
 }
 
 /// Guards the env vars the fake ffmpeg reads. Every test that sets
@@ -269,19 +287,21 @@ fn env_lock() -> std::sync::MutexGuard<'static, ()> {
 }
 
 fn app() -> App {
-    videos_app()
+    let mut app = App::for_test();
+    let _ = app.update(Msg::Tab(Tab::Program));
+    app
 }
 
 #[test]
 fn choosing_a_file_marks_it_opening_and_a_failure_shows_the_reason() {
     let mut app = app();
     let path = PathBuf::from("/clips/intro.mp4");
-    let _ = app.update(Msg::Videos(VideosMsg::FilesChosen(vec![path])));
-    assert_eq!(app.videos.selected, Some(0));
-    assert!(app.videos.opening);
-    let _ = app.update(Msg::Videos(VideosMsg::Opened(Err("Invalid data".into()))));
-    assert!(!app.videos.opening);
-    assert_eq!(app.videos.error.as_deref(), Some("Invalid data"));
+    let _ = app.update(Msg::Program(ProgramMsg::FilesChosen(vec![path])));
+    assert_eq!(app.program.selected, Some(0));
+    assert!(app.program.opening);
+    let _ = app.update(Msg::Program(ProgramMsg::Opened(Err("Invalid data".into()))));
+    assert!(!app.program.opening);
+    assert_eq!(app.program.error.as_deref(), Some("Invalid data"));
     let mut ui = Simulator::new(app.view_operator());
     assert!(ui.find("Invalid data").is_ok());
     assert!(ui.find("intro.mp4").is_ok());
@@ -290,8 +310,8 @@ fn choosing_a_file_marks_it_opening_and_a_failure_shows_the_reason() {
 #[test]
 fn volume_is_saved_to_config() {
     let mut app = app();
-    let _ = app.update(Msg::Videos(VideosMsg::Volume(0.3)));
-    assert_eq!(app.videos.volume, 0.3);
+    let _ = app.update(Msg::Program(ProgramMsg::Volume(0.3)));
+    assert_eq!(app.program.volume, 0.3);
     assert_eq!(app.core.cfg.video_volume, 0.3);
 }
 
@@ -317,10 +337,10 @@ mod with_fake_ffmpeg {
             Arc::new(Player::open(&fake(), std::path::Path::new("clip.mp4"), (320, 180)).unwrap());
         unsafe { std::env::remove_var("FAKE_FRAMES") };
         let mut app = app();
-        let _ = app.update(Msg::Videos(VideosMsg::FilesChosen(vec![PathBuf::from(
+        let _ = app.update(Msg::Program(ProgramMsg::FilesChosen(vec![PathBuf::from(
             "clip.mp4",
         )])));
-        let _ = app.update(Msg::Videos(VideosMsg::Opened(Ok(player.clone()))));
+        let _ = app.update(Msg::Program(ProgramMsg::Opened(Ok(player.clone()))));
         (app, player)
     }
 
@@ -328,18 +348,18 @@ mod with_fake_ffmpeg {
     fn transport_drives_the_preview_player() {
         let _env = env_lock();
         let (mut app, player) = opened_app();
-        assert!(!app.videos.opening);
+        assert!(!app.program.opening);
         assert_eq!(player.state(), State::Paused);
-        let _ = app.update(Msg::Videos(VideosMsg::Toggle));
+        let _ = app.update(Msg::Program(ProgramMsg::Toggle));
         assert_eq!(player.state(), State::Playing);
-        assert!(sda_app::state::videos::preview_playing(&app));
-        let _ = app.update(Msg::Videos(VideosMsg::Toggle));
+        assert!(sda_app::state::program::preview_playing(&app));
+        let _ = app.update(Msg::Program(ProgramMsg::Toggle));
         assert_eq!(player.state(), State::Paused);
-        let _ = app.update(Msg::Videos(VideosMsg::Seek(1.5)));
+        let _ = app.update(Msg::Program(ProgramMsg::Seek(1.5)));
         assert_eq!(player.position(), Duration::from_millis(1500));
-        let _ = app.update(Msg::Videos(VideosMsg::Step(-10)));
+        let _ = app.update(Msg::Program(ProgramMsg::Step(-10)));
         assert_eq!(player.position(), Duration::ZERO);
-        let _ = app.update(Msg::Videos(VideosMsg::Volume(0.5)));
+        let _ = app.update(Msg::Program(ProgramMsg::Volume(0.5)));
         assert_eq!(player.volume(), 0.5);
         let mut ui = Simulator::new(app.view_operator());
         assert!(ui.find("0:00 / 0:02").is_ok());
@@ -347,7 +367,7 @@ mod with_fake_ffmpeg {
 
     #[test]
     fn a_paused_preview_ticks_until_its_first_frame() {
-        use sda_app::state::videos::{preview_playing, tick};
+        use sda_app::state::program::{preview_playing, tick};
         let _env = env_lock();
         let (app, player) = opened_app();
         assert!(player.frames().latest().is_none());
@@ -369,22 +389,22 @@ mod with_fake_ffmpeg {
     fn scrub_only_stores_and_release_seeks() {
         let _env = env_lock();
         let (mut app, player) = opened_app();
-        let _ = app.update(Msg::Videos(VideosMsg::Scrub(1.0)));
-        assert_eq!(app.videos.scrub, Some(1.0));
+        let _ = app.update(Msg::Program(ProgramMsg::Scrub(1.0)));
+        assert_eq!(app.program.scrub, Some(1.0));
         assert_eq!(player.position(), Duration::ZERO);
-        let _ = app.update(Msg::Videos(VideosMsg::Seek(1.0)));
+        let _ = app.update(Msg::Program(ProgramMsg::Seek(1.0)));
         assert_eq!(player.position(), Duration::from_secs(1));
-        assert_eq!(app.videos.scrub, None);
+        assert_eq!(app.program.scrub, None);
     }
 
     #[test]
     fn seek_uses_the_last_scrub_over_a_stale_release_value() {
         let _env = env_lock();
         let (mut app, player) = opened_app();
-        let _ = app.update(Msg::Videos(VideosMsg::Scrub(1.0)));
-        let _ = app.update(Msg::Videos(VideosMsg::Seek(0.2)));
+        let _ = app.update(Msg::Program(ProgramMsg::Scrub(1.0)));
+        let _ = app.update(Msg::Program(ProgramMsg::Seek(0.2)));
         assert_eq!(player.position(), Duration::from_secs(1));
-        assert_eq!(app.videos.scrub, None);
+        assert_eq!(app.program.scrub, None);
     }
 
     #[test]
@@ -396,26 +416,26 @@ mod with_fake_ffmpeg {
             Arc::new(Player::open(&fake(), std::path::Path::new("clip.mp4"), (320, 180)).unwrap());
         unsafe { std::env::remove_var("FAKE_FRAMES") };
         let mut app = app();
-        let _ = app.update(Msg::Videos(VideosMsg::FilesChosen(vec![
+        let _ = app.update(Msg::Program(ProgramMsg::FilesChosen(vec![
             PathBuf::from("clip.mp4"),
             PathBuf::from("other.mp4"),
         ])));
-        let _ = app.update(Msg::Videos(VideosMsg::Select(1)));
-        let _ = app.update(Msg::Videos(VideosMsg::Opened(Ok(player))));
-        assert!(app.videos.player.is_none());
-        assert!(app.videos.opening);
+        let _ = app.update(Msg::Program(ProgramMsg::Select(1)));
+        let _ = app.update(Msg::Program(ProgramMsg::Opened(Ok(player))));
+        assert!(app.program.player.is_none());
+        assert!(app.program.opening);
     }
 
     #[test]
     fn present_puts_the_same_player_live_and_enter_does_too() {
         let _env = env_lock();
         let (mut app, player) = opened_app();
-        let _ = app.update(Msg::Videos(VideosMsg::Present));
+        let _ = app.update(Msg::Program(ProgramMsg::Present));
         assert!(Arc::ptr_eq(app.live.player.as_ref().unwrap(), &player));
         assert_eq!(player.state(), State::Playing);
         assert_eq!(app.live.present.title, "clip.mp4");
         assert_eq!(app.live.present.source, sda_core::present::Source::Deck);
-        // Enter on the Videos tab is the same action.
+        // Enter on the Program tab is the same action.
         use iced::keyboard::{self, Key, key::Named};
         let enter = iced::Event::Keyboard(keyboard::Event::KeyPressed {
             key: Key::Named(Named::Enter),
@@ -433,9 +453,9 @@ mod with_fake_ffmpeg {
                 enter,
                 iced::event::Status::Ignored,
                 iced::window::Id::unique(),
-                Tab::Videos
+                Tab::Program
             ),
-            Some(Msg::Videos(VideosMsg::Present))
+            Some(Msg::Program(ProgramMsg::Present))
         ));
         // Space pauses the live video, a second Space resumes it.
         let _ = app.update(Msg::LiveSpace);

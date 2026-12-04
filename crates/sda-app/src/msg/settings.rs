@@ -14,16 +14,18 @@ pub enum Section {
     Library,
     Display,
     Presenting,
+    Downloads,
     About,
 }
 
 impl Section {
-    pub const ALL: [Section; 6] = [
+    pub const ALL: [Section; 7] = [
         Section::General,
         Section::Appearance,
         Section::Library,
         Section::Display,
         Section::Presenting,
+        Section::Downloads,
         Section::About,
     ];
 
@@ -34,6 +36,7 @@ impl Section {
             Section::Library => &s.settings_library,
             Section::Display => &s.settings_display,
             Section::Presenting => &s.settings_presenting,
+            Section::Downloads => &s.settings_downloads,
             Section::About => &s.settings_about,
         }
     }

@@ -3,12 +3,12 @@
 
 use crate::app::App;
 use crate::displays;
-use crate::msg::{Msg, VideosMsg};
+use crate::msg::{Msg, ProgramMsg};
 use crate::shortcuts::Action;
+use crate::state::program::music_player;
 use crate::state::projector::{self, Target};
-use crate::state::videos::music_player;
 use crate::ui_theme;
-use crate::view::videos::short_name;
+use crate::view::program::short_name;
 use crate::widgets::hint::{labeled, labeled_end};
 use crate::widgets::icon::{Icon, icon};
 use crate::widgets::scene_view::{key, scene_view};
@@ -207,19 +207,19 @@ pub fn show(app: &App) -> Element<'_, Msg> {
 /// The music player at the foot of the info column. None until a sound
 /// is loaded and its player is open.
 fn music(app: &App) -> Option<Element<'_, Msg>> {
-    let (m, p) = (app.videos.music.as_ref()?, music_player(app)?);
+    let (m, p) = (app.program.music.as_ref()?, music_player(app)?);
     let pal = ui_theme::palette();
     let playing = p.state() == State::Playing;
     let dur = p.duration();
     // While dragging the bar shows the scrub value. The seek runs once on release.
     let shown = m.scrub.unwrap_or(p.position().as_secs_f32());
     let seek = slider(0.0..=dur.as_secs_f32().max(0.01), shown, |x| {
-        Msg::Videos(VideosMsg::MusicScrub(x))
+        Msg::Program(ProgramMsg::MusicScrub(x))
     })
-    .on_release(Msg::Videos(VideosMsg::MusicSeek(shown)))
+    .on_release(Msg::Program(ProgramMsg::MusicSeek(shown)))
     .step(0.1_f32);
-    let volume = slider(0.0..=1.0, app.videos.volume, |x| {
-        Msg::Videos(VideosMsg::Volume(x))
+    let volume = slider(0.0..=1.0, app.program.volume, |x| {
+        Msg::Program(ProgramMsg::Volume(x))
     })
     .step(0.05_f32)
     .width(64);
@@ -235,7 +235,7 @@ fn music(app: &App) -> Option<Element<'_, Msg>> {
             },
             ..ui_theme::accent_button(t, st)
         })
-        .on_press(Msg::Videos(VideosMsg::MusicToggle));
+        .on_press(Msg::Program(ProgramMsg::MusicToggle));
     // Three still bars. They never animate, only the color tells.
     let tint = if playing { pal.accent } else { pal.muted };
     let bar = |h: f32| {
@@ -298,7 +298,7 @@ fn music(app: &App) -> Option<Element<'_, Msg>> {
         button(icon(Icon::X, 13.0))
             .padding(6)
             .style(ui_theme::segment_button(false))
-            .on_press(Msg::Videos(VideosMsg::MusicClose)),
+            .on_press(Msg::Program(ProgramMsg::MusicClose)),
         container(text(&app.core.strings.music_close).size(12))
             .padding(6)
             .style(ui_theme::card),

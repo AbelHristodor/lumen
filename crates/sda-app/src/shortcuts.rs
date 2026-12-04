@@ -6,7 +6,7 @@
 //! check: Escape so it clears the Bible search while the field has focus,
 //! the others as `Msg::Modifiers` and a `Release` for the row drag of the tab.
 
-use crate::msg::{BibleMsg, Msg, Tab, VideosMsg};
+use crate::msg::{BibleMsg, Msg, ProgramMsg, Tab};
 use iced::keyboard::key::Named;
 use iced::keyboard::{self, Key};
 use iced::{Event, event, window};
@@ -53,12 +53,12 @@ enum KeyDef {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
     Everywhere,
-    /// The tabs with a list the arrows move in: Present and Media.
+    /// The tabs with a list the arrows move in: Program and Hymns.
     Lists,
-    /// The tabs whose preview steps with the bracket keys: Bible and Media.
+    /// The tabs whose preview steps with the bracket keys: Bible and Program.
     Preview,
-    Media,
-    /// The tabs that present content: Present, Bible, Media.
+    Program,
+    /// The tabs that present content: Program, Hymns, Bible.
     Content,
 }
 
@@ -66,10 +66,10 @@ impl Scope {
     fn covers(self, tab: Tab) -> bool {
         match self {
             Scope::Everywhere => true,
-            Scope::Lists => matches!(tab, Tab::Present | Tab::Videos),
-            Scope::Preview => matches!(tab, Tab::Bible | Tab::Videos),
-            Scope::Media => tab == Tab::Videos,
-            Scope::Content => matches!(tab, Tab::Present | Tab::Bible | Tab::Videos),
+            Scope::Lists => matches!(tab, Tab::Program | Tab::Hymns),
+            Scope::Preview => matches!(tab, Tab::Bible | Tab::Program),
+            Scope::Program => tab == Tab::Program,
+            Scope::Content => matches!(tab, Tab::Program | Tab::Hymns | Tab::Bible),
         }
     }
 }
@@ -161,27 +161,27 @@ pub const TABLE: &[Shortcut] = &[
         Action::ItemUp,
         KeyDef::Named(Named::ArrowUp),
         true,
-        Scope::Media,
+        Scope::Program,
     ),
     sc(
         Action::ItemDown,
         KeyDef::Named(Named::ArrowDown),
         true,
-        Scope::Media,
+        Scope::Program,
     ),
     sc(
         Action::Remove,
         KeyDef::Named(Named::Delete),
         false,
-        Scope::Media,
+        Scope::Program,
     ),
     sc(
         Action::Remove,
         KeyDef::Named(Named::Backspace),
         false,
-        Scope::Media,
+        Scope::Program,
     ),
-    sc(Action::AddFiles, KeyDef::Char("i"), true, Scope::Media),
+    sc(Action::AddFiles, KeyDef::Char("i"), true, Scope::Program),
     sc(
         Action::PreviewPrev,
         KeyDef::Char("["),
@@ -205,8 +205,8 @@ pub fn filter(event: Event, status: event::Status, _id: window::Id, tab: Tab) ->
     // A release can land outside every row. It must still end a drag. Both
     // messages do nothing when no drag runs.
     if let Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) = event {
-        return Some(if tab == Tab::Videos {
-            Msg::Videos(VideosMsg::Release)
+        return Some(if tab == Tab::Program {
+            Msg::Program(ProgramMsg::Release)
         } else {
             Msg::Bible(BibleMsg::Release)
         });
@@ -253,7 +253,7 @@ pub fn message(action: Action, tab: Tab) -> Msg {
         Action::FocusSearch => Msg::FocusSearch,
         Action::Projector => Msg::ProjectorToggle,
         Action::Present if tab == Tab::Bible => Msg::Bible(BibleMsg::Present),
-        Action::Present if tab == Tab::Videos => Msg::Videos(VideosMsg::Present),
+        Action::Present if tab == Tab::Program => Msg::Program(ProgramMsg::Present),
         Action::Present => Msg::GoLive,
         Action::Clear => Msg::Clear,
         Action::Stop => Msg::LiveStop,
@@ -261,20 +261,20 @@ pub fn message(action: Action, tab: Tab) -> Msg {
         Action::Space => Msg::LiveSpace,
         Action::Prev => Msg::LivePrev,
         Action::Blank => Msg::LiveBlank,
-        Action::Up if tab == Tab::Videos => Msg::Videos(VideosMsg::MoveSelection(-1)),
-        Action::Down if tab == Tab::Videos => Msg::Videos(VideosMsg::MoveSelection(1)),
+        Action::Up if tab == Tab::Program => Msg::Program(ProgramMsg::MoveSelection(-1)),
+        Action::Down if tab == Tab::Program => Msg::Program(ProgramMsg::MoveSelection(1)),
         Action::Up => Msg::MoveSelection(-1),
         Action::Down => Msg::MoveSelection(1),
-        Action::ItemUp => Msg::Videos(VideosMsg::MoveSelected(-1)),
-        Action::ItemDown => Msg::Videos(VideosMsg::MoveSelected(1)),
-        Action::Remove => Msg::Videos(VideosMsg::RemoveSelected),
-        Action::AddFiles => Msg::Videos(VideosMsg::Add),
-        Action::PreviewPrev if tab == Tab::Videos => Msg::Videos(VideosMsg::Step(-10)),
-        Action::PreviewNext if tab == Tab::Videos => Msg::Videos(VideosMsg::Step(10)),
+        Action::ItemUp => Msg::Program(ProgramMsg::MoveSelected(-1)),
+        Action::ItemDown => Msg::Program(ProgramMsg::MoveSelected(1)),
+        Action::Remove => Msg::Program(ProgramMsg::RemoveSelected),
+        Action::AddFiles => Msg::Program(ProgramMsg::Add),
+        Action::PreviewPrev if tab == Tab::Program => Msg::Program(ProgramMsg::Step(-10)),
+        Action::PreviewNext if tab == Tab::Program => Msg::Program(ProgramMsg::Step(10)),
         Action::PreviewPrev => Msg::Bible(BibleMsg::PreviewStep(-1)),
         Action::PreviewNext => Msg::Bible(BibleMsg::PreviewStep(1)),
         Action::Sheet => Msg::ToggleShortcuts,
-        Action::Tabs => Msg::Tab(Tab::Present),
+        Action::Tabs => Msg::Tab(Tab::Program),
         Action::Jump => Msg::LiveJump(1),
     }
 }

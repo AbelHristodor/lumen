@@ -2,8 +2,8 @@
 //! and how a live deck follows edits.
 
 use iced_test::Simulator;
-use sda_app::msg::VideosMsg;
-use sda_app::msg::videos::LoadedImage;
+use sda_app::msg::ProgramMsg;
+use sda_app::msg::program::LoadedImage;
 use sda_app::{App, Msg, Tab};
 use sda_core::present::Source;
 use std::path::PathBuf;
@@ -11,17 +11,17 @@ use std::sync::Arc;
 
 fn app() -> App {
     let mut app = App::for_test();
-    let _ = app.update(Msg::Tab(Tab::Videos));
+    let _ = app.update(Msg::Tab(Tab::Program));
     app
 }
 
-fn v(m: VideosMsg) -> Msg {
-    Msg::Videos(m)
+fn v(m: ProgramMsg) -> Msg {
+    Msg::Program(m)
 }
 
 fn add(app: &mut App, names: &[&str]) {
     let paths = names.iter().map(PathBuf::from).collect();
-    let _ = app.update(v(VideosMsg::FilesChosen(paths)));
+    let _ = app.update(v(ProgramMsg::FilesChosen(paths)));
 }
 
 fn loaded() -> LoadedImage {
@@ -33,7 +33,7 @@ fn loaded() -> LoadedImage {
 }
 
 fn names(app: &App) -> Vec<String> {
-    app.videos.deck.items().iter().map(|i| i.name()).collect()
+    app.program.deck.items().iter().map(|i| i.name()).collect()
 }
 
 fn abc() -> App {
@@ -47,8 +47,8 @@ fn files_chosen_become_rows_in_order_and_unknown_files_are_counted() {
     let mut app = app();
     add(&mut app, &["b.jpg", "a.mp4", "notes.txt"]);
     assert_eq!(names(&app), ["b.jpg", "a.mp4"]);
-    assert_eq!(app.videos.skipped, 1);
-    assert_eq!(app.videos.selected, Some(0));
+    assert_eq!(app.program.skipped, 1);
+    assert_eq!(app.program.selected, Some(0));
 }
 
 #[test]
@@ -58,29 +58,29 @@ fn a_folder_adds_its_media_sorted_by_name() {
         std::fs::write(dir.path().join(f), b"").unwrap();
     }
     let mut app = app();
-    let _ = app.update(v(VideosMsg::FilesChosen(vec![dir.path().to_path_buf()])));
+    let _ = app.update(v(ProgramMsg::FilesChosen(vec![dir.path().to_path_buf()])));
     assert_eq!(names(&app), ["A.jpg", "z.png"]);
-    assert_eq!(app.videos.skipped, 0);
+    assert_eq!(app.program.skipped, 0);
 }
 
 #[test]
 fn a_failed_image_keeps_its_row_and_gives_no_slide() {
     let mut app = abc();
-    let id = app.videos.deck.items()[0].id;
-    let _ = app.update(v(VideosMsg::ImageLoaded(id, Err("bad file".into()))));
-    assert_eq!(app.videos.deck.len(), 3);
+    let id = app.program.deck.items()[0].id;
+    let _ = app.update(v(ProgramMsg::ImageLoaded(id, Err("bad file".into()))));
+    assert_eq!(app.program.deck.len(), 3);
     assert_eq!(
-        app.videos.deck.items()[0].error.as_deref(),
+        app.program.deck.items()[0].error.as_deref(),
         Some("bad file")
     );
-    assert_eq!(app.videos.deck.slides().len(), 2);
+    assert_eq!(app.program.deck.slides().len(), 2);
 }
 
 #[test]
 fn present_sends_the_deck_live_from_the_selected_item() {
     let mut app = abc();
-    let _ = app.update(v(VideosMsg::Select(1)));
-    let _ = app.update(v(VideosMsg::Present));
+    let _ = app.update(v(ProgramMsg::Select(1)));
+    let _ = app.update(v(ProgramMsg::Present));
     assert_eq!(app.live.present.source, Source::Deck);
     assert_eq!(app.live.present.slide_count(), 3);
     assert_eq!(app.live.present.index, 1);
@@ -90,26 +90,26 @@ fn present_sends_the_deck_live_from_the_selected_item() {
 #[test]
 fn the_selection_and_the_title_follow_the_live_slide() {
     let mut app = abc();
-    let _ = app.update(v(VideosMsg::PresentFrom(0)));
+    let _ = app.update(v(ProgramMsg::PresentFrom(0)));
     let _ = app.update(Msg::LiveNext);
-    assert_eq!(app.videos.selected, Some(1));
+    assert_eq!(app.program.selected, Some(1));
     assert_eq!(app.live.present.title, "b.jpg");
     let _ = app.update(Msg::LiveJump(3));
-    assert_eq!(app.videos.selected, Some(2));
+    assert_eq!(app.program.selected, Some(2));
     assert_eq!(app.live.present.title, "c.jpg");
 }
 
 #[test]
 fn the_live_item_cannot_be_removed_and_clear_is_off_while_live() {
     let mut app = abc();
-    let _ = app.update(v(VideosMsg::PresentFrom(1)));
-    let _ = app.update(v(VideosMsg::Remove(1)));
-    assert_eq!(app.videos.deck.len(), 3);
-    let _ = app.update(v(VideosMsg::Clear));
-    let _ = app.update(v(VideosMsg::Clear));
-    assert_eq!(app.videos.deck.len(), 3);
+    let _ = app.update(v(ProgramMsg::PresentFrom(1)));
+    let _ = app.update(v(ProgramMsg::Remove(1)));
+    assert_eq!(app.program.deck.len(), 3);
+    let _ = app.update(v(ProgramMsg::Clear));
+    let _ = app.update(v(ProgramMsg::Clear));
+    assert_eq!(app.program.deck.len(), 3);
     // Removing the item before it keeps the live slide on screen.
-    let _ = app.update(v(VideosMsg::Remove(0)));
+    let _ = app.update(v(ProgramMsg::Remove(0)));
     assert_eq!(names(&app), ["b.jpg", "c.jpg"]);
     assert_eq!(app.live.present.index, 0);
     assert_eq!(app.live.present.slide_count(), 2);
@@ -118,11 +118,11 @@ fn the_live_item_cannot_be_removed_and_clear_is_off_while_live() {
 #[test]
 fn a_deck_edit_while_live_keeps_the_slide_on_screen() {
     let mut app = abc();
-    let _ = app.update(v(VideosMsg::PresentFrom(1)));
-    let _ = app.update(v(VideosMsg::MoveSelected(-1)));
+    let _ = app.update(v(ProgramMsg::PresentFrom(1)));
+    let _ = app.update(v(ProgramMsg::MoveSelected(-1)));
     assert_eq!(names(&app), ["b.jpg", "a.jpg", "c.jpg"]);
     assert_eq!(app.live.present.index, 0, "b.jpg is still on screen");
-    assert_eq!(app.videos.selected, Some(0));
+    assert_eq!(app.program.selected, Some(0));
     add(&mut app, &["d.jpg"]);
     assert_eq!(app.live.present.slide_count(), 4);
 }
@@ -130,60 +130,60 @@ fn a_deck_edit_while_live_keeps_the_slide_on_screen() {
 #[test]
 fn clear_asks_once() {
     let mut app = abc();
-    let _ = app.update(v(VideosMsg::Clear));
-    assert!(app.videos.confirm_clear);
-    assert_eq!(app.videos.deck.len(), 3);
-    let _ = app.update(v(VideosMsg::Clear));
-    assert!(app.videos.deck.is_empty());
-    assert_eq!(app.videos.selected, None);
-    assert!(!app.videos.confirm_clear);
+    let _ = app.update(v(ProgramMsg::Clear));
+    assert!(app.program.confirm_clear);
+    assert_eq!(app.program.deck.len(), 3);
+    let _ = app.update(v(ProgramMsg::Clear));
+    assert!(app.program.deck.is_empty());
+    assert_eq!(app.program.selected, None);
+    assert!(!app.program.confirm_clear);
 }
 
 #[test]
 fn a_loaded_image_reaches_a_live_deck() {
     let mut app = abc();
-    let _ = app.update(v(VideosMsg::PresentFrom(0)));
-    let id = app.videos.deck.items()[0].id;
-    let _ = app.update(v(VideosMsg::ImageLoaded(id, Ok(loaded()))));
+    let _ = app.update(v(ProgramMsg::PresentFrom(0)));
+    let id = app.program.deck.items()[0].id;
+    let _ = app.update(v(ProgramMsg::ImageLoaded(id, Ok(loaded()))));
     assert!(app.live.bitmaps.contains_key(&PathBuf::from("a.jpg")));
-    assert!(app.videos.thumbs.contains_key(&id));
+    assert!(app.program.thumbs.contains_key(&id));
 }
 
 #[test]
 fn remove_selected_moves_the_selection_to_the_next_row() {
     let mut app = abc();
-    let _ = app.update(v(VideosMsg::Select(1)));
-    let _ = app.update(v(VideosMsg::RemoveSelected));
+    let _ = app.update(v(ProgramMsg::Select(1)));
+    let _ = app.update(v(ProgramMsg::RemoveSelected));
     assert_eq!(names(&app), ["a.jpg", "c.jpg"]);
-    assert_eq!(app.videos.selected, Some(1));
-    let _ = app.update(v(VideosMsg::RemoveSelected));
-    assert_eq!(app.videos.selected, Some(0));
-    let _ = app.update(v(VideosMsg::RemoveSelected));
-    assert_eq!(app.videos.selected, None);
+    assert_eq!(app.program.selected, Some(1));
+    let _ = app.update(v(ProgramMsg::RemoveSelected));
+    assert_eq!(app.program.selected, Some(0));
+    let _ = app.update(v(ProgramMsg::RemoveSelected));
+    assert_eq!(app.program.selected, None);
 }
 
 #[test]
 fn move_selection_clamps_at_both_ends() {
     let mut app = abc();
-    let _ = app.update(v(VideosMsg::MoveSelection(-1)));
-    assert_eq!(app.videos.selected, Some(0));
-    let _ = app.update(v(VideosMsg::MoveSelection(5)));
-    assert_eq!(app.videos.selected, Some(2));
+    let _ = app.update(v(ProgramMsg::MoveSelection(-1)));
+    assert_eq!(app.program.selected, Some(0));
+    let _ = app.update(v(ProgramMsg::MoveSelection(5)));
+    assert_eq!(app.program.selected, Some(2));
 }
 
 #[test]
 fn a_note_on_the_live_item_is_cleared_again() {
-    use sda_app::state::videos::{clear_live_note, note_live};
+    use sda_app::state::program::{clear_live_note, note_live};
     let mut app = abc();
-    let _ = app.update(v(VideosMsg::PresentFrom(1)));
+    let _ = app.update(v(ProgramMsg::PresentFrom(1)));
     note_live(&mut app, "Invalid data".into());
     assert_eq!(
-        app.videos.deck.items()[1].note.as_deref(),
+        app.program.deck.items()[1].note.as_deref(),
         Some("Invalid data")
     );
-    assert_eq!(app.videos.deck.items()[0].note, None);
+    assert_eq!(app.program.deck.items()[0].note, None);
     clear_live_note(&mut app);
-    assert_eq!(app.videos.deck.items()[1].note, None);
+    assert_eq!(app.program.deck.items()[1].note, None);
 }
 
 fn drain(app: &mut App, msgs: Vec<Msg>) {
@@ -200,14 +200,14 @@ fn an_empty_deck_shows_the_drop_hint_and_add_files() {
     assert!(ui.find(&*s.media_add).is_ok());
     assert!(ui.find(&*s.media_drop_hint).is_ok());
     assert!(ui.find(&*s.play).is_err());
-    assert!(ui.find(&*s.videos_download.to_uppercase()).is_ok());
+    assert!(ui.find(&*s.videos_download.to_uppercase()).is_err());
 }
 
 #[test]
 fn rows_show_the_name_and_the_load_error() {
     let mut app = abc();
-    let id = app.videos.deck.items()[1].id;
-    let _ = app.update(v(VideosMsg::ImageLoaded(id, Err("bad file".into()))));
+    let id = app.program.deck.items()[1].id;
+    let _ = app.update(v(ProgramMsg::ImageLoaded(id, Err("bad file".into()))));
     let mut ui = Simulator::new(app.view_operator());
     assert!(ui.find("a.jpg").is_ok());
     assert!(ui.find("b.jpg").is_ok());
@@ -222,7 +222,7 @@ fn clicking_a_row_selects_it() {
     ui.click("c.jpg").unwrap();
     let msgs = ui.into_messages().collect();
     drain(&mut app, msgs);
-    assert_eq!(app.videos.selected, Some(2));
+    assert_eq!(app.program.selected, Some(2));
 }
 
 #[test]
@@ -236,7 +236,7 @@ fn the_clear_button_asks_before_it_clears() {
     ui.click(&*app.core.strings.media_clear_confirm).unwrap();
     let msgs = ui.into_messages().collect();
     drain(&mut app, msgs);
-    assert!(app.videos.deck.is_empty());
+    assert!(app.program.deck.is_empty());
 }
 
 #[test]
@@ -251,9 +251,9 @@ fn the_skipped_count_is_shown() {
 #[test]
 fn a_failed_item_shows_its_error_in_the_preview_and_never_opening() {
     let mut app = abc();
-    let id = app.videos.deck.items()[0].id;
-    let _ = app.update(v(VideosMsg::ImageLoaded(id, Err("bad file".into()))));
-    assert!(!sda_app::state::videos::preview_waiting(&app));
+    let id = app.program.deck.items()[0].id;
+    let _ = app.update(v(ProgramMsg::ImageLoaded(id, Err("bad file".into()))));
+    assert!(!sda_app::state::program::preview_waiting(&app));
     let mut ui = Simulator::new(app.view_operator());
     assert!(ui.find(&*app.core.strings.videos_opening).is_err());
     assert!(ui.find("bad file").is_ok());
@@ -262,7 +262,7 @@ fn a_failed_item_shows_its_error_in_the_preview_and_never_opening() {
 #[test]
 fn an_image_that_is_not_decoded_yet_shows_opening() {
     let app = abc();
-    assert!(sda_app::state::videos::preview_waiting(&app));
+    assert!(sda_app::state::program::preview_waiting(&app));
     let mut ui = Simulator::new(app.view_operator());
     assert!(ui.find(&*app.core.strings.videos_opening).is_ok());
 }
@@ -270,46 +270,46 @@ fn an_image_that_is_not_decoded_yet_shows_opening() {
 #[test]
 fn dragging_a_row_reorders_at_once_and_release_ends_the_drag() {
     let mut app = abc();
-    let _ = app.update(v(VideosMsg::Press(0)));
-    assert!(app.videos.drag.is_some());
-    let _ = app.update(v(VideosMsg::Enter(2)));
+    let _ = app.update(v(ProgramMsg::Press(0)));
+    assert!(app.program.drag.is_some());
+    let _ = app.update(v(ProgramMsg::Enter(2)));
     assert_eq!(names(&app), ["b.jpg", "c.jpg", "a.jpg"]);
-    assert_eq!(app.videos.selected, Some(2));
-    let _ = app.update(v(VideosMsg::Enter(1)));
+    assert_eq!(app.program.selected, Some(2));
+    let _ = app.update(v(ProgramMsg::Enter(1)));
     assert_eq!(names(&app), ["b.jpg", "a.jpg", "c.jpg"]);
-    let _ = app.update(v(VideosMsg::Release));
-    assert!(app.videos.drag.is_none());
+    let _ = app.update(v(ProgramMsg::Release));
+    assert!(app.program.drag.is_none());
     // No drag runs, so entering a row does nothing.
-    let _ = app.update(v(VideosMsg::Enter(0)));
+    let _ = app.update(v(ProgramMsg::Enter(0)));
     assert_eq!(names(&app), ["b.jpg", "a.jpg", "c.jpg"]);
 }
 
 #[test]
 fn escape_cancels_a_drag_and_restores_the_order() {
     let mut app = abc();
-    let _ = app.update(v(VideosMsg::Press(0)));
-    let _ = app.update(v(VideosMsg::Enter(2)));
+    let _ = app.update(v(ProgramMsg::Press(0)));
+    let _ = app.update(v(ProgramMsg::Enter(2)));
     let _ = app.update(Msg::Clear);
     assert_eq!(names(&app), ["a.jpg", "b.jpg", "c.jpg"]);
-    assert!(app.videos.drag.is_none());
-    assert_eq!(app.videos.selected, Some(0));
+    assert!(app.program.drag.is_none());
+    assert_eq!(app.program.selected, Some(0));
 }
 
 #[test]
 fn a_press_without_a_move_is_a_plain_select() {
     let mut app = abc();
-    let _ = app.update(v(VideosMsg::Press(1)));
-    let _ = app.update(v(VideosMsg::Release));
-    assert_eq!(app.videos.selected, Some(1));
+    let _ = app.update(v(ProgramMsg::Press(1)));
+    let _ = app.update(v(ProgramMsg::Release));
+    assert_eq!(app.program.selected, Some(1));
     assert_eq!(names(&app), ["a.jpg", "b.jpg", "c.jpg"]);
 }
 
 #[test]
 fn a_drag_on_a_live_deck_keeps_the_slide_on_screen() {
     let mut app = abc();
-    let _ = app.update(v(VideosMsg::PresentFrom(2)));
-    let _ = app.update(v(VideosMsg::Press(0)));
-    let _ = app.update(v(VideosMsg::Enter(2)));
+    let _ = app.update(v(ProgramMsg::PresentFrom(2)));
+    let _ = app.update(v(ProgramMsg::Press(0)));
+    let _ = app.update(v(ProgramMsg::Enter(2)));
     assert_eq!(names(&app), ["b.jpg", "c.jpg", "a.jpg"]);
     assert_eq!(app.live.present.index, 1, "c.jpg is still on screen");
 }
@@ -319,15 +319,15 @@ fn a_dropped_file_adds_a_row_and_opens_the_media_tab() {
     let mut app = App::for_test();
     let operator = app.operator;
     let _ = app.update(Msg::FilesHover(operator, true));
-    assert!(app.videos.hover);
+    assert!(app.program.hover);
     let _ = app.update(Msg::FileDropped(operator, PathBuf::from("a.jpg")));
-    assert_eq!(app.tab, Tab::Videos);
+    assert_eq!(app.tab, Tab::Program);
     assert_eq!(names(&app), ["a.jpg"]);
-    assert!(!app.videos.hover);
+    assert!(!app.program.hover);
     // A drop on another window is ignored.
     let other = iced::window::Id::unique();
     let _ = app.update(Msg::FileDropped(other, PathBuf::from("b.jpg")));
-    assert_eq!(app.videos.deck.len(), 1);
+    assert_eq!(app.program.deck.len(), 1);
 }
 
 #[test]
@@ -341,8 +341,8 @@ fn a_left_release_ends_the_row_drag_on_the_media_tab_only() {
     let id = iced::window::Id::unique();
     let status = iced::event::Status::Ignored;
     assert!(matches!(
-        sda_app::shortcuts::filter(release(), status, id, Tab::Videos),
-        Some(Msg::Videos(VideosMsg::Release))
+        sda_app::shortcuts::filter(release(), status, id, Tab::Program),
+        Some(Msg::Program(ProgramMsg::Release))
     ));
     assert!(matches!(
         sda_app::shortcuts::filter(release(), status, id, Tab::Bible),
@@ -353,28 +353,28 @@ fn a_left_release_ends_the_row_drag_on_the_media_tab_only() {
 #[test]
 fn a_tab_change_ends_a_row_drag() {
     let mut app = abc();
-    let _ = app.update(v(VideosMsg::Press(0)));
-    let _ = app.update(Msg::Tab(Tab::Present));
-    assert!(app.videos.drag.is_none());
-    let _ = app.update(Msg::Tab(Tab::Videos));
-    let _ = app.update(v(VideosMsg::Enter(2)));
+    let _ = app.update(v(ProgramMsg::Press(0)));
+    let _ = app.update(Msg::Tab(Tab::Hymns));
+    assert!(app.program.drag.is_none());
+    let _ = app.update(Msg::Tab(Tab::Program));
+    let _ = app.update(v(ProgramMsg::Enter(2)));
     assert_eq!(names(&app), ["a.jpg", "b.jpg", "c.jpg"]);
 }
 
 #[test]
 fn clear_and_remove_leave_no_dangling_drag() {
     let mut app = abc();
-    let _ = app.update(v(VideosMsg::Press(0)));
-    let _ = app.update(v(VideosMsg::Remove(0)));
+    let _ = app.update(v(ProgramMsg::Press(0)));
+    let _ = app.update(v(ProgramMsg::Remove(0)));
     assert_eq!(names(&app), ["b.jpg", "c.jpg"]);
     // The dragged item is gone, so entering a row moves nothing.
-    let _ = app.update(v(VideosMsg::Enter(1)));
+    let _ = app.update(v(ProgramMsg::Enter(1)));
     assert_eq!(names(&app), ["b.jpg", "c.jpg"]);
-    let _ = app.update(v(VideosMsg::Press(0)));
-    let _ = app.update(v(VideosMsg::Clear));
-    let _ = app.update(v(VideosMsg::Clear));
-    assert!(app.videos.drag.is_none());
-    assert!(app.videos.deck.is_empty());
+    let _ = app.update(v(ProgramMsg::Press(0)));
+    let _ = app.update(v(ProgramMsg::Clear));
+    let _ = app.update(v(ProgramMsg::Clear));
+    assert!(app.program.drag.is_none());
+    assert!(app.program.deck.is_empty());
 }
 
 use iced::keyboard::{self, Key, key::Named};
@@ -403,42 +403,42 @@ fn key(key: Key, modifiers: keyboard::Modifiers, tab: Tab) -> Option<Msg> {
 fn media_tab_keys_map_to_deck_messages() {
     let none = keyboard::Modifiers::default();
     let cmd = keyboard::Modifiers::COMMAND;
-    let media = Tab::Videos;
+    let media = Tab::Program;
     assert!(matches!(
         key(Key::Named(Named::ArrowDown), none, media),
-        Some(Msg::Videos(VideosMsg::MoveSelection(1)))
+        Some(Msg::Program(ProgramMsg::MoveSelection(1)))
     ));
     assert!(matches!(
         key(Key::Named(Named::ArrowUp), none, media),
-        Some(Msg::Videos(VideosMsg::MoveSelection(-1)))
+        Some(Msg::Program(ProgramMsg::MoveSelection(-1)))
     ));
     assert!(matches!(
         key(Key::Named(Named::ArrowDown), cmd, media),
-        Some(Msg::Videos(VideosMsg::MoveSelected(1)))
+        Some(Msg::Program(ProgramMsg::MoveSelected(1)))
     ));
     assert!(matches!(
         key(Key::Named(Named::ArrowUp), cmd, media),
-        Some(Msg::Videos(VideosMsg::MoveSelected(-1)))
+        Some(Msg::Program(ProgramMsg::MoveSelected(-1)))
     ));
     assert!(matches!(
         key(Key::Named(Named::Delete), none, media),
-        Some(Msg::Videos(VideosMsg::RemoveSelected))
+        Some(Msg::Program(ProgramMsg::RemoveSelected))
     ));
     assert!(matches!(
         key(Key::Named(Named::Backspace), none, media),
-        Some(Msg::Videos(VideosMsg::RemoveSelected))
+        Some(Msg::Program(ProgramMsg::RemoveSelected))
     ));
     assert!(matches!(
         key(Key::Character("i".into()), cmd, media),
-        Some(Msg::Videos(VideosMsg::Add))
+        Some(Msg::Program(ProgramMsg::Add))
     ));
     assert!(matches!(
         key(Key::Character("[".into()), none, media),
-        Some(Msg::Videos(VideosMsg::Step(-10)))
+        Some(Msg::Program(ProgramMsg::Step(-10)))
     ));
     assert!(matches!(
         key(Key::Character("]".into()), none, media),
-        Some(Msg::Videos(VideosMsg::Step(10)))
+        Some(Msg::Program(ProgramMsg::Step(10)))
     ));
     assert!(matches!(
         key(Key::Named(Named::ArrowRight), none, media),
@@ -450,10 +450,10 @@ fn media_tab_keys_map_to_deck_messages() {
 fn the_other_tabs_keep_their_keys() {
     let none = keyboard::Modifiers::default();
     assert!(matches!(
-        key(Key::Named(Named::ArrowUp), none, Tab::Present),
+        key(Key::Named(Named::ArrowUp), none, Tab::Hymns),
         Some(Msg::MoveSelection(-1))
     ));
-    assert!(key(Key::Named(Named::Delete), none, Tab::Present).is_none());
+    assert!(key(Key::Named(Named::Delete), none, Tab::Hymns).is_none());
     assert!(key(Key::Named(Named::ArrowUp), none, Tab::Bible).is_none());
     assert!(matches!(
         key(Key::Character("[".into()), none, Tab::Bible),
@@ -466,10 +466,10 @@ fn keyboard_reorder_and_remove_work_on_the_deck() {
     let mut app = abc();
     let cmd = keyboard::Modifiers::COMMAND;
     let none = keyboard::Modifiers::default();
-    let down = key(Key::Named(Named::ArrowDown), cmd, Tab::Videos).unwrap();
+    let down = key(Key::Named(Named::ArrowDown), cmd, Tab::Program).unwrap();
     let _ = app.update(down);
     assert_eq!(names(&app), ["b.jpg", "a.jpg", "c.jpg"]);
-    let delete = key(Key::Named(Named::Delete), none, Tab::Videos).unwrap();
+    let delete = key(Key::Named(Named::Delete), none, Tab::Program).unwrap();
     let _ = app.update(delete);
     assert_eq!(names(&app), ["b.jpg", "c.jpg"]);
 }
@@ -490,12 +490,12 @@ fn pptx() -> PathBuf {
 fn with_pptx() -> (App, u64, usize) {
     let mut app = app();
     add(&mut app, &["a.jpg"]);
-    let _ = app.update(v(VideosMsg::FilesChosen(vec![pptx()])));
-    let id = app.videos.deck.items()[1].id;
+    let _ = app.update(v(ProgramMsg::FilesChosen(vec![pptx()])));
+    let id = app.program.deck.items()[1].id;
     let slides = sda_core::pptx::extract(&pptx()).unwrap().slides;
     let pages = slides.len();
     assert!(pages > 1, "the fixture needs two pages");
-    let _ = app.update(v(VideosMsg::PptxParsed(id, Ok(slides))));
+    let _ = app.update(v(ProgramMsg::PptxParsed(id, Ok(slides))));
     (app, id, pages)
 }
 
@@ -513,8 +513,8 @@ fn rendered(pages: usize) -> Vec<(PathBuf, Arc<image::RgbaImage>)> {
 #[test]
 fn a_parsed_pptx_adds_one_slide_per_page() {
     let (mut app, _, pages) = with_pptx();
-    assert_eq!(app.videos.deck.slide_range(1), 1..1 + pages);
-    let _ = app.update(v(VideosMsg::PresentFrom(1)));
+    assert_eq!(app.program.deck.slide_range(1), 1..1 + pages);
+    let _ = app.update(v(ProgramMsg::PresentFrom(1)));
     assert_eq!(app.live.present.slide_count(), 1 + pages);
     assert_eq!(app.live.present.index, 1);
     assert!(matches!(
@@ -526,12 +526,12 @@ fn a_parsed_pptx_adds_one_slide_per_page() {
 #[test]
 fn rendered_pages_replace_the_parsed_ones_and_keep_the_live_page() {
     let (mut app, id, pages) = with_pptx();
-    let _ = app.update(v(VideosMsg::PresentFrom(1)));
+    let _ = app.update(v(ProgramMsg::PresentFrom(1)));
     let _ = app.update(Msg::LiveNext);
     assert_eq!(app.live.present.index, 2);
-    let _ = app.update(v(VideosMsg::PptxRendered(id, Ok(rendered(pages)))));
+    let _ = app.update(v(ProgramMsg::PptxRendered(id, Ok(rendered(pages)))));
     assert!(matches!(
-        app.videos.deck.items()[1].slides[0],
+        app.program.deck.items()[1].slides[0],
         SlideContent::Bitmap(_)
     ));
     assert_eq!(app.live.present.index, 2);
@@ -540,14 +540,14 @@ fn rendered_pages_replace_the_parsed_ones_and_keep_the_live_page() {
         Some(SlideContent::Bitmap(p)) if p.ends_with("1.png")
     ));
     assert!(app.live.bitmaps.contains_key(Path::new("/cache/1.png")));
-    assert!(app.videos.thumbs.contains_key(&id));
+    assert!(app.program.thumbs.contains_key(&id));
 }
 
 #[test]
 fn a_failed_render_keeps_the_parsed_pages_and_notes_the_reason() {
     let (mut app, id, pages) = with_pptx();
-    let _ = app.update(v(VideosMsg::PptxRendered(id, Err("no converter".into()))));
-    let item = &app.videos.deck.items()[1];
+    let _ = app.update(v(ProgramMsg::PptxRendered(id, Err("no converter".into()))));
+    let item = &app.program.deck.items()[1];
     assert_eq!(item.slides.len(), pages);
     assert_eq!(item.note.as_deref(), Some("no converter"));
     assert!(item.error.is_none());
@@ -556,95 +556,95 @@ fn a_failed_render_keeps_the_parsed_pages_and_notes_the_reason() {
 #[test]
 fn a_pptx_that_cannot_be_parsed_keeps_its_row_with_the_error() {
     let mut app = app();
-    let _ = app.update(v(VideosMsg::FilesChosen(vec![PathBuf::from(
+    let _ = app.update(v(ProgramMsg::FilesChosen(vec![PathBuf::from(
         "broken.pptx",
     )])));
-    let id = app.videos.deck.items()[0].id;
-    let _ = app.update(v(VideosMsg::PptxParsed(id, Err("read zip".into()))));
-    assert_eq!(app.videos.deck.len(), 1);
+    let id = app.program.deck.items()[0].id;
+    let _ = app.update(v(ProgramMsg::PptxParsed(id, Err("read zip".into()))));
+    assert_eq!(app.program.deck.len(), 1);
     assert_eq!(
-        app.videos.deck.items()[0].error.as_deref(),
+        app.program.deck.items()[0].error.as_deref(),
         Some("read zip")
     );
-    assert!(app.videos.deck.slides().is_empty());
+    assert!(app.program.deck.slides().is_empty());
 }
 
 #[test]
 fn a_pptx_page_has_a_preview_scene() {
     let (mut app, _, _) = with_pptx();
-    let _ = app.update(v(VideosMsg::Select(1)));
-    let scene = sda_app::state::videos::preview_scene(&app).expect("a parsed page previews");
+    let _ = app.update(v(ProgramMsg::Select(1)));
+    let scene = sda_app::state::program::preview_scene(&app).expect("a parsed page previews");
     assert!(matches!(scene.current, Some(sda_render::Layer::Text(_))));
 }
 
 #[test]
 fn pptx_renders_run_one_at_a_time() {
-    use sda_app::state::videos::renders;
+    use sda_app::state::program::renders;
     let mut app = app();
     // A converter that is never run. Tests drop every task.
     app.core.converter = Some(sda_core::asis::Converter::LibreOffice(PathBuf::from(
         "/no/soffice",
     )));
-    let _ = app.update(v(VideosMsg::FilesChosen(vec![pptx(), pptx()])));
-    let ids = app.videos.deck.ids();
+    let _ = app.update(v(ProgramMsg::FilesChosen(vec![pptx(), pptx()])));
+    let ids = app.program.deck.ids();
     let slides = sda_core::pptx::extract(&pptx()).unwrap().slides;
-    let _ = app.update(v(VideosMsg::PptxParsed(ids[0], Ok(slides.clone()))));
-    let _ = app.update(v(VideosMsg::PptxParsed(ids[1], Ok(slides))));
+    let _ = app.update(v(ProgramMsg::PptxParsed(ids[0], Ok(slides.clone()))));
+    let _ = app.update(v(ProgramMsg::PptxParsed(ids[1], Ok(slides))));
     assert_eq!(renders(&app), (true, 1), "the second copy waits");
-    let _ = app.update(v(VideosMsg::PptxRendered(ids[0], Err("x".into()))));
+    let _ = app.update(v(ProgramMsg::PptxRendered(ids[0], Err("x".into()))));
     assert_eq!(renders(&app), (true, 0), "the second copy runs now");
-    let _ = app.update(v(VideosMsg::PptxRendered(ids[1], Err("x".into()))));
+    let _ = app.update(v(ProgramMsg::PptxRendered(ids[1], Err("x".into()))));
     assert_eq!(renders(&app), (false, 0));
 }
 
 #[test]
 fn a_render_for_a_removed_row_is_dropped_and_remove_frees_the_pages() {
     let (mut app, id, pages) = with_pptx();
-    let _ = app.update(v(VideosMsg::PptxRendered(id, Ok(rendered(pages)))));
-    assert!(app.videos.images.contains_key(Path::new("/cache/0.png")));
-    let _ = app.update(v(VideosMsg::Remove(1)));
-    assert!(!app.videos.images.contains_key(Path::new("/cache/0.png")));
-    assert!(!app.videos.thumbs.contains_key(&id));
+    let _ = app.update(v(ProgramMsg::PptxRendered(id, Ok(rendered(pages)))));
+    assert!(app.program.images.contains_key(Path::new("/cache/0.png")));
+    let _ = app.update(v(ProgramMsg::Remove(1)));
+    assert!(!app.program.images.contains_key(Path::new("/cache/0.png")));
+    assert!(!app.program.thumbs.contains_key(&id));
     // A late result for the row that is gone stores nothing.
-    let _ = app.update(v(VideosMsg::PptxRendered(id, Ok(rendered(pages)))));
-    assert!(!app.videos.images.contains_key(Path::new("/cache/0.png")));
-    assert!(!app.videos.thumbs.contains_key(&id));
+    let _ = app.update(v(ProgramMsg::PptxRendered(id, Ok(rendered(pages)))));
+    assert!(!app.program.images.contains_key(Path::new("/cache/0.png")));
+    assert!(!app.program.thumbs.contains_key(&id));
 }
 
 #[test]
 fn two_rows_of_one_file_share_their_pages_until_both_are_gone() {
     let mut app = app();
-    let _ = app.update(v(VideosMsg::FilesChosen(vec![pptx(), pptx()])));
-    let ids = app.videos.deck.ids();
+    let _ = app.update(v(ProgramMsg::FilesChosen(vec![pptx(), pptx()])));
+    let ids = app.program.deck.ids();
     let slides = sda_core::pptx::extract(&pptx()).unwrap().slides;
     let pages = slides.len();
     for id in &ids {
-        let _ = app.update(v(VideosMsg::PptxParsed(*id, Ok(slides.clone()))));
-        let _ = app.update(v(VideosMsg::PptxRendered(*id, Ok(rendered(pages)))));
+        let _ = app.update(v(ProgramMsg::PptxParsed(*id, Ok(slides.clone()))));
+        let _ = app.update(v(ProgramMsg::PptxRendered(*id, Ok(rendered(pages)))));
     }
-    let _ = app.update(v(VideosMsg::Remove(0)));
-    assert!(app.videos.images.contains_key(Path::new("/cache/0.png")));
-    let _ = app.update(v(VideosMsg::Remove(0)));
-    assert!(!app.videos.images.contains_key(Path::new("/cache/0.png")));
+    let _ = app.update(v(ProgramMsg::Remove(0)));
+    assert!(app.program.images.contains_key(Path::new("/cache/0.png")));
+    let _ = app.update(v(ProgramMsg::Remove(0)));
+    assert!(!app.program.images.contains_key(Path::new("/cache/0.png")));
 }
 
 #[test]
 fn a_live_item_that_fails_shows_the_next_item_in_its_place() {
     let mut app = abc();
-    let _ = app.update(v(VideosMsg::PresentFrom(1)));
-    let id = app.videos.deck.items()[1].id;
-    let _ = app.update(v(VideosMsg::ImageLoaded(id, Err("bad file".into()))));
+    let _ = app.update(v(ProgramMsg::PresentFrom(1)));
+    let id = app.program.deck.items()[1].id;
+    let _ = app.update(v(ProgramMsg::ImageLoaded(id, Err("bad file".into()))));
     assert_eq!(app.live.present.index, 1);
     assert_eq!(app.live.present.title, "c.jpg");
-    assert_eq!(app.videos.selected, Some(2));
+    assert_eq!(app.program.selected, Some(2));
 }
 
 #[test]
 fn a_failed_last_live_item_shows_the_one_before() {
     let mut app = abc();
-    let _ = app.update(v(VideosMsg::PresentFrom(2)));
-    let id = app.videos.deck.items()[2].id;
-    let _ = app.update(v(VideosMsg::ImageLoaded(id, Err("bad file".into()))));
+    let _ = app.update(v(ProgramMsg::PresentFrom(2)));
+    let id = app.program.deck.items()[2].id;
+    let _ = app.update(v(ProgramMsg::ImageLoaded(id, Err("bad file".into()))));
     assert_eq!(app.live.present.index, 1);
     assert_eq!(app.live.present.title, "b.jpg");
 }
@@ -653,9 +653,9 @@ fn a_failed_last_live_item_shows_the_one_before() {
 fn present_on_a_row_without_slides_puts_nothing_live() {
     let mut app = app();
     add(&mut app, &["a.jpg"]);
-    let _ = app.update(v(VideosMsg::FilesChosen(vec![pptx()])));
-    let _ = app.update(v(VideosMsg::Select(1)));
-    let _ = app.update(v(VideosMsg::Present));
+    let _ = app.update(v(ProgramMsg::FilesChosen(vec![pptx()])));
+    let _ = app.update(v(ProgramMsg::Select(1)));
+    let _ = app.update(v(ProgramMsg::Present));
     assert_ne!(app.live.present.source, Source::Deck);
     assert_eq!(app.live.present.slide_count(), 0);
 }
@@ -664,53 +664,53 @@ fn present_on_a_row_without_slides_puts_nothing_live() {
 fn a_probe_for_a_removed_video_row_is_dropped() {
     let mut app = app();
     add(&mut app, &["a.jpg", "v.mp4"]);
-    let id = app.videos.deck.items()[1].id;
-    let _ = app.update(v(VideosMsg::Remove(1)));
+    let id = app.program.deck.items()[1].id;
+    let _ = app.update(v(ProgramMsg::Remove(1)));
     let frame = Arc::new(image::RgbaImage::new(4, 4));
     let probed = Ok((std::time::Duration::from_secs(3), Some(frame)));
-    let _ = app.update(v(VideosMsg::VideoProbed(id, probed)));
-    assert!(!app.videos.thumbs.contains_key(&id));
-    assert!(!app.videos.durations.contains_key(&id));
+    let _ = app.update(v(ProgramMsg::VideoProbed(id, probed)));
+    assert!(!app.program.thumbs.contains_key(&id));
+    assert!(!app.program.durations.contains_key(&id));
 }
 
 #[test]
 fn a_sound_probe_stores_the_duration_and_no_thumb() {
     let mut app = app();
     add(&mut app, &["song.mp3"]);
-    let id = app.videos.deck.items()[0].id;
+    let id = app.program.deck.items()[0].id;
     let probed = Ok((std::time::Duration::from_secs(3), None));
-    let _ = app.update(v(VideosMsg::VideoProbed(id, probed)));
+    let _ = app.update(v(ProgramMsg::VideoProbed(id, probed)));
     assert_eq!(
-        app.videos.durations.get(&id),
+        app.program.durations.get(&id),
         Some(&std::time::Duration::from_secs(3))
     );
-    assert!(!app.videos.thumbs.contains_key(&id));
-    assert!(app.videos.deck.items()[0].error.is_none());
+    assert!(!app.program.thumbs.contains_key(&id));
+    assert!(app.program.deck.items()[0].error.is_none());
 }
 
 #[test]
 fn deck_edits_that_keep_the_live_item_leave_the_selection_alone() {
     let mut app = abc();
-    let _ = app.update(v(VideosMsg::PresentFrom(0)));
-    let _ = app.update(v(VideosMsg::Select(2)));
-    let id = app.videos.deck.items()[1].id;
-    let _ = app.update(v(VideosMsg::ImageLoaded(id, Ok(loaded()))));
-    assert_eq!(app.videos.selected, Some(2));
+    let _ = app.update(v(ProgramMsg::PresentFrom(0)));
+    let _ = app.update(v(ProgramMsg::Select(2)));
+    let id = app.program.deck.items()[1].id;
+    let _ = app.update(v(ProgramMsg::ImageLoaded(id, Ok(loaded()))));
+    assert_eq!(app.program.selected, Some(2));
 
     let mut app = abc();
-    let _ = app.update(v(VideosMsg::PresentFrom(2)));
-    let _ = app.update(v(VideosMsg::Remove(0)));
-    assert_eq!(app.videos.selected, Some(1));
+    let _ = app.update(v(ProgramMsg::PresentFrom(2)));
+    let _ = app.update(v(ProgramMsg::Remove(0)));
+    assert_eq!(app.program.selected, Some(1));
 }
 
 #[test]
 fn removing_an_image_keeps_a_page_another_row_lists() {
     let (mut app, id, pages) = with_pptx();
-    let _ = app.update(v(VideosMsg::PptxRendered(id, Ok(rendered(pages)))));
+    let _ = app.update(v(ProgramMsg::PptxRendered(id, Ok(rendered(pages)))));
     add(&mut app, &["/cache/0.png"]);
-    assert_eq!(app.videos.deck.len(), 3);
-    let _ = app.update(v(VideosMsg::Remove(2)));
-    assert_eq!(app.videos.deck.len(), 2);
+    assert_eq!(app.program.deck.len(), 3);
+    let _ = app.update(v(ProgramMsg::Remove(2)));
+    assert_eq!(app.program.deck.len(), 2);
     // The pptx row still lists this file as its first page.
-    assert!(app.videos.images.contains_key(Path::new("/cache/0.png")));
+    assert!(app.program.images.contains_key(Path::new("/cache/0.png")));
 }

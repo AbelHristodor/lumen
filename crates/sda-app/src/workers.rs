@@ -227,9 +227,9 @@ fn load_background(bg: &Background) -> Result<BackgroundAsset, String> {
     match bg {
         Background::Image(path) => still(path),
         Background::Video { path } => {
-            // Same lookup as the Videos tab: PATH, the tools dir, else a
+            // Same lookup as the media player: PATH, the tools dir, else a
             // download. A theme with a video background must work on a
-            // machine that never opened the Videos tab.
+            // machine that never played a video.
             let spawned = downloader::ensure_ffmpeg()
                 .map_err(|e| format!("ffmpeg unavailable: {e}"))
                 .and_then(|ffmpeg| {
@@ -289,7 +289,7 @@ fn open_player(file: &Path, max: (u32, u32)) -> Result<Arc<sda_media::Player>, S
 /// when it is missing, the same way the downloader does.
 pub fn open_video(file: PathBuf, max: (u32, u32)) -> Task<Msg> {
     Task::perform(blocking(move || open_player(&file, max)), |r| {
-        Msg::Videos(crate::msg::VideosMsg::Opened(r.and_then(|inner| inner)))
+        Msg::Program(crate::msg::ProgramMsg::Opened(r.and_then(|inner| inner)))
     })
 }
 
@@ -297,7 +297,7 @@ pub fn open_video(file: PathBuf, max: (u32, u32)) -> Task<Msg> {
 /// picture, so the frame size is the smallest.
 pub fn open_music(id: u64, file: PathBuf) -> Task<Msg> {
     Task::perform(blocking(move || open_player(&file, (2, 2))), move |r| {
-        Msg::Videos(crate::msg::VideosMsg::MusicOpened(
+        Msg::Program(crate::msg::ProgramMsg::MusicOpened(
             id,
             r.and_then(|inner| inner),
         ))
@@ -323,7 +323,7 @@ pub const THUMB: (u32, u32) = (160, 90);
 /// Decode the image of deck item `id` and scale it down to fit `max`.
 pub fn load_image(id: u64, path: PathBuf, max: (u32, u32)) -> Task<Msg> {
     Task::perform(blocking(move || decode_image(&path, max)), move |r| {
-        Msg::Videos(crate::msg::VideosMsg::ImageLoaded(
+        Msg::Program(crate::msg::ProgramMsg::ImageLoaded(
             id,
             r.and_then(|inner| inner),
         ))
@@ -332,7 +332,7 @@ pub fn load_image(id: u64, path: PathBuf, max: (u32, u32)) -> Task<Msg> {
 
 /// Decode `path`, turn it by its EXIF orientation and fit it inside `max`.
 /// A smaller image keeps its size.
-fn decode_image(path: &Path, max: (u32, u32)) -> Result<crate::msg::videos::LoadedImage, String> {
+fn decode_image(path: &Path, max: (u32, u32)) -> Result<crate::msg::program::LoadedImage, String> {
     use image::ImageDecoder;
     let text = |e: image::ImageError| format!("{}: {e}", path.display());
     let mut decoder = image::ImageReader::open(path)
@@ -347,7 +347,7 @@ fn decode_image(path: &Path, max: (u32, u32)) -> Result<crate::msg::videos::Load
         img = img.resize(max.0, max.1, image::imageops::FilterType::Triangle);
     }
     let thumb = img.thumbnail(THUMB.0, THUMB.1).into_rgba8();
-    Ok(crate::msg::videos::LoadedImage {
+    Ok(crate::msg::program::LoadedImage {
         full: Arc::new(img.into_rgba8()),
         thumb: Arc::new(thumb),
     })
@@ -363,7 +363,7 @@ pub fn video_meta(id: u64, path: PathBuf) -> Task<Msg> {
                 .map_err(|e| e.to_string())
         }),
         move |r| {
-            Msg::Videos(crate::msg::VideosMsg::VideoProbed(
+            Msg::Program(crate::msg::ProgramMsg::VideoProbed(
                 id,
                 r.and_then(|inner| inner),
             ))
@@ -381,7 +381,7 @@ pub fn audio_meta(id: u64, path: PathBuf) -> Task<Msg> {
                 .map_err(|e| e.to_string())
         }),
         move |r| {
-            Msg::Videos(crate::msg::VideosMsg::VideoProbed(
+            Msg::Program(crate::msg::ProgramMsg::VideoProbed(
                 id,
                 r.and_then(|inner| inner),
             ))
@@ -398,7 +398,7 @@ pub fn deck_pptx(id: u64, path: PathBuf) -> Task<Msg> {
                 .map_err(|e| e.to_string())
         }),
         move |r| {
-            Msg::Videos(crate::msg::VideosMsg::PptxParsed(
+            Msg::Program(crate::msg::ProgramMsg::PptxParsed(
                 id,
                 r.and_then(|inner| inner),
             ))
@@ -426,7 +426,7 @@ pub fn deck_pptx_render(
             crate::state::present::decode(pngs)
         }),
         move |r| {
-            Msg::Videos(crate::msg::VideosMsg::PptxRendered(
+            Msg::Program(crate::msg::ProgramMsg::PptxRendered(
                 id,
                 r.and_then(|inner| inner),
             ))

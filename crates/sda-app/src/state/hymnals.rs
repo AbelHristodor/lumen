@@ -1,4 +1,4 @@
-//! The Hymnals dialog and the current library of the Present tab.
+//! The Hymnals dialog and the current library of the Hymns tab.
 
 use crate::app::App;
 use crate::msg::{HymnalsMsg, Msg, Tab};
@@ -86,7 +86,7 @@ pub fn update(app: &mut App, msg: HymnalsMsg) -> Task<Msg> {
         }
         HymnalsMsg::Open => {
             app.hymnals.news = false;
-            app.tab = Tab::Present;
+            app.tab = Tab::Hymns;
             app.hymnals.open = true;
             app.hymnals.error = None;
             if app.hymnals.index.is_empty() && app.hymnals.busy.is_none() {

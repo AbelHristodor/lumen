@@ -25,9 +25,9 @@ const LOGO_SIZE: f32 = 30.0;
 
 pub fn show(app: &App) -> Element<'_, Msg> {
     let content = match app.tab {
-        Tab::Present => view::present::show(app),
+        Tab::Program => view::program::show(app),
+        Tab::Hymns => view::present::show(app),
         Tab::Bible => view::bible::show(app),
-        Tab::Videos => view::videos::show(app),
         Tab::Themes => view::themes::show(app),
         Tab::Settings => view::settings::show(app),
     };

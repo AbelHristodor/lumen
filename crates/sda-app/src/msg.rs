@@ -2,18 +2,20 @@
 //! finish. Tab specific messages live in sub enums owned by the tab files.
 
 pub mod bible;
+pub mod downloads;
 pub mod hymnals;
 pub mod present;
+pub mod program;
 pub mod settings;
 pub mod themes;
-pub mod videos;
 
 pub use bible::BibleMsg;
+pub use downloads::DownloadsMsg;
 pub use hymnals::HymnalsMsg;
 pub use present::PresentMsg;
+pub use program::ProgramMsg;
 pub use settings::SettingsMsg;
 pub use themes::ThemesMsg;
-pub use videos::VideosMsg;
 
 use crate::displays::Display;
 use iced::{Point, Size, window};
@@ -75,18 +77,18 @@ impl<T> fmt::Debug for Handoff<T> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Tab {
-    Present,
+    Program,
+    Hymns,
     Bible,
-    Videos,
     Themes,
     Settings,
 }
 
 impl Tab {
     pub const ALL: [Tab; 5] = [
-        Tab::Present,
+        Tab::Program,
+        Tab::Hymns,
         Tab::Bible,
-        Tab::Videos,
         Tab::Themes,
         Tab::Settings,
     ];
@@ -98,9 +100,9 @@ impl Tab {
 
     pub fn label(self, s: &Strings) -> &str {
         match self {
-            Tab::Present => &s.tab_present,
+            Tab::Program => &s.tab_program,
+            Tab::Hymns => &s.tab_hymns,
             Tab::Bible => &s.tab_bible,
-            Tab::Videos => &s.tab_videos,
             Tab::Themes => &s.tab_themes,
             Tab::Settings => &s.tab_settings,
         }
@@ -155,7 +157,8 @@ pub enum Msg {
     Present(PresentMsg),
     Hymnals(HymnalsMsg),
     Bible(BibleMsg),
-    Videos(VideosMsg),
+    Program(ProgramMsg),
+    Downloads(DownloadsMsg),
     Themes(ThemesMsg),
     Settings(SettingsMsg),
     DisplaysListed(Vec<Display>),

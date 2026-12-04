@@ -103,6 +103,7 @@ pub fn show(app: &App) -> Element<'_, Msg> {
         Section::Library => library_section(app),
         Section::Display => display(app),
         Section::Presenting => presenting(app),
+        Section::Downloads => crate::view::downloads::section(app),
         Section::About => about(app),
     };
     row![
