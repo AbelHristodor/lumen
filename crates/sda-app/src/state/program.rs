@@ -59,17 +59,45 @@ pub const MENU_FILTER_ID: &str = "program-menu-filter";
 /// Text input id of the rename field.
 pub const RENAME_ID: &str = "program-rename";
 
-/// The most results the add box shows.
-pub const ADD_MAX: usize = 8;
+/// The most rows of each result group.
+const REFERENCE_MAX: usize = 2;
+const HYMN_MAX: usize = 6;
+const VERSE_MAX: usize = 5;
+const FILE_MAX: usize = 3;
+/// Characters a verse snippet keeps before the match.
+const SNIPPET_LEAD: usize = 22;
+/// The fewest letters that search the verse text.
+const VERSE_MIN_LETTERS: usize = 3;
 
 /// One result of the add box.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AddHit {
-    Bible(Reference),
+    /// A typed reference, a range or a whole chapter.
+    Reference(Reference),
     /// The path of an indexed hymn.
     Hymn(PathBuf),
+    /// One verse that holds the query, with a one line snippet.
+    Verse(Reference, String),
     /// A file of the download folder.
     File(PathBuf),
+}
+
+/// The group of a result. `results` lists the groups in this order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    Reference,
+    Hymns,
+    VerseText,
+    Files,
+}
+
+pub fn hit_group(hit: &AddHit) -> Group {
+    match hit {
+        AddHit::Reference(_) => Group::Reference,
+        AddHit::Hymn(_) => Group::Hymns,
+        AddHit::Verse(..) => Group::VerseText,
+        AddHit::File(_) => Group::Files,
+    }
 }
 
 /// The add box at the top of the list.
@@ -79,12 +107,37 @@ pub struct AddBox {
     pub results: Vec<AddHit>,
     /// Index of the highlighted result.
     pub at: usize,
+    /// The results show. Escape closes them and keeps the text.
+    pub open: bool,
     /// The item whose point the next pick replaces.
     pub replace: Option<u64>,
     /// The first slide of the highlighted result, packed when the highlight moves.
     pub preview: Option<SlideContent>,
     /// The footer title of `preview`.
     pub preview_title: Option<String>,
+}
+
+/// True while the add box results show.
+pub fn results_shown(app: &App) -> bool {
+    let add = &app.program.add;
+    add.open && !add.results.is_empty()
+}
+
+/// Escape in the add box. It closes open results first, then clears the text.
+/// False when the box had nothing to drop.
+pub fn add_escape(app: &mut App) -> bool {
+    let add = &mut app.program.add;
+    if add.open && !add.results.is_empty() {
+        add.open = false;
+        add.preview = None;
+        add.preview_title = None;
+        return true;
+    }
+    if add.query.is_empty() && add.replace.is_none() {
+        return false;
+    }
+    *add = AddBox::default();
+    true
 }
 
 pub struct ProgramState {
@@ -409,17 +462,19 @@ fn save_open(app: &mut App) {
     }
 }
 
-/// How long a toast stays up.
+/// How long the removal toast stays up.
 pub const TOAST_SECS: u64 = 5;
+/// How long the toast of an add from another tab stays up.
+pub const ADDED_TOAST_SECS: u64 = 3;
 
-/// Show `text` as the toast. Its timer hides only this toast.
-fn show_toast(app: &mut App, text: String) -> Task<Msg> {
+/// Show `text` as the toast for `secs`. Its timer hides only this toast.
+fn show_toast(app: &mut App, text: String, secs: u64) -> Task<Msg> {
     let v = &mut app.program;
     v.toast_seq += 1;
     let seq = v.toast_seq;
     v.toast = Some((seq, text));
     Task::perform(
-        async { tokio::time::sleep(Duration::from_secs(TOAST_SECS)).await },
+        async move { tokio::time::sleep(Duration::from_secs(secs)).await },
         move |_| Msg::Program(ProgramMsg::ToastGone(seq)),
     )
 }
@@ -429,7 +484,7 @@ pub fn added_toast(app: &mut App) -> Task<Msg> {
     let v = &app.program;
     let name = v.programs.get(v.open).map_or("", |p| p.name.as_str());
     let text = app.core.strings.program_added_fmt.replace("{}", name);
-    show_toast(app, text)
+    show_toast(app, text, ADDED_TOAST_SECS)
 }
 
 fn removed_text(app: &App, point: &Point) -> String {
@@ -582,39 +637,86 @@ pub fn refresh_files(app: &mut App) {
     }
 }
 
-/// The add box results for `query`: a Bible reference, then hymns, then
+/// The add box results for `query`, group by group: a typed reference,
+/// hymns with the current hymnal first, verses that hold the words, then
 /// files of the download folder. A blank query finds nothing.
 pub fn add_hits(app: &mut App, query: &str) -> Vec<AddHit> {
-    if query.trim().is_empty() {
+    let q = query.trim();
+    if q.is_empty() {
         return Vec::new();
     }
     let mut out = Vec::new();
-    let has_main = app.bible.bible.is_some() || app.core.cfg.bible_version.is_some();
-    if has_main && let Some(r) = sda_core::bible::parse_reference(query, app.bible.language()) {
-        out.push(AddHit::Bible(r));
+    let reference = sda_core::bible::parse_reference(query, app.bible.language());
+    if main_version(app).is_some()
+        && let Some(r) = reference
+    {
+        out.push(AddHit::Reference(r));
+        if r.verses.is_some() {
+            out.push(AddHit::Reference(Reference { verses: None, ..r }));
+        }
+        out.truncate(REFERENCE_MAX);
     }
+    let current = sda_core::library::current(&app.core.cfg).map(|l| l.name.clone());
     if let Some(s) = app.core.searcher.as_mut() {
-        let hymns = s.search_in(query, None, false);
+        let hymns = s.search_in(query, current.as_deref(), false);
         out.extend(
             hymns
                 .iter()
-                .take(5)
+                .take(HYMN_MAX)
                 .map(|h| AddHit::Hymn(h.entry.path.clone())),
         );
     }
-    let q = sda_core::fold::fold(query.trim());
+    // A bare number has no letters, so this rule also keeps it out.
+    let letters = q.chars().filter(|c| c.is_alphabetic()).count();
+    if reference.is_none()
+        && letters >= VERSE_MIN_LETTERS
+        && let Some(b) = &app.bible.bible
+    {
+        let verses = sda_core::bible::search(b, q, VERSE_MAX);
+        out.extend(
+            verses
+                .into_iter()
+                .map(|(r, text)| AddHit::Verse(r, snippet(&text, q))),
+        );
+    }
+    let folded = sda_core::fold::fold(q);
     // shortcut: reads the download folder on every keystroke, cache the list if big folders lag.
     let files = media::list_media(&super::downloads::dir(app))
         .into_iter()
         .filter(|p| {
             p.file_name()
-                .is_some_and(|n| sda_core::fold::fold(&n.to_string_lossy()).contains(&q))
+                .is_some_and(|n| sda_core::fold::fold(&n.to_string_lossy()).contains(&folded))
         })
-        .take(3)
+        .take(FILE_MAX)
         .map(AddHit::File);
     out.extend(files);
-    out.truncate(ADD_MAX);
     out
+}
+
+/// One line of `text` from about `SNIPPET_LEAD` characters before the
+/// first match of `query`. A cut front starts with `…`.
+fn snippet(text: &str, query: &str) -> String {
+    let q = sda_core::fold::fold(query);
+    let chars: Vec<char> = text.chars().collect();
+    // Fold can turn one character into more, so match on the folded form.
+    let mut folded = String::new();
+    let mut starts = Vec::with_capacity(chars.len());
+    for c in &chars {
+        starts.push(folded.len());
+        folded.push_str(&sda_core::fold::fold(&c.to_string()));
+    }
+    let byte = folded.find(&q).unwrap_or(0);
+    let at = starts.partition_point(|s| *s <= byte).saturating_sub(1);
+    let start = at.saturating_sub(SNIPPET_LEAD);
+    let line: String = chars[start..]
+        .iter()
+        .map(|c| if c.is_whitespace() { ' ' } else { *c })
+        .collect();
+    if start == 0 {
+        line
+    } else {
+        format!("…{}", line.trim_start())
+    }
 }
 
 /// The code of the main Bible: the loaded one, else the config choice.
@@ -626,11 +728,19 @@ fn main_version(app: &App) -> Option<String> {
         .or_else(|| app.core.cfg.bible_version.clone())
 }
 
-/// The label of an add box result: the reference, the hymn number and
+/// The reference of a Bible result.
+fn hit_reference(hit: &AddHit) -> Option<Reference> {
+    match hit {
+        AddHit::Reference(r) | AddHit::Verse(r, _) => Some(*r),
+        _ => None,
+    }
+}
+
+/// The title of an add box result: the reference, the hymn number and
 /// title, or the file name.
 pub fn hit_label(app: &App, hit: &AddHit) -> String {
     match hit {
-        AddHit::Bible(r) => {
+        AddHit::Reference(r) | AddHit::Verse(r, _) => {
             let lang = main_version(app)
                 .map_or(app.bible.language(), |c| super::bible::version_language(&c));
             sda_core::bible::format_reference(r, lang)
@@ -649,6 +759,89 @@ pub fn hit_label(app: &App, hit: &AddHit) -> String {
     }
 }
 
+/// The second line of an add box result: the verse count of a reference,
+/// the snippet of a verse, the hymnal of a hymn, the kind of a file.
+pub fn hit_detail(app: &App, hit: &AddHit) -> String {
+    let s = &app.core.strings;
+    match hit {
+        AddHit::Reference(r) => {
+            let n = match r.verses {
+                Some((a, b)) => b.saturating_sub(a) as usize + 1,
+                None => match &app.bible.bible {
+                    Some(b) => sda_core::bible::verses(b, r).len(),
+                    None => return String::new(),
+                },
+            };
+            if n == 1 {
+                s.program_one_verse.clone()
+            } else {
+                s.program_verses_fmt.replace("{}", &n.to_string())
+            }
+        }
+        AddHit::Verse(_, snippet) => snippet.clone(),
+        AddHit::Hymn(path) => app
+            .core
+            .searcher
+            .as_ref()
+            .and_then(|s| s.hymn_at(path))
+            .map(|h| h.library.clone())
+            .unwrap_or_default(),
+        AddHit::File(path) => media::kind_of(path)
+            .map(|k| kind_word(s, &Point::file(path.clone(), k)))
+            .unwrap_or_default(),
+    }
+}
+
+/// The source tag of an add box result: the hymnal abbreviation or the
+/// main version. A file has none.
+pub fn hit_tag(app: &App, hit: &AddHit) -> Option<String> {
+    match hit {
+        AddHit::Reference(_) | AddHit::Verse(..) => {
+            main_version(app).map(|c| app.bible.abbreviation(&c))
+        }
+        AddHit::Hymn(path) => {
+            let lib = app.core.searcher.as_ref()?.library_of(path)?;
+            let found = app.core.cfg.libraries.iter().find(|l| l.name == lib);
+            Some(
+                found
+                    .and_then(|l| l.abbreviation.clone())
+                    .unwrap_or_else(|| lib.to_string()),
+            )
+        }
+        AddHit::File(_) => None,
+    }
+}
+
+/// The kind word of a point: hymn, Bible, image, video, sound, presentation.
+pub fn kind_word(s: &sda_core::i18n::Strings, point: &Point) -> String {
+    match point {
+        Point::Hymn { .. } => s.theme_sample_hymn.clone(),
+        Point::Bible { .. } => s.theme_sample_bible.clone(),
+        Point::File { kind, .. } => match kind {
+            Kind::Image => s.theme_bg_image.clone(),
+            Kind::Video => s.theme_bg_video.clone(),
+            Kind::Audio => s.program_kind_sound.clone(),
+            Kind::Pptx => s.program_kind_pptx.clone(),
+        },
+    }
+}
+
+/// The hymnals the add box can switch between: name, short label and
+/// whether it is the current one.
+pub fn add_hymnals(app: &App) -> Vec<(String, String, bool)> {
+    let current = sda_core::library::current(&app.core.cfg).map(|l| l.name.as_str());
+    app.core
+        .cfg
+        .libraries
+        .iter()
+        .filter(|l| l.enabled)
+        .map(|l| {
+            let label = l.abbreviation.clone().unwrap_or_else(|| l.name.clone());
+            (l.name.clone(), label, Some(l.name.as_str()) == current)
+        })
+        .collect()
+}
+
 /// The first slide of an add box result and its footer title. `None` for a
 /// file and for a Bible version that is not loaded. Nothing is decoded.
 fn hit_slide(app: &App, hit: &AddHit) -> Option<(SlideContent, String)> {
@@ -658,7 +851,8 @@ fn hit_slide(app: &App, hit: &AddHit) -> Option<(SlideContent, String)> {
             let first = SlideContent::Styled(hymn.slides.first()?.clone());
             Some((first, super::present::title_of(hymn)))
         }
-        AddHit::Bible(r) => {
+        AddHit::Reference(_) | AddHit::Verse(..) => {
+            let r = hit_reference(hit)?;
             let Point::Bible {
                 version, verses, ..
             } = hit_point(app, hit)?
@@ -666,10 +860,10 @@ fn hit_slide(app: &App, hit: &AddHit) -> Option<(SlideContent, String)> {
                 return None;
             };
             let b = bible_for(app, &version)?;
-            let first = super::bible::slides_for(app, &b, r, &verses)
+            let first = super::bible::slides_for(app, &b, &r, &verses)
                 .into_iter()
                 .next()?;
-            Some((first, shown_title(&b, *r, &verses)))
+            Some((first, shown_title(&b, r, &verses)))
         }
         AddHit::File(_) => None,
     }
@@ -681,6 +875,19 @@ fn set_preview(app: &mut App) {
     let slide = add.results.get(add.at).and_then(|h| hit_slide(app, h));
     let add = &mut app.program.add;
     (add.preview, add.preview_title) = slide.unzip();
+}
+
+/// Run the add box query again and highlight the first hymn row.
+fn requery(app: &mut App) {
+    let query = app.program.add.query.clone();
+    let results = add_hits(app, &query);
+    let add = &mut app.program.add;
+    add.at = results
+        .iter()
+        .position(|h| hit_group(h) == Group::Hymns)
+        .unwrap_or(0);
+    add.results = results;
+    set_preview(app);
 }
 
 /// The stored slide of the highlighted result under the live theme.
@@ -695,7 +902,7 @@ fn hit_point(app: &App, hit: &AddHit) -> Option<Point> {
     match hit {
         AddHit::Hymn(path) => Some(hymn_point(app.core.searcher.as_ref()?.hymn_at(path)?)),
         AddHit::File(path) => Some(Point::file(path.clone(), media::kind_of(path)?)),
-        AddHit::Bible(r) => Some(Point::Bible {
+        AddHit::Reference(r) | AddHit::Verse(r, _) => Some(Point::Bible {
             version: main_version(app)?,
             book: r.book,
             chapter: r.chapter,
@@ -1116,7 +1323,7 @@ fn remove(app: &mut App, i: usize) -> Task<Msg> {
     let v = &mut app.program;
     v.undo = Some((i, item.point.clone()));
     let text = removed_text(app, &item.point);
-    let toast = show_toast(app, text);
+    let toast = show_toast(app, text, TOAST_SECS);
     let done = removed(app, i, item);
     Task::batch([toast, done])
 }
@@ -1524,8 +1731,11 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
     }
     if let (ProgramMsg::MoveSelection(by), false) = (&msg, app.program.add.results.is_empty()) {
         let add = &mut app.program.add;
-        let last = add.results.len() as i64 - 1;
-        add.at = (add.at as i64 + *by as i64).clamp(0, last) as usize;
+        if add.open {
+            let last = add.results.len() as i64 - 1;
+            add.at = (add.at as i64 + *by as i64).clamp(0, last) as usize;
+        }
+        add.open = true;
         set_preview(app);
         return Task::none();
     }
@@ -1883,9 +2093,23 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             let add = &mut app.program.add;
             add.query = text;
             add.at = 0;
+            add.open = true;
             set_preview(app);
         }
         ProgramMsg::ResultPick(i) => return pick(app, i),
+        ProgramMsg::AddHymnal(name) => {
+            let picked = super::hymnals::update(app, crate::msg::HymnalsMsg::Pick(name));
+            requery(app);
+            return picked;
+        }
+        ProgramMsg::NextHymnal => {
+            let names = add_hymnals(app);
+            let Some(at) = names.iter().position(|(_, _, current)| *current) else {
+                return Task::none();
+            };
+            let (next, _, _) = names[(at + 1) % names.len()].clone();
+            return update(app, ProgramMsg::AddHymnal(next));
+        }
         ProgramMsg::Locate(row) => {
             let Some(item) = app.program.deck.items().get(row) else {
                 return Task::none();

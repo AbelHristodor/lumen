@@ -422,21 +422,24 @@ impl App {
                     self.themes.picker = None;
                 } else {
                     match self.tab {
+                        Tab::Hymns if self.present.history_clear => {
+                            self.present.history_clear = false;
+                        }
                         Tab::Hymns => {
                             self.present.query.clear();
                             present::run_search(self);
+                        }
+                        Tab::Bible if self.bible.history_clear => {
+                            self.bible.history_clear = false;
                         }
                         Tab::Bible => return bible::clear(self),
                         Tab::Program if self.program.menu.is_some() => {
                             program::menu_escape(self);
                         }
-                        Tab::Program
-                            if !self.program.add.query.is_empty()
-                                || self.program.add.replace.is_some() =>
-                        {
-                            self.program.add = Default::default();
-                        }
                         Tab::Program => {
+                            if program::add_escape(self) {
+                                return Task::none();
+                            }
                             return program::update(self, crate::msg::ProgramMsg::CancelDrag);
                         }
                         _ => {}

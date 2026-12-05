@@ -16,4 +16,9 @@ pub enum PresentMsg {
     AsIsRendered(Result<(PathBuf, Vec<Bitmap>), String>),
     /// A History card row was clicked.
     OpenHistory(PathBuf),
+    /// The trash button of the History card. Asks before the clear.
+    HistoryClearAsk,
+    /// Empty the history and its file.
+    HistoryClearConfirm,
+    HistoryClearCancel,
 }

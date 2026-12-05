@@ -842,3 +842,42 @@ fn removing_an_image_keeps_a_page_another_row_lists() {
     // The pptx row still lists this file as its first page.
     assert!(app.program.images.contains_key(Path::new("/cache/0.png")));
 }
+
+fn press(key: iced::keyboard::Key, modifiers: iced::keyboard::Modifiers) -> Option<Msg> {
+    use iced::keyboard;
+    let e = iced::Event::Keyboard(keyboard::Event::KeyPressed {
+        key: key.clone(),
+        modified_key: key,
+        physical_key: keyboard::key::Physical::Unidentified(
+            keyboard::key::NativeCode::Unidentified,
+        ),
+        location: keyboard::Location::Standard,
+        modifiers,
+        text: None,
+        repeat: false,
+    });
+    sda_app::shortcuts::filter(
+        e,
+        iced::event::Status::Ignored,
+        iced::window::Id::unique(),
+        Tab::Program,
+    )
+}
+
+#[test]
+fn cmd_backspace_asks_then_clears_and_backspace_removes_one() {
+    use iced::keyboard::{Key, Modifiers, key::Named};
+    let mut app = abc();
+    let _ = app.update(v(ProgramMsg::Select(1)));
+    let plain = press(Key::Named(Named::Backspace), Modifiers::empty()).expect("Backspace");
+    let _ = app.update(plain);
+    assert_eq!(names(&app), ["a.jpg", "c.jpg"], "Backspace removes one point");
+    let cmd = press(Key::Named(Named::Backspace), Modifiers::COMMAND).expect("Cmd Backspace");
+    assert!(matches!(cmd, Msg::Program(ProgramMsg::Clear)));
+    let _ = app.update(cmd);
+    assert!(app.program.confirm_clear, "it asks first");
+    assert_eq!(app.program.deck.len(), 2);
+    let cmd = press(Key::Named(Named::Backspace), Modifiers::COMMAND).expect("Cmd Backspace");
+    let _ = app.update(cmd);
+    assert!(app.program.deck.is_empty());
+}

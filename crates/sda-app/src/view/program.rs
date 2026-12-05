@@ -309,20 +309,6 @@ fn kind_icon(point: &Point) -> Icon {
     }
 }
 
-/// The word for a kind of point, the first part of the second line.
-fn kind_word(s: &Strings, point: &Point) -> String {
-    match point {
-        Point::Hymn { .. } => s.theme_sample_hymn.clone(),
-        Point::Bible { .. } => s.theme_sample_bible.clone(),
-        Point::File { kind, .. } => match kind {
-            Kind::Image => s.theme_bg_image.clone(),
-            Kind::Video => s.theme_bg_video.clone(),
-            Kind::Audio => s.program_kind_sound.clone(),
-            Kind::Pptx => s.program_kind_pptx.clone(),
-        },
-    }
-}
-
 /// Why a missing row cannot go live.
 fn missing_why<'a>(s: &'a Strings, point: &Point) -> &'a str {
     match point {
@@ -501,7 +487,7 @@ fn add_field(app: &App) -> Element<'_, Msg> {
         .padding(iced::Padding::from([8.5, 10.0]).right(44))
         .size(13);
     stack![
-        field,
+        crate::widgets::cmd_key::cmd_key("l", field),
         container(hint::key(shortcuts::hint(Action::FocusSearch)))
             .align_right(Fill)
             .center_y(Fill)
@@ -541,41 +527,59 @@ fn hit_icon(hit: &program::AddHit) -> Icon {
         program::AddHit::File(path) => {
             sda_core::media::kind_of(path).map_or(Icon::BookOpen, file_icon)
         }
-        program::AddHit::Bible(_) => Icon::BookOpen,
+        program::AddHit::Reference(_) | program::AddHit::Verse(..) => Icon::BookOpen,
         program::AddHit::Hymn(_) => Icon::Music,
-    }
-}
-
-fn hit_kind(s: &Strings, hit: &program::AddHit) -> String {
-    match hit {
-        program::AddHit::File(path) => sda_core::media::kind_of(path)
-            .map(|k| kind_word(s, &Point::file(path.clone(), k)))
-            .unwrap_or_default(),
-        program::AddHit::Bible(_) => s.theme_sample_bible.clone(),
-        program::AddHit::Hymn(_) => s.theme_sample_hymn.clone(),
     }
 }
 
 /// The add box results over the top of the rows. `None` while there are none.
 fn add_results(app: &App) -> Option<Element<'_, Msg>> {
     let add = &app.program.add;
-    if add.results.is_empty() {
+    if !program::results_shown(app) {
         return None;
     }
-    let s = &app.core.strings;
     let muted = ui_theme::palette().muted;
     let mut list = column![].spacing(2);
+    let hymnals = program::add_hymnals(app);
+    let has_hymns = add
+        .results
+        .iter()
+        .any(|h| program::hit_group(h) == program::Group::Hymns);
+    if has_hymns && hymnals.len() > 1 {
+        let mut pick = row![].spacing(4);
+        for (name, label, active) in hymnals {
+            pick = pick.push(
+                button(text(label).size(11))
+                    .padding([3, 8])
+                    .style(ui_theme::segment_button(active))
+                    .on_press(p(ProgramMsg::AddHymnal(name))),
+            );
+        }
+        list = list.push(
+            row![
+                space::horizontal(),
+                pick,
+                hint::key(shortcuts::hint(Action::NextHymnal))
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        );
+    }
     for (i, hit) in add.results.iter().enumerate() {
+        let tag = program::hit_tag(app, hit).unwrap_or_default();
+        let lines = column![
+            text(shorten(&program::hit_label(app, hit), LINE_CHARS))
+                .size(13)
+                .wrapping(text::Wrapping::None),
+            text(shorten(&program::hit_detail(app, hit), LINE_CHARS))
+                .size(11)
+                .color(muted)
+                .wrapping(text::Wrapping::None),
+        ];
         let line = row![
             icon(hit_icon(hit), 14.0).color(muted).width(18),
-            container(
-                text(shorten(&program::hit_label(app, hit), LINE_CHARS))
-                    .size(13)
-                    .wrapping(text::Wrapping::None)
-            )
-            .width(Fill)
-            .clip(true),
-            text(hit_kind(s, hit))
+            container(lines).width(Fill).clip(true),
+            text(tag)
                 .size(11)
                 .color(muted)
                 .wrapping(text::Wrapping::None),
@@ -743,7 +747,7 @@ fn second_line(app: &App, item: &Item) -> String {
             Kind::Pptx => vec![slides],
         },
     };
-    std::iter::once(kind_word(s, &item.point))
+    std::iter::once(program::kind_word(s, &item.point))
         .chain(facts.into_iter().flatten())
         .collect::<Vec<_>>()
         .join(" · ")
@@ -757,7 +761,11 @@ fn preview(app: &App) -> Element<'_, Msg> {
     let item = v.selected.and_then(|i| v.deck.items().get(i));
     let failed = item.and_then(|item| item.error.as_deref());
     // While results show, the preview follows the highlighted result.
-    let hit = v.add.results.get(v.add.at);
+    let hit = v
+        .add
+        .results
+        .get(v.add.at)
+        .filter(|_| program::results_shown(app));
     let frame: Element<'_, Msg> = match hit {
         Some(hit) => hit_preview(app, hit),
         None => item_frame(app, item, failed),

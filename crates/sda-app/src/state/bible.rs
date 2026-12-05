@@ -55,6 +55,8 @@ pub struct BibleState {
     /// Code of the version being downloaded or loaded.
     pub busy: Option<String>,
     pub error: Option<String>,
+    /// The History card asks before it clears.
+    pub history_clear: bool,
     /// Resolved verse slides by key. The renderer keys its textures by
     /// `Arc` address, so the view must hand it the same `Arc` every frame.
     /// The Program tab thumbnails share it.
@@ -84,6 +86,7 @@ impl Default for BibleState {
             installed: Vec::new(),
             busy: None,
             error: None,
+            history_clear: false,
             preview_cache: Mutex::new(HashMap::new()),
         }
     }
@@ -680,6 +683,15 @@ pub fn update(app: &mut App, msg: BibleMsg) -> Task<Msg> {
         }
         BibleMsg::ManageFilter(q) => app.bible.manage_filter = q,
         BibleMsg::Jump(r) => app.bible.jump(r),
+        BibleMsg::HistoryClearAsk => {
+            app.bible.history_clear = !app.core.verse_history.is_empty();
+        }
+        BibleMsg::HistoryClearConfirm => {
+            app.core.verse_history.clear();
+            app.core.save_verse_history();
+            app.bible.history_clear = false;
+        }
+        BibleMsg::HistoryClearCancel => app.bible.history_clear = false,
         BibleMsg::OpenHistory(i) => {
             let Some(e) = app.core.verse_history.get(i).cloned() else {
                 return Task::none();

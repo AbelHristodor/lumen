@@ -348,6 +348,11 @@ pub struct Strings {
     pub program_one_slide: String,
     pub program_kind_sound: String,
     pub program_kind_pptx: String,
+    pub program_verses_fmt: String, // one `{}` = verse count
+    pub program_one_verse: String,
+    pub history_clear: String,
+    pub sc_clear_program: String,
+    pub sc_next_hymnal: String,
 }
 
 impl Strings {
@@ -645,6 +650,11 @@ impl Strings {
             &self.program_one_slide,
             &self.program_kind_sound,
             &self.program_kind_pptx,
+            &self.program_verses_fmt,
+            &self.program_one_verse,
+            &self.history_clear,
+            &self.sc_clear_program,
+            &self.sc_next_hymnal,
         ]
     }
 
@@ -933,6 +943,11 @@ impl Strings {
             program_one_slide: "1 slide".into(),
             program_kind_sound: "Sound".into(),
             program_kind_pptx: "Presentation".into(),
+            program_verses_fmt: "{} verses".into(),
+            program_one_verse: "1 verse".into(),
+            history_clear: "Clear history".into(),
+            sc_clear_program: "Clear the program".into(),
+            sc_next_hymnal: "Next hymnal in the add box".into(),
         }
     }
 
@@ -1221,6 +1236,11 @@ impl Strings {
             program_one_slide: "1 diapositiva".into(),
             program_kind_sound: "Audio".into(),
             program_kind_pptx: "Presentazione".into(),
+            program_verses_fmt: "{} versetti".into(),
+            program_one_verse: "1 versetto".into(),
+            history_clear: "Svuota la cronologia".into(),
+            sc_clear_program: "Svuota il programma".into(),
+            sc_next_hymnal: "Innario successivo nella casella".into(),
         }
     }
 
@@ -1509,6 +1529,11 @@ impl Strings {
             program_one_slide: "1 diapozitiv".into(),
             program_kind_sound: "Sunet".into(),
             program_kind_pptx: "Prezentare".into(),
+            program_verses_fmt: "{} versete".into(),
+            program_one_verse: "1 verset".into(),
+            history_clear: "Golește istoricul".into(),
+            sc_clear_program: "Golește programul".into(),
+            sc_next_hymnal: "Imnarul următor în căsuța de adăugare".into(),
         }
     }
 }

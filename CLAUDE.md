@@ -293,11 +293,19 @@ cost nothing.
   file drop, Add files, the plus and the Add to program button of the
   Hymns tab, the Add to program button of the Bible tab and the download
   history in Settings.
-- The add box is `AddBox`. `add_hits` gives at most one Bible reference,
-  then up to five hymns, then up to three files of the download folder,
-  eight at most. Arrows move the highlight while results show and Enter
+- The add box is `AddBox`. `add_hits` gives one flat list in groups: up
+  to two Bible references, the range and then its whole chapter, up to six
+  hymns, up to five verses whose text holds the query, then up to three
+  files of the download folder. A hymn of the current hymnal comes first.
+  Verse text needs three letters and a query that is not a reference.
+  Bible results use the main version. Typing opens the results. Escape
+  closes them and keeps the text, a second Escape clears it. Up or Down
+  opens them again. Arrows move the highlight and stop at the ends. Enter
   adds it. The preview draws the highlighted hit from a slide stored when
   the highlight changes.
+- The add box shares the current hymnal with the Hymns tab.
+  `ProgramMsg::AddHymnal` picks it by name, `NextHymnal` moves to the next
+  one, and the highlight goes to the first hymn row.
 - An image is `SlideContent::Image`, drawn contained on black. A video is
   `SlideContent::Video`. A pptx is one `Styled` slide per page, or one
   `Bitmap` per page once the as-is converter rendered it. `LiveState` keeps
@@ -360,6 +368,8 @@ shortcut by adding a row plus an `sc_*` string. `filter` runs on every event
 the widgets did not capture, so nothing fires while a text field has focus.
 Escape, modifier changes, and left button releases are forwarded before the
 captured check, Escape so it clears while the Bible bar has focus.
+Cmd/Ctrl+L is forwarded too on the Program tab. `widgets::cmd_key` keeps it
+from the add box, since a macOS text field types the letter of a Cmd key.
 
 | Key | Action |
 |---|---|
@@ -379,6 +389,8 @@ captured check, Escape so it clears while the Bible bar has focus.
 | Cmd/Ctrl+Up / Down | move the selected point, Program only |
 | Delete / Backspace | remove the selected point, Program only |
 | Cmd/Ctrl+Z | bring back the last removed point, Program only |
+| Cmd/Ctrl+Backspace | clear the program, asks first, Program only |
+| Cmd/Ctrl+L | next hymnal in the add box, Program only |
 | Cmd/Ctrl+I | add files to the program, Program only |
 | Cmd/Ctrl+P | open the program menu, Program only |
 | Cmd/Ctrl+N | new program, Program only |
@@ -455,7 +467,8 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   `state::present::relink_history` points hymn rows whose file is gone, as
   after the move to downloaded hymnals, at the indexed hymn with the same
   number and title and saves the list. Rows that land on one path merge.
-  A hymn row shows number and title only. `store.rs` loads small JSON files without failing and saves through a
+  A hymn row shows number and title only. The trash button of each
+  History card asks first, then empties the list and saves the file. `store.rs` loads small JSON files without failing and saves through a
   temp file and a rename.
 - `overrides.rs` keeps per hymn choices outside the hymn files. Today that is
   the as-is flag per path.

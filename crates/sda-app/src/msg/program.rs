@@ -111,6 +111,10 @@ pub enum ProgramMsg {
     Query(String),
     /// Add the add box result at this index.
     ResultPick(usize),
+    /// Make this library, by name, the current hymnal of the add box and the Hymns tab.
+    AddHymnal(String),
+    /// Move the current hymnal to the next library, wrapping at the end.
+    NextHymnal,
     /// Point the missing row at a new file, or find a new hymn or reference for it.
     Locate(usize),
     /// The file picked for the item with this id, `None` when the dialog was closed.

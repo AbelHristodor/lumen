@@ -4,7 +4,7 @@
 //! capture, so nothing fires while a text field has focus. Escape, modifier
 //! changes, and left button releases are forwarded before the captured
 //! check: Escape so it clears the Bible search while the field has focus,
-//! the others as `Msg::Modifiers` and a `Release` for the row drag of the tab.
+//! Cmd L on the Program tab so it works in the add box, the others as `Msg::Modifiers` and a `Release` for the row drag of the tab.
 
 use crate::msg::{BibleMsg, Msg, ProgramMsg, Tab};
 use iced::keyboard::key::Named;
@@ -45,6 +45,10 @@ pub enum Action {
     NewProgram,
     /// Rename the open program.
     Rename,
+    /// Empty the open program. It asks first.
+    ClearProgram,
+    /// Move the add box to the next hymnal.
+    NextHymnal,
     PreviewPrev,
     PreviewNext,
     AddToProgram,
@@ -207,6 +211,12 @@ pub const TABLE: &[Shortcut] = &[
         false,
         Scope::Program,
     ),
+    sc(
+        Action::ClearProgram,
+        KeyDef::Named(Named::Backspace),
+        true,
+        Scope::Program,
+    ),
     sc(Action::Undo, KeyDef::Char("z"), true, Scope::Program),
     sc(Action::AddFiles, KeyDef::Char("i"), true, Scope::Program),
     sc(Action::ProgramMenu, KeyDef::Char("p"), true, Scope::Program),
@@ -217,6 +227,8 @@ pub const TABLE: &[Shortcut] = &[
         false,
         Scope::Program,
     ),
+    // Not Option H: on macOS that types a letter into the focused field.
+    sc(Action::NextHymnal, KeyDef::Char("l"), true, Scope::Program),
     sc(
         Action::PreviewPrev,
         KeyDef::Char("["),
@@ -256,7 +268,11 @@ pub fn filter(event: Event, status: event::Status, _id: window::Id, tab: Tab) ->
         return None;
     };
     let escape = matches!(key, Key::Named(Named::Escape));
-    if status == event::Status::Captured && !escape {
+    // The next hymnal key works while the add box has the focus.
+    let hymnal = tab == Tab::Program
+        && modifiers.command()
+        && matches!(key.as_ref(), Key::Character(c) if c.eq_ignore_ascii_case("l"));
+    if status == event::Status::Captured && !escape && !hymnal {
         return None;
     }
     let cmd = modifiers.command();
@@ -316,6 +332,8 @@ pub fn message(action: Action, tab: Tab) -> Msg {
         Action::ProgramMenu => Msg::Program(ProgramMsg::MenuToggle),
         Action::NewProgram => Msg::Program(ProgramMsg::New),
         Action::Rename => Msg::Program(ProgramMsg::RenameStart),
+        Action::ClearProgram => Msg::Program(ProgramMsg::Clear),
+        Action::NextHymnal => Msg::Program(ProgramMsg::NextHymnal),
         Action::PreviewPrev if tab == Tab::Program => Msg::Program(ProgramMsg::Step(-10)),
         Action::PreviewNext if tab == Tab::Program => Msg::Program(ProgramMsg::Step(10)),
         Action::PreviewPrev => Msg::Bible(BibleMsg::PreviewStep(-1)),
@@ -412,6 +430,8 @@ pub fn label(action: Action, s: &Strings) -> &str {
         Action::ProgramMenu => &s.sc_program_menu,
         Action::NewProgram => &s.sc_new_program,
         Action::Rename => &s.sc_rename,
+        Action::ClearProgram => &s.sc_clear_program,
+        Action::NextHymnal => &s.sc_next_hymnal,
         Action::PreviewPrev | Action::PreviewNext => &s.sc_preview_step,
         Action::AddToProgram => &s.sc_add_to_program,
         Action::Sheet => &s.sc_sheet,

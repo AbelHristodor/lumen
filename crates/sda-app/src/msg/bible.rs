@@ -34,6 +34,11 @@ pub enum BibleMsg {
     Present,
     /// A verse history row was picked, by index into `core.verse_history`.
     OpenHistory(usize),
+    /// The trash button of the History card. Asks before the clear.
+    HistoryClearAsk,
+    /// Empty the verse history and its file.
+    HistoryClearConfirm,
+    HistoryClearCancel,
     ManageOpen,
     ManageClose,
     Download(String),

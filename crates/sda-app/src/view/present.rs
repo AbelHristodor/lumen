@@ -486,17 +486,70 @@ fn side_panel(app: &App) -> Element<'_, Msg> {
                 ),
         );
     }
-    let history_card = card(
-        column![
-            ui_theme::section_label(&s.history),
-            scrollable(rows).height(Fill)
+    let head = history_head(
+        ui_theme::section_label(&s.history).into(),
+        s,
+        app.core.history.is_empty(),
+        app.present.history_clear,
+        [
+            PresentMsg::HistoryClearAsk,
+            PresentMsg::HistoryClearConfirm,
+            PresentMsg::HistoryClearCancel,
         ]
-        .spacing(SPACING),
-    )
+        .map(Msg::Present),
+    );
+    let history_card = card(column![head, scrollable(rows).height(Fill)].spacing(SPACING))
     .width(Fill)
     .height(Fill);
     column![theme_card, history_card]
         .spacing(SPACING)
         .height(Fill)
         .into()
+}
+
+/// Container id of the trash button of the History card.
+pub const HISTORY_CLEAR_ID: &str = "history-clear";
+/// Container id of the button that confirms the clear.
+pub const HISTORY_CONFIRM_ID: &str = "history-clear-confirm";
+/// Container id of the button that keeps the history.
+pub const HISTORY_CANCEL_ID: &str = "history-clear-cancel";
+
+/// The History card header with its trash button, and while it asks a
+/// line with Cancel and Clear history. `msgs` is ask, confirm, cancel.
+pub(crate) fn history_head<'a>(
+    caption: Element<'a, Msg>,
+    s: &'a sda_core::i18n::Strings,
+    empty: bool,
+    asking: bool,
+    msgs: [Msg; 3],
+) -> Element<'a, Msg> {
+    let [ask, confirm, cancel] = msgs;
+    let mut head = row![container(caption).width(Fill)].align_y(Alignment::Center);
+    if !empty {
+        let trash = button(icon::icon(Icon::Trash, 13.0))
+            .padding(4)
+            .style(ui_theme::ghost_button)
+            .on_press_maybe((!asking).then_some(ask));
+        head = head.push(container(trash).id(HISTORY_CLEAR_ID));
+    }
+    let mut col = column![head].spacing(8);
+    if asking {
+        let keep = button(text(&s.cancel).size(12))
+            .padding([4, 10])
+            .style(ui_theme::ghost_button)
+            .on_press(cancel);
+        let clear = button(text(&s.history_clear).size(12))
+            .padding([4, 10])
+            .style(ui_theme::danger_button)
+            .on_press(confirm);
+        col = col.push(
+            row![
+                space::horizontal(),
+                container(keep).id(HISTORY_CANCEL_ID),
+                container(clear).id(HISTORY_CONFIRM_ID),
+            ]
+            .spacing(8),
+        );
+    }
+    col.into()
 }

@@ -440,7 +440,19 @@ fn side_pane(app: &App) -> Element<'_, Msg> {
 
 fn history_pane(app: &App) -> Element<'_, Msg> {
     let s = &app.core.strings;
-    card(column![heading(&s.history), history_list(app)].spacing(ui_theme::SPACING))
+    let head = crate::view::present::history_head(
+        heading(&s.history),
+        s,
+        app.core.verse_history.is_empty(),
+        app.bible.history_clear,
+        [
+            BibleMsg::HistoryClearAsk,
+            BibleMsg::HistoryClearConfirm,
+            BibleMsg::HistoryClearCancel,
+        ]
+        .map(Msg::Bible),
+    );
+    card(column![head, history_list(app)].spacing(ui_theme::SPACING))
         .width(Fill)
         .height(Fill)
         .into()

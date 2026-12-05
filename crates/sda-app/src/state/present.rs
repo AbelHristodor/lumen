@@ -44,6 +44,8 @@ pub struct PresentState {
     pub as_is_busy: bool,
     /// Why the last as is render or load failed. Shown under the toggle.
     pub as_is_error: Option<String>,
+    /// The History card asks before it clears.
+    pub history_clear: bool,
     /// A bitmap load `go_live` could not start itself. `pending_load`
     /// turns it into a task.
     pending: Option<(PathBuf, Vec<PathBuf>)>,
@@ -64,6 +66,7 @@ impl Default for PresentState {
             scroll: widget::Id::new("results"),
             as_is_busy: false,
             as_is_error: None,
+            history_clear: false,
             pending: None,
             resolved: Mutex::new(HashMap::new()),
             samples: Mutex::new(HashMap::new()),
@@ -158,6 +161,20 @@ pub fn update(app: &mut App, msg: PresentMsg) -> Task<Msg> {
         }
         PresentMsg::OpenHistory(p) => {
             select_history(app, &p);
+            Task::none()
+        }
+        PresentMsg::HistoryClearAsk => {
+            app.present.history_clear = !app.core.history.is_empty();
+            Task::none()
+        }
+        PresentMsg::HistoryClearConfirm => {
+            app.core.history.clear();
+            app.core.save_history();
+            app.present.history_clear = false;
+            Task::none()
+        }
+        PresentMsg::HistoryClearCancel => {
+            app.present.history_clear = false;
             Task::none()
         }
     };
