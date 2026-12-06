@@ -143,8 +143,9 @@ irm https://raw.githubusercontent.com/AbelHristodor/lumen/main/install.ps1 | iex
 
 The Windows command installs for your user only and needs no admin rights.
 
-The Windows msi and the portable files update themselves. The macOS app, the
-deb, the rpm and the AppImage tell you when a new version is out and open the
+The macOS app, the Windows msi and the portable files update themselves. A
+Restart to update button shows once the new version is installed. The deb,
+the rpm and the AppImage tell you when a new version is out and open the
 release page.
 
 ## Using it

@@ -149,8 +149,11 @@ pub enum Msg {
     /// `Ok(None)` means the hymns zip was already current.
     Synced(u64, Result<Option<Handoff<Searcher>>, String>),
     Reindexed(u64, Result<Handoff<Searcher>, String>),
-    /// Translated update text and whether a new version was staged.
-    UpdateChecked(String, bool),
+    /// Translated update text, whether a new version was found, and restart,
+    /// true when it was installed and a restart starts it.
+    UpdateChecked(String, bool, bool),
+    /// Start the installed update in place of this process.
+    RestartForUpdate,
     ForceSync,
     /// The headless device probe finished. False means no wgpu adapter.
     GpuProbed(bool),

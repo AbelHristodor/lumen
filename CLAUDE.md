@@ -56,25 +56,46 @@ edition 2024 and let chains.
   `ubuntu-latest`, and fails when the tag is not the Cargo version. Release
   builds use fat LTO and opt-level "s" for size. Packaging jobs:
   - `macos`: builds both Apple targets, then `packaging/macos/package.sh`
-    makes `lumen-<v>-macos-universal.dmg` with an ad hoc signed Lumen.app.
+    makes `lumen-<v>-macos-universal.dmg` with an ad hoc signed Lumen.app
+    and `lumen-<v>-macos-universal.tar.gz` with the same app for self update.
   - `windows`: WiX 5 builds `lumen-<v>-windows-x64.msi` from
     `packaging/windows/lumen.wxs`, a per user install in
-    `%LOCALAPPDATA%\Programs\Lumen`, plus `lumen-<v>-windows-x64-portable.zip`.
+    `%LOCALAPPDATA%\Programs\Lumen`, plus `lumen-<v>-windows-x64-portable.zip`
+    and `lumen-<v>-windows-x64.tar.gz` for self update.
   - `linux` on x86_64 and aarch64: `.deb` by cargo-deb, `.rpm` by
     cargo-generate-rpm, both from `[package.metadata.*]` in
     `crates/sda-app/Cargo.toml`, an `.AppImage` by appimagetool, and a flat
     `.tar.gz`. `packaging/linux/lumen.desktop` is the menu entry.
-  - `release` adds `SHA256SUMS.txt` and takes the notes from the matching
+  - `release` signs every `.tar.gz` with `zipsign` and the secret
+    `UPDATE_SIGNING_KEY`, the base64 of the private key. It then checks each
+    one against `crates/sda-core/update.pub` and fails when the two keys do
+    not match. It adds `SHA256SUMS.txt` and takes the notes from the matching
     `CHANGELOG.md` section.
 - `.github/workflows/ci.yml` runs the tests and clippy on every pull request
   and on every push to `main`. A push to another branch starts no run, so a
   branch is tested once it has a pull request. A newer commit cancels the
   older run of the same pull request or branch. Release runs go one at a
   time. A second one waits and never cancels the first.
-- Self update in `update.rs` downloads only the portable files, matched by
-  `portable_asset`. The macOS app, AppImage, deb, rpm, or a folder it cannot
-  write report `UpdateOutcome::Available` and the chip opens the release
-  page. `update` also skips major version bumps.
+- Self update in `update.rs` downloads the signed `.tar.gz` of its
+  platform, matched by `portable_asset`, and refuses one that the key in
+  `update.pub` did not sign. Linux and Windows replace the executable. An
+  msi install does too, since its folder needs no admin rights. macOS
+  swaps the whole Lumen.app. `stage` does the work and `Plan` lets a test
+  point it at a stub server and a temp folder. `UpdateOutcome::Updated`
+  turns the chip into a Restart button that sends `Msg::RestartForUpdate`.
+  It is off while the projector is on. The app never restarts on its own.
+  An AppImage, a deb, an rpm, a folder it cannot write, an app run from
+  the dmg and a dev build on macOS report `UpdateOutcome::Available` and
+  the chip opens the release page. A major version bump does the same.
+  With a newer major release out, a newer minor release is not installed.
+- The macOS tar.gz must be built with `COPYFILE_DISABLE=1 tar --no-xattrs
+  --no-mac-metadata`. Without them tar adds `._` files and the updated app
+  fails its signature check. Versions up to 2.4.4 cannot swap the macOS
+  app, so those users reinstall once. They still read the portable zip on
+  Windows, so keep it.
+- The private signing key is not in the repo. Losing it means no install
+  can update again without a manual reinstall. `verifying_keys` takes
+  more than one key, so a key change ships the new public key first.
 - Linux CI installs `libxkbcommon-dev libwayland-dev libxcb-render0-dev
   libxcb-shape0-dev libxcb-xfixes0-dev libgtk-3-dev libasound2-dev`.
 - `install.sh` for macOS and Linux and `install.ps1` for Windows are one line
@@ -607,7 +628,11 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   `LUMEN_ASSETS=<path to lumen-assets> cargo test -p sda-core --test
   bible_catalog_test`. `sync` is tested against
   a local `TcpListener` stub. `asis::detect` is tested with a fake `PATH`.
-  Self update is not tested.
+  Self update is tested in `update_test.rs` against a `TcpListener` stub
+  that answers like the GitHub API, with archives signed by a test key. The
+  restart itself is not tested. A test must never send
+  `Msg::RestartForUpdate` with the projector off, since it would exec the
+  test binary.
 - `crates/sda-app/tests/link_test.rs` checks the dynamic libraries of its
   own test binary, which links the same native code as `lumen`. On macOS
   every library must be under `/usr/lib` or `/System/Library`, on Linux it

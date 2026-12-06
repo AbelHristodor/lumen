@@ -126,9 +126,10 @@ fn general(app: &App) -> Column<'_, Msg> {
         |l| m(SettingsMsg::Language(l)),
     );
     let checking = app.status.update.as_deref() == Some(s.update_checking.as_str());
+    // Off once an update is installed, so a second check never swaps the app again.
     let mut updates = row![ghost(
         &s.check_updates,
-        (!checking).then_some(m(SettingsMsg::CheckUpdate)),
+        (!checking && !app.status.update_restart).then_some(m(SettingsMsg::CheckUpdate)),
     )]
     .spacing(ui_theme::SPACING)
     .align_y(Alignment::Center);
@@ -144,6 +145,12 @@ fn general(app: &App) -> Column<'_, Msg> {
             palette.success
         };
         updates = updates.push(dot_chip(u, dot));
+    }
+    if app.status.update_restart {
+        updates = updates.push(ghost(
+            &s.update_restart,
+            app.projectors.is_empty().then_some(Msg::RestartForUpdate),
+        ));
     }
     column![
         group([heading(&s.language_heading), langs]),

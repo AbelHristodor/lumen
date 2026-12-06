@@ -230,7 +230,15 @@ fn status_chips(app: &App) -> Element<'_, Msg> {
     if !st.library_error
         && let Some(update) = st.update.as_deref().filter(|u| !u.is_empty())
     {
-        let item: Element<'_, Msg> = if st.update_staged {
+        let item: Element<'_, Msg> = if st.update_restart {
+            // Off while the projector is on, so a restart never cuts a service.
+            button(text(&s.update_restart).size(13))
+                .height(CHIP_HEIGHT)
+                .padding([0, 12])
+                .style(ui_theme::accent_button)
+                .on_press_maybe(app.projectors.is_empty().then_some(Msg::RestartForUpdate))
+                .into()
+        } else if st.update_staged {
             button(text(&s.update_available).size(13))
                 .height(CHIP_HEIGHT)
                 .padding([0, 12])
