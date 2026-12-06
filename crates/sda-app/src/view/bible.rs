@@ -440,10 +440,17 @@ fn side_pane(app: &App) -> Element<'_, Msg> {
 
 fn history_pane(app: &App) -> Element<'_, Msg> {
     let s = &app.core.strings;
-    let head = crate::view::present::history_head(
-        heading(&s.history),
+    let n = app.core.verse_history.len();
+    let count = if n == 1 {
+        s.history_one_passage.clone()
+    } else {
+        s.history_passages_fmt.replace("{}", &n.to_string())
+    };
+    crate::view::present::history_card(
+        &s.history,
         s,
-        app.core.verse_history.is_empty(),
+        n,
+        count,
         app.bible.history_clear,
         [
             BibleMsg::HistoryClearAsk,
@@ -451,11 +458,8 @@ fn history_pane(app: &App) -> Element<'_, Msg> {
             BibleMsg::HistoryClearCancel,
         ]
         .map(Msg::Bible),
-    );
-    card(column![head, history_list(app)].spacing(ui_theme::SPACING))
-        .width(Fill)
-        .height(Fill)
-        .into()
+        move || history_list(app),
+    )
 }
 const PREVIEW_H: f32 = (PREVIEW_WIDTH - 2.0 * ui_theme::SPACING) * 9.0 / 16.0;
 
@@ -502,56 +506,105 @@ fn preview_pane(app: &App) -> Element<'_, Msg> {
         .align_x(Alignment::Center)
         .align_y(Alignment::Center)
         .style(ui_theme::thumb_frame);
-    let nav = |glyph: Icon, target: Option<usize>| {
-        button(icon(glyph, 14.0))
-            .padding([5, 8])
-            .style(ui_theme::ghost_button)
-            .on_press_maybe(target.map(|t| b(BibleMsg::PreviewSlide(t))))
+    let nav = |glyph: Icon, target: Option<usize>, tip: &str| {
+        tooltip(
+            button(container(icon(glyph, 16.0)).center(Fill))
+                .width(30)
+                .height(30)
+                .padding(0)
+                .style(ui_theme::bare_button)
+                .on_press_maybe(target.map(|t| b(BibleMsg::PreviewSlide(t)))),
+            container(text(tip.to_string()).size(12))
+                .padding(6)
+                .style(ui_theme::card),
+            tooltip::Position::Top,
+        )
     };
-    let counter = row![
-        nav(Icon::ChevronLeft, (i > 0).then(|| i - 1)),
-        container(text(format!("{} / {}", i + 1, count.max(1))).size(12))
-            .padding([3, 8])
-            .style(ui_theme::chip),
-        nav(Icon::ChevronRight, (i + 1 < count).then_some(i + 1)),
+    let pager = row![
+        nav(Icon::ChevronLeft, (i > 0).then(|| i - 1), &s.page_prev),
+        container(
+            text(format!("{} / {}", i + 1, count.max(1)))
+                .size(12)
+                .font(ui_theme::BOLD)
+        )
+        .height(24)
+        .padding([0, 9])
+        .center_y(24)
+        .style(ui_theme::page_chip),
+        nav(
+            Icon::ChevronRight,
+            (i + 1 < count).then_some(i + 1),
+            &s.page_next
+        ),
     ]
     .spacing(4)
     .align_y(Alignment::Center);
-    let clear = button(labeled(None, &s.clear_selection, 13.0, Some(Action::Clear)))
-        .padding([6, 12])
-        .style(ui_theme::ghost_button)
-        .on_press_maybe((!st.selected.is_empty()).then_some(b(BibleMsg::ClearSelection)));
-    let present = button(labeled(
-        Some(Icon::Play),
-        &s.bible_present_selected,
-        13.0,
-        Some(Action::Present),
-    ))
-    .padding([6, 14])
+    let body = crate::view::present::button_body;
+    let present = button(
+        container(labeled(
+            Some(Icon::Play),
+            &s.bible_present_selected,
+            15.0,
+            Some(Action::Present),
+        ))
+        .center(Fill),
+    )
+    .width(Fill)
+    .height(42)
+    .padding([0, 14])
     .style(ui_theme::accent_button)
     .on_press_maybe((count > 0).then_some(b(BibleMsg::Present)));
-    let add = button(labeled(
-        None,
-        &s.program_add_to,
-        13.0,
-        Some(Action::AddToProgram),
-    ))
-    .padding([6, 12])
-    .style(ui_theme::ghost_button)
+    let add = button(
+        container(body(
+            Some(Icon::ListPlus),
+            &s.program_add_to,
+            Some(Action::AddToProgram),
+        ))
+        .center_x(Fill)
+        .clip(true),
+    )
+    .width(Fill)
+    .height(36)
+    .padding([0, 14])
+    .style(ui_theme::outline_button)
     .on_press_maybe(
         (count > 0 && crate::state::bible::selection_point(app).is_some())
             .then_some(Msg::AddToProgram),
     );
-    // Two rows, so Present never leaves a narrow card.
+    // ponytail: an average glyph width at size 14. When Add to program would
+    // be cut beside a full Clear, Clear shows only its icon and pill.
+    let est = |label: &str| label.chars().count() as f32 * 7.6 + 28.0 + 15.0 + 8.0 + 8.0 + 30.0;
+    let inner = PREVIEW_WIDTH - 2.0 * ui_theme::SPACING;
+    let compact = est(&s.program_add_to) + 8.0 + est(&s.clear_selection) > inner;
+    let clear_body = if compact {
+        body(Some(Icon::X), "", Some(Action::Clear))
+    } else {
+        body(Some(Icon::X), &s.clear_selection, Some(Action::Clear))
+    };
+    let clear = button(clear_body)
+        .height(36)
+        .padding([0, 14])
+        .style(ui_theme::outline_button)
+        .on_press_maybe((!st.selected.is_empty()).then_some(b(BibleMsg::ClearSelection)));
+    let clear: Element<'_, Msg> = if compact {
+        let k = crate::shortcuts::hint(Action::Clear);
+        tooltip(
+            clear,
+            container(text(format!("{}  {k}", s.clear_selection)).size(12))
+                .padding(6)
+                .style(ui_theme::card),
+            tooltip::Position::Top,
+        )
+        .into()
+    } else {
+        clear.into()
+    };
     let actions = column![
-        row![counter, space::horizontal(), clear]
-            .spacing(ui_theme::SPACING / 2.0)
-            .align_y(Alignment::Center),
-        row![space::horizontal(), add, present]
-            .spacing(ui_theme::SPACING / 2.0)
-            .align_y(Alignment::Center),
+        container(pager).center_x(Fill),
+        present,
+        row![add, clear].spacing(8).align_y(Alignment::Center),
     ]
-    .spacing(ui_theme::SPACING / 2.0);
+    .spacing(8);
     let mut col = column![heading(&s.preview), frame, actions].spacing(ui_theme::SPACING);
     if st.text_mode {
         let results = Column::with_children(st.results.iter().map(|(r, verse)| {
@@ -630,24 +683,38 @@ fn history_list(app: &App) -> Element<'_, Msg> {
         };
         let lang = crate::state::bible::version_language(&e.version);
         let line = row![
-            text(format_reference(&r, lang))
-                .size(13)
-                .color(color)
-                .width(Fill)
-                .wrapping(text::Wrapping::None),
-            container(text(st.abbreviation(&e.version)).size(11))
-                .padding([2, 6])
-                .style(ui_theme::chip),
+            container(
+                text(crate::view::shell::shorten(&format_reference(&r, lang), 30))
+                    .size(13)
+                    .color(color)
+                    .wrapping(text::Wrapping::None)
+            )
+            .width(Fill)
+            .clip(true),
+            container(
+                text(crate::view::shell::shorten(
+                    &st.abbreviation(&e.version),
+                    10
+                ))
+                .size(10)
+                .font(ui_theme::BOLD)
+                .wrapping(text::Wrapping::None)
+            )
+            .padding([3, 6])
+            .style(ui_theme::source_tag),
             text(crate::state::present::relative_time(s, e.presented_at, now))
                 .size(11)
-                .color(ui_theme::palette().muted),
+                .color(ui_theme::palette().muted)
+                .wrapping(text::Wrapping::None),
         ]
-        .spacing(6)
+        .spacing(8)
+        .height(Fill)
         .align_y(Alignment::Center);
         button(line)
-            .padding([6, 8])
+            .height(34)
+            .padding(iced::Padding::from([0, 6]).left(8))
             .width(Fill)
-            .style(ui_theme::list_row(false))
+            .style(ui_theme::pick_row(false))
             .on_press_maybe(installed.then_some(b(BibleMsg::OpenHistory(i))))
             .into()
     }))

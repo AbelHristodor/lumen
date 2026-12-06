@@ -227,12 +227,13 @@ fn the_undo_key_is_program_only() {
 fn the_undo_button_in_the_footer_sends_undo() {
     let mut app = abc();
     let _ = app.update(v(ProgramMsg::Remove(1)));
-    let removed = app.core.strings.program_removed_fmt.replace("{}", "b.jpg");
     let mut ui = iced_test::Simulator::new(app.view_operator());
+    // The toast keeps the word and the cut title apart.
     assert!(
-        ui.find(removed.as_str()).is_ok(),
+        ui.find(&*app.core.strings.program_removed).is_ok(),
         "the removal toast in the footer"
     );
+    assert!(ui.find("b.jpg").is_ok(), "the removed title");
     ui.click(&*app.core.strings.program_undo).unwrap();
     let msgs: Vec<Msg> = ui.into_messages().collect();
     assert!(

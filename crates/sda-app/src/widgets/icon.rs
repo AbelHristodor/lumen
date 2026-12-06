@@ -37,6 +37,10 @@ pub enum Icon {
     Presentation,
     Volume,
     Trash,
+    List,
+    ListX,
+    ListPlus,
+    Pencil,
 }
 
 impl Icon {
@@ -70,6 +74,10 @@ impl Icon {
             Icon::Presentation => 0xe4ae,
             Icon::Volume => 0xe1ab,
             Icon::Trash => 0xe18e,
+            Icon::List => 0xe106,
+            Icon::ListX => 0xe240,
+            Icon::ListPlus => 0xe23f,
+            Icon::Pencil => 0xe1f9,
         };
         char::from_u32(c).expect("private use codepoint")
     }

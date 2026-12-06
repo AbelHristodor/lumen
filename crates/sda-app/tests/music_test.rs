@@ -762,17 +762,18 @@ fn a_playing_sound_row_shows_the_live_mark_with_keep_screen() {
     let _env = lock();
     let mut app = app();
     add(&mut app, &["a.jpg", "song.mp3"]);
-    let live = app.core.strings.live.clone();
+    // The LIVE tag of the row, found by its container id.
+    let live = || selector::id(Id::new(sda_app::view::program::LIVE_TAG_ID));
     let _ = app.update(v(ProgramMsg::Select(1)));
     let _ = app.update(v(ProgramMsg::Screen(Screen::Keep)));
     let _ = app.update(v(ProgramMsg::GoLiveAt(1)));
     let id = app.program.deck.items()[1].id;
     let p = player("song.mp3");
     let _ = app.update(v(ProgramMsg::MusicOpened(id, Ok(p.clone()))));
-    assert!(Simulator::new(app.view_operator()).find(&*live).is_ok());
+    assert!(Simulator::new(app.view_operator()).find(live()).is_ok());
     let _ = app.update(v(ProgramMsg::MusicToggle));
     assert!(
-        Simulator::new(app.view_operator()).find(&*live).is_err(),
+        Simulator::new(app.view_operator()).find(live()).is_err(),
         "a paused sound under the kept screen is not live"
     );
 }

@@ -20,6 +20,9 @@ use std::sync::OnceLock;
 pub const CHIP_CHARS: usize = 48;
 /// Chip height, the same as the tab pill so the top bar reads as one row.
 const CHIP_HEIGHT: f32 = 34.0;
+/// The added chip is at most this wide. Its text is cut before that.
+const ADDED_W: f32 = 220.0;
+const ADDED_CHARS: usize = 24;
 /// Logo mark size, a hair under the chip so the row keeps one visual height.
 const LOGO_SIZE: f32 = 30.0;
 
@@ -172,16 +175,27 @@ fn status_chips(app: &App) -> Element<'_, Msg> {
     if let Some((_, toast)) = &app.program.toast
         && crate::state::program::removal_toast(app).is_none()
     {
-        chips = chips.push(chip(
-            row![
-                icon(Icon::Check, 13.0).color(ui_theme::palette().success),
-                text(shorten(toast, CHIP_CHARS))
-                    .size(13)
-                    .wrapping(text::Wrapping::None),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
-        ));
+        chips = chips.push(
+            container(
+                row![
+                    icon(Icon::Check, 15.0).color(ui_theme::palette().success),
+                    container(
+                        text(shorten(toast, ADDED_CHARS))
+                            .size(13)
+                            .wrapping(text::Wrapping::None)
+                    )
+                    .width(iced::Shrink)
+                    .clip(true),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            )
+            .height(CHIP_HEIGHT)
+            .max_width(ADDED_W)
+            .padding([0, 12])
+            .center_y(CHIP_HEIGHT)
+            .style(ui_theme::success_chip),
+        );
     }
     // A healthy idle library needs no chip. Settings still shows its state.
     if st.library_error || st.sync_busy {

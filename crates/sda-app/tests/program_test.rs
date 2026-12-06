@@ -353,7 +353,7 @@ fn the_clear_button_asks_before_it_clears() {
     let msgs = ui.into_messages().collect();
     drain(&mut app, msgs);
     let mut ui = Simulator::new(app.view_operator());
-    ui.click(&*app.core.strings.media_clear_confirm).unwrap();
+    ui.click(&*app.core.strings.program_clear_list).unwrap();
     let msgs = ui.into_messages().collect();
     drain(&mut app, msgs);
     assert!(app.program.deck.is_empty());
@@ -871,7 +871,11 @@ fn cmd_backspace_asks_then_clears_and_backspace_removes_one() {
     let _ = app.update(v(ProgramMsg::Select(1)));
     let plain = press(Key::Named(Named::Backspace), Modifiers::empty()).expect("Backspace");
     let _ = app.update(plain);
-    assert_eq!(names(&app), ["a.jpg", "c.jpg"], "Backspace removes one point");
+    assert_eq!(
+        names(&app),
+        ["a.jpg", "c.jpg"],
+        "Backspace removes one point"
+    );
     let cmd = press(Key::Named(Named::Backspace), Modifiers::COMMAND).expect("Cmd Backspace");
     assert!(matches!(cmd, Msg::Program(ProgramMsg::Clear)));
     let _ = app.update(cmd);

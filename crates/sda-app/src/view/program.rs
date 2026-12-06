@@ -1,23 +1,22 @@
 //! Program tab view. The list of points on the left, the preview of the
-//! selected point and its actions on the right.
+//! selected point or of the highlighted search result on the right.
 
 use crate::app::App;
 use crate::msg::{Msg, ProgramMsg};
 use crate::shortcuts::{self, Action};
 use crate::state::present::{self, MAX_THUMBS};
-use crate::state::program;
+use crate::state::program::{self, AddHit, Group};
 use crate::ui_theme;
 use crate::view::shell::shorten;
 use crate::widgets::card::card;
-use crate::widgets::hint::{self, labeled};
+use crate::widgets::hint;
 use crate::widgets::icon::{Icon, icon};
 use crate::widgets::scene_view::{key, scene_view};
-use crate::widgets::segmented::segmented_on_card;
 use iced::widget::{
-    button, column, container, image, mouse_area, opaque, row, rule, scrollable, slider, space,
-    stack, text, text_input,
+    Row, button, column, container, hover, image, mouse_area, opaque, row, rule, scrollable,
+    slider, space, stack, text, text_input, tooltip,
 };
-use iced::{Alignment, ContentFit, Element, Fill};
+use iced::{Alignment, ContentFit, Element, Fill, Length};
 use sda_core::deck::Item;
 use sda_core::i18n::Strings;
 use sda_core::media::{Kind, format_time};
@@ -26,54 +25,91 @@ use sda_media::State;
 
 /// Width of the left column.
 const DECK_W: f32 = 380.0;
+/// Width of the header, the menu and the results: the column without its padding.
+const HEAD_W: f32 = DECK_W - 2.0 * ui_theme::SPACING;
+/// Height of every control in the header and of the text fields.
+const CTRL_H: f32 = 36.0;
 /// Every row has this height, so a drag over rows never jumps.
 const ROW_H: f32 = 48.0;
 /// The square that holds the kind icon or the thumbnail of a row.
 const TILE: f32 = 32.0;
-/// The point number column, wide enough for three digits at size 12.
+/// The point number column.
 const NUM_W: f32 = 22.0;
-/// Room for the title of a plain row: the column without its padding, the
-/// scroll bar gap, the row padding, the number, the tile, the remove
-/// button and the gaps between them.
-const TEXT_ROOM: f32 = DECK_W - 24.0 - 10.0 - 12.0 - NUM_W - TILE - 26.0 - 3.0 * 8.0;
-/// What the Locate button takes from the title of a missing row.
+/// Room in a row for the title: the header width, the scroll gutter, the
+/// row padding, the number, the tile and the gaps.
+const ROW_TEXT_W: f32 = HEAD_W - 10.0 - 16.0 - NUM_W - TILE - 3.0 * 10.0;
+/// What the LIVE tag and the Locate button take from the title.
+const LIVE_TAG_W: f32 = 56.0;
 const LOCATE_W: f32 = 84.0;
-// ponytail: an average glyph width, not a measured one. Wide names are
-// still clipped by the row. Measure with cosmic-text if names look cut.
-const NAME_CHAR_W: f32 = 7.2;
-/// Width of one letter at the size of the live tag.
-const TAG_CHAR_W: f32 = 7.0;
-/// Height of the header controls and the add box, so they line up.
-const CTRL_H: f32 = 34.0;
-/// Longest program name the header and the menu show before the ellipsis.
-const NAME_CHARS: usize = 32;
-/// Longest removal toast text before the ellipsis. Undo always keeps its room.
-const TOAST_CHARS: usize = 34;
-/// Longest second line or result label before the ellipsis.
-const LINE_CHARS: usize = 44;
+// ponytail: average glyph widths, not measured ones. The rows also clip,
+// so a wide name is cut by the row at worst. Measure with cosmic-text if
+// names look cut early.
+const CHAR_W_14: f32 = 7.6;
+const CHAR_W_12: f32 = 6.0;
+/// Longest program name in the switcher before the ellipsis.
+const SWITCHER_CHARS: usize = 14;
+/// Longest program name in a menu row or a confirm block.
+const NAME_CHARS: usize = 28;
+/// Longest result title and second line before the ellipsis.
+const RESULT_CHARS: usize = 28;
+const RESULT_DETAIL_CHARS: usize = 36;
+/// Longest removed title in the toast. The toast has a fixed size.
+const TOAST_CHARS: usize = 11;
+const TOAST_W: f32 = 272.0;
+/// Height of the area under the stage: thumbnails, transport or the sound switch.
+const UNDER_H: f32 = 84.0;
 /// Container id of the Add files button. Its label is only in the tooltip.
 pub const ADD_FILES_ID: &str = "program-add-files";
 /// Container id of the Clear button.
 pub const CLEAR_ID: &str = "program-clear";
+/// Container id of the LIVE tag on the live row.
+pub const LIVE_TAG_ID: &str = "program-live-tag";
 /// Container id of the screen switch a sound point shows under its preview.
 pub const SOUND_PREVIEW_ID: &str = "media-sound-preview";
 /// Text input id of the add box.
 pub const ADD_ID: &str = "program-add";
 
 pub fn show(app: &App) -> Element<'_, Msg> {
+    let v = &app.program;
     let page: Element<'_, Msg> = row![deck(app), preview(app)]
         .spacing(ui_theme::SPACING)
         .padding([0, ui_theme::SPACING as u16])
         .height(Fill)
         .into();
-    match &app.program.menu {
-        Some(m) => stack![page, opaque(menu_card(app, m))].into(),
-        None => page,
+    let mut layers = stack![page];
+    if let Some(r) = results_card(app) {
+        layers = layers.push(at_header(r, CTRL_H * 2.0 + 8.0 + 6.0));
     }
+    if let Some(m) = v.menu.as_ref().filter(|m| m.rename.is_none()) {
+        layers = layers.push(
+            mouse_area(at_header(opaque(menu_card(app, m)), 44.0))
+                .on_press(p(ProgramMsg::MenuToggle)),
+        );
+    }
+    if v.confirm_clear {
+        layers = layers.push(clear_dialog(app));
+    }
+    layers.into()
 }
 
 fn p(m: ProgramMsg) -> Msg {
     Msg::Program(m)
+}
+
+/// `card` placed over the list with its left and right edges on the
+/// header, `top` below the top of the header.
+fn at_header<'a>(card: impl Into<Element<'a, Msg>>, top: f32) -> Element<'a, Msg> {
+    container(container(card).width(HEAD_W))
+        .width(Fill)
+        .height(Fill)
+        .align_x(Alignment::Start)
+        .align_y(Alignment::Start)
+        .padding(
+            iced::Padding::ZERO
+                .left(2.0 * ui_theme::SPACING)
+                .top(ui_theme::SPACING + top),
+        )
+        .into()
 }
 
 /// `1 point` or `7 points`.
@@ -94,182 +130,297 @@ fn slides_label(s: &Strings, n: usize) -> Option<String> {
     }
 }
 
-/// One line of the program menu below the list: an icon slot, the label
-/// and the key pill. Reads like the rows above it.
-fn menu_action<'a>(
-    glyph: Option<Icon>,
-    label: &str,
-    action: Option<Action>,
-    danger: bool,
-    msg: ProgramMsg,
-) -> Element<'a, Msg> {
-    let pal = ui_theme::palette();
-    let color = if danger { pal.danger } else { pal.text };
-    let mark: Element<'a, Msg> = match glyph {
-        Some(g) => icon(g, 13.0).color(color).width(16).into(),
-        None => space::horizontal().width(16).into(),
-    };
-    let mut line = row![
-        mark,
-        text(label.to_string())
-            .size(13)
-            .color(color)
-            .width(Fill)
-            .wrapping(text::Wrapping::None),
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center);
-    if let Some(k) = action.map(shortcuts::hint).filter(|k| !k.is_empty()) {
-        line = line.push(hint::key(k));
+/// `1 page` or `12 pages`. Nothing for no pages.
+fn pages_label(s: &Strings, n: usize) -> Option<String> {
+    match n {
+        0 => None,
+        1 => Some(s.program_one_page.clone()),
+        n => Some(s.program_pages_fmt.replace("{}", &n.to_string())),
     }
-    button(line)
-        .padding([7, 8])
-        .width(Fill)
-        .style(ui_theme::list_row(false))
-        .on_press(p(msg))
-        .into()
 }
 
-/// The program menu under the header. A click outside closes it.
+/// A key pill for `action`. Nothing when the action has no key.
+fn pill<'a>(action: Action) -> Option<Element<'a, Msg>> {
+    let k = shortcuts::hint(action);
+    (!k.is_empty()).then(|| hint::key(k))
+}
+
+/// One line of text cut at `max` characters and never wrapped.
+fn line<'a>(t: &str, max: usize, size: f32) -> iced::widget::Text<'a> {
+    text(shorten(t, max))
+        .size(size)
+        .wrapping(text::Wrapping::None)
+}
+
+/// `body` with a tooltip that reads the name, two spaces, then the key.
+fn tip<'a>(
+    body: impl Into<Element<'a, Msg>>,
+    label: &str,
+    action: Option<Action>,
+) -> Element<'a, Msg> {
+    let k = action.map(shortcuts::hint).unwrap_or_default();
+    let label = if k.is_empty() {
+        label.to_string()
+    } else {
+        format!("{label}  {k}")
+    };
+    tooltip(
+        body,
+        container(text(label).size(12))
+            .padding(6)
+            .style(ui_theme::card),
+        tooltip::Position::Bottom,
+    )
+    .into()
+}
+
+/// A button body: `icon_` then `label` then the pill of `action`, centered
+/// in the height of the button.
+fn body<'a>(
+    icon_: Option<(Icon, f32)>,
+    label: &str,
+    size: f32,
+    bold: bool,
+    action: Option<Action>,
+) -> Element<'a, Msg> {
+    let mut r: Row<'a, Msg> = row![].spacing(8).align_y(Alignment::Center);
+    if let Some((i, s)) = icon_ {
+        r = r.push(icon(i, s));
+    }
+    let mut t = text(label.to_string())
+        .size(size)
+        .wrapping(text::Wrapping::None);
+    if bold {
+        t = t.font(ui_theme::BOLD);
+    }
+    r = r.push(t);
+    if let Some(k) = action.and_then(pill) {
+        r = r.push(k);
+    }
+    container(r).center_y(Fill).into()
+}
+
+/// A square icon button with the outlined style.
+fn icon_button<'a>(glyph: Icon, size: f32, msg: Option<Msg>) -> button::Button<'a, Msg> {
+    button(container(icon(glyph, size)).center(Fill))
+        .width(CTRL_H)
+        .height(CTRL_H)
+        .padding(0)
+        .style(ui_theme::outline_button)
+        .on_press_maybe(msg)
+}
+
+/// A confirm card body: the warning icon, a title, then the name cut to
+/// fill and a muted fact after it.
+fn ask_block<'a>(title: &str, name: &str, fact: String) -> Element<'a, Msg> {
+    let pal = ui_theme::palette();
+    row![
+        icon(Icon::TriangleAlert, 18.0).color(pal.danger),
+        column![
+            text(title.to_string())
+                .size(14)
+                .font(ui_theme::BOLD)
+                .wrapping(text::Wrapping::None),
+            row![
+                container(line(name, NAME_CHARS, 13.0).font(ui_theme::BOLD))
+                    .width(Length::Shrink)
+                    .max_width(HEAD_W - 120.0)
+                    .clip(true),
+                text(format!("· {fact}"))
+                    .size(13)
+                    .color(pal.muted)
+                    .wrapping(text::Wrapping::None),
+            ]
+            .spacing(6),
+        ]
+        .spacing(4)
+        .width(Fill),
+    ]
+    .spacing(10)
+    .into()
+}
+
+/// Cancel with its Esc pill and a danger button, both 32 high, at the right.
+fn ask_buttons<'a>(
+    s: &Strings,
+    cancel: ProgramMsg,
+    go: (Icon, &str, ProgramMsg),
+) -> Element<'a, Msg> {
+    let (glyph, label, msg) = go;
+    let keep = button(body(None, &s.cancel, 13.0, false, Some(Action::Clear)))
+        .height(32)
+        .padding([0, 12])
+        .style(ui_theme::outline_button)
+        .on_press(p(cancel));
+    let go = button(body(Some((glyph, 14.0)), label, 13.0, true, None))
+        .height(32)
+        .padding([0, 12])
+        .style(ui_theme::danger_button)
+        .on_press(p(msg));
+    row![space::horizontal(), keep, go].spacing(8).into()
+}
+
+/// The dialog that asks before the list is cleared, over a scrim. A click
+/// on the scrim or Cancel keeps the list.
+fn clear_dialog(app: &App) -> Element<'_, Msg> {
+    let s = &app.core.strings;
+    let v = &app.program;
+    let name = v.programs.get(v.open).map_or("", |p| p.name.as_str());
+    let dialog = container(
+        column![
+            ask_block(&s.program_clear_title, name, points_label(s, v.deck.len())),
+            ask_buttons(
+                s,
+                ProgramMsg::CancelDrag,
+                (Icon::ListX, &s.program_clear_list, ProgramMsg::Clear),
+            ),
+        ]
+        .spacing(16),
+    )
+    .width(400)
+    .padding(16)
+    .style(ui_theme::popover);
+    mouse_area(
+        container(opaque(dialog))
+            .center(Fill)
+            .style(ui_theme::scrim),
+    )
+    .on_press(p(ProgramMsg::CancelDrag))
+    .into()
+}
+
+/// The program menu: the filter, the programs, then New, Rename and Delete.
+/// While it asks before a delete it holds the confirm block instead.
 fn menu_card<'a>(app: &'a App, m: &'a program::Menu) -> Element<'a, Msg> {
     let s = &app.core.strings;
     let v = &app.program;
     let pal = ui_theme::palette();
-    let body: Element<'a, Msg> = if m.confirm_delete {
+    let content: Element<'a, Msg> = if m.confirm_delete {
         let open = &v.programs[v.open];
-        let ask = s
-            .program_delete_ask_fmt
-            .replacen("{}", &shorten(&open.name, NAME_CHARS), 1)
-            .replacen("{}", &points_label(s, open.points.len()), 1);
-        let cancel = button(text(&s.cancel).size(13))
-            .padding([6, 12])
-            .style(ui_theme::ghost_button)
-            .on_press(p(ProgramMsg::MenuToggle));
-        let delete = button(text(&s.program_delete).size(13).font(ui_theme::BOLD))
-            .padding([6, 12])
-            .style(ui_theme::danger_button)
-            .on_press(p(ProgramMsg::DeleteConfirm));
-        column![
-            row![
-                icon(Icon::TriangleAlert, 16.0).color(pal.danger),
-                text(ask).size(13).width(Fill),
+        container(
+            column![
+                ask_block(
+                    &s.program_delete_title,
+                    &open.name,
+                    points_label(s, open.points.len())
+                ),
+                ask_buttons(
+                    s,
+                    ProgramMsg::MenuToggle,
+                    (Icon::Trash, &s.program_delete, ProgramMsg::DeleteConfirm),
+                ),
             ]
-            .spacing(8)
-            .align_y(Alignment::Center),
-            row![space::horizontal(), cancel, delete].spacing(ui_theme::SPACING / 2.0),
-        ]
-        .spacing(ui_theme::SPACING)
+            .spacing(10),
+        )
+        .padding(8)
         .into()
     } else {
-        let mut rows = column![].spacing(2);
-        for (at, i) in program::menu_rows(app).into_iter().enumerate() {
+        let mut rows = column![].spacing(0);
+        let shown = program::menu_rows(app);
+        if shown.is_empty() {
+            rows = rows.push(
+                container(text(&s.program_no_match).size(13).color(pal.muted)).padding([10, 8]),
+            );
+        }
+        for (at, i) in shown.into_iter().enumerate() {
             let prog = &v.programs[i];
             let open = i == v.open;
-            let count = text(points_label(s, prog.points.len()))
-                .size(11)
-                .color(pal.muted)
-                .wrapping(text::Wrapping::None);
-            // A check marks the open program. The others keep its room so the names line up.
             let mark: Element<'a, Msg> = if open {
-                icon(Icon::Check, 13.0).color(pal.accent).width(16).into()
+                icon(Icon::Check, 15.0).color(pal.accent).width(16).into()
             } else {
                 space::horizontal().width(16).into()
             };
-            if let (Some(r), true) = (&m.rename, open) {
-                let field = text_input(&s.program_rename, r)
-                    .id(program::RENAME_ID)
-                    .on_input(|t| p(ProgramMsg::RenameEdit(t)))
-                    .on_submit(p(ProgramMsg::RenameDone))
-                    .style(ui_theme::input)
-                    .padding([6, 10])
-                    .size(13);
-                rows = rows.push(
-                    row![mark, field, count]
-                        .spacing(8)
-                        .padding([2, 8])
-                        .align_y(Alignment::Center),
-                );
-                continue;
-            }
-            let mut name = text(shorten(&prog.name, NAME_CHARS))
-                .size(13)
-                .wrapping(text::Wrapping::None);
+            let mut name = line(&prog.name, NAME_CHARS, 14.0);
             if open {
                 name = name.font(ui_theme::BOLD);
             }
             rows = rows.push(
                 button(
-                    row![mark, container(name).width(Fill).clip(true), count]
+                    container(
+                        row![
+                            mark,
+                            container(name).width(Fill).clip(true),
+                            text(points_label(s, prog.points.len()))
+                                .size(12)
+                                .color(pal.muted)
+                                .wrapping(text::Wrapping::None),
+                        ]
                         .spacing(8)
                         .align_y(Alignment::Center),
+                    )
+                    .center_y(Fill),
                 )
-                .padding([7, 8])
+                .height(38)
+                .padding([0, 8])
                 .width(Fill)
-                .style(ui_theme::list_row(at == m.at))
+                .style(ui_theme::pick_row(at == m.at))
                 .on_press(p(ProgramMsg::Switch(i))),
             );
         }
-        let filter = text_input(&s.sc_search, &m.filter)
+        let filter = text_input(&s.program_find, &m.filter)
             .id(program::MENU_FILTER_ID)
             .on_input(|t| p(ProgramMsg::MenuFilter(t)))
             .on_submit(p(ProgramMsg::GoLive))
-            .icon(crate::widgets::icon::input_icon(Icon::Search, 13.0))
-            .style(ui_theme::input)
-            .padding([6, 10])
-            .size(13);
+            .icon(crate::widgets::icon::input_icon(Icon::Search, 15.0))
+            .style(ui_theme::field_input)
+            .padding([8.5, 10.0])
+            .size(14);
+        let action = |glyph: Icon, label: &str, key: Option<Action>, danger: bool, msg| {
+            let color = if danger { pal.danger } else { pal.text };
+            let mut r = row![
+                icon(glyph, 15.0).color(color).width(16),
+                text(label.to_string())
+                    .size(14)
+                    .color(color)
+                    .width(Fill)
+                    .wrapping(text::Wrapping::None),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center);
+            if let Some(k) = key.and_then(pill) {
+                r = r.push(k);
+            }
+            button(container(r).center_y(Fill))
+                .height(38)
+                .padding([0, 8])
+                .width(Fill)
+                .style(ui_theme::pick_row(false))
+                .on_press(p(msg))
+        };
         column![
             filter,
-            scrollable(rows).height(iced::Shrink).width(Fill),
-            rule::horizontal(1).style(ui_theme::hairline),
-            column![
-                menu_action(
-                    Some(Icon::Plus),
-                    &s.program_new,
-                    Some(Action::NewProgram),
-                    false,
-                    ProgramMsg::New,
-                ),
-                menu_action(
-                    None,
-                    &s.program_rename,
-                    Some(Action::Rename),
-                    false,
-                    ProgramMsg::RenameStart,
-                ),
-                menu_action(
-                    Some(Icon::Trash),
-                    &s.program_delete,
-                    None,
-                    true,
-                    ProgramMsg::DeleteAsk,
-                ),
-            ]
-            .spacing(2),
+            container(scrollable(rows).height(iced::Shrink).width(Fill)).padding([4, 0]),
+            container(rule::horizontal(1).style(ui_theme::divider)).padding([5, 0]),
+            action(
+                Icon::Plus,
+                &s.program_new,
+                Some(Action::NewProgram),
+                false,
+                ProgramMsg::New,
+            ),
+            action(
+                Icon::Pencil,
+                &s.program_rename,
+                Some(Action::Rename),
+                false,
+                ProgramMsg::RenameStart,
+            ),
+            action(
+                Icon::Trash,
+                &s.program_delete,
+                None,
+                true,
+                ProgramMsg::DeleteAsk,
+            ),
         ]
-        .spacing(ui_theme::SPACING / 2.0 + 2.0)
         .into()
     };
-    mouse_area(
-        container(opaque(
-            container(body)
-                .padding(ui_theme::SPACING / 2.0 + 2.0)
-                .width(DECK_W)
-                .max_height(520)
-                .style(ui_theme::popover),
-        ))
+    container(content)
+        .padding(6)
         .width(Fill)
-        .height(Fill)
-        .align_x(Alignment::Start)
-        .align_y(Alignment::Start)
-        // Just under the header button of the list.
-        .padding(
-            iced::Padding::ZERO
-                .left(ui_theme::SPACING)
-                .top(CTRL_H + 16.0),
-        ),
-    )
-    .on_press(p(ProgramMsg::MenuToggle))
-    .into()
+        .max_height(520)
+        .style(ui_theme::popover)
+        .into()
 }
 
 /// `name` cut to `max` characters with an ellipsis in the middle. A short
@@ -318,102 +469,14 @@ fn missing_why<'a>(s: &'a Strings, point: &Point) -> &'a str {
     }
 }
 
-/// The list column: the header, the add box, the rows or the empty hint,
-/// then the footer.
+/// The left column: the header, the rows or the empty card, the footer.
 fn deck(app: &App) -> Element<'_, Msg> {
-    let s = &app.core.strings;
     let v = &app.program;
-    let pal = ui_theme::palette();
-    let name = v.programs.get(v.open).map_or("", |p| p.name.as_str());
-    let switcher = button(
-        container(
-            row![
-                container(
-                    text(shorten(name, NAME_CHARS))
-                        .size(14)
-                        .font(ui_theme::BOLD)
-                        .wrapping(text::Wrapping::None)
-                )
-                .width(Fill)
-                .clip(true),
-                icon(Icon::ChevronDown, 14.0).color(pal.muted),
-                hint::key(shortcuts::hint(Action::ProgramMenu)),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
-        )
-        .center_y(Fill),
-    )
-    .height(CTRL_H)
-    .padding([0, 10])
-    .width(Fill)
-    .style(ui_theme::select_button)
-    .on_press(p(ProgramMsg::MenuToggle));
-    let add = tip(
-        icon_button(Icon::Plus, Some(p(ProgramMsg::Add))),
-        &s.media_add,
-        Some(Action::AddFiles),
-    );
-    let can_clear = !v.deck.is_empty();
-    let clear: Element<'_, Msg> = if v.confirm_clear {
-        // The second press clears, so the button says what it will do.
-        button(
-            container(
-                row![
-                    icon(Icon::Trash, 13.0),
-                    text(&s.media_clear_confirm)
-                        .size(12)
-                        .font(ui_theme::BOLD)
-                        .wrapping(text::Wrapping::None),
-                ]
-                .spacing(6)
-                .align_y(Alignment::Center),
-            )
-            .center_y(Fill),
-        )
-        .height(CTRL_H)
-        .padding([0, 10])
-        .style(ui_theme::danger_button)
-        .on_press(p(ProgramMsg::Clear))
-        .into()
-    } else {
-        tip(
-            icon_button(Icon::Trash, can_clear.then_some(p(ProgramMsg::Clear))),
-            &s.media_clear,
-            None,
-        )
-    };
-    let head = row![
-        switcher,
-        container(add).id(ADD_FILES_ID),
-        container(clear).id(CLEAR_ID),
-    ]
-    .spacing(ui_theme::SPACING / 2.0)
-    .align_y(Alignment::Center);
     let body: Element<'_, Msg> = if v.deck.is_empty() {
-        // The empty list is the place to drop files.
-        container(
-            column![
-                icon(Icon::Plus, 22.0).color(pal.muted),
-                text(&s.program_empty).size(13).color(pal.muted).center(),
-            ]
-            .spacing(ui_theme::SPACING / 2.0)
-            .align_x(Alignment::Center)
-            .max_width(260),
-        )
-        .center(Fill)
-        .style(|_| container::Style {
-            border: iced::Border {
-                color: ui_theme::palette().surface_hi,
-                width: 1.5,
-                radius: ui_theme::RADIUS.into(),
-            },
-            ..container::Style::default()
-        })
-        .into()
+        empty_card(app)
     } else {
         let live = program::live_item(app);
-        let mut rows = column![].spacing(2);
+        let mut rows = column![].spacing(0);
         for (i, item) in v.deck.items().iter().enumerate() {
             rows = rows.push(deck_row(app, i, item, live));
         }
@@ -421,51 +484,7 @@ fn deck(app: &App) -> Element<'_, Msg> {
             .height(Fill)
             .into()
     };
-    let mut body = stack![body];
-    // The removal toast floats over the foot of the list, so no row moves.
-    if let Some(toast) = program::removal_toast(app) {
-        let undo = button(labeled(None, &s.program_undo, 12.0, Some(Action::Undo)))
-            .padding([4, 10])
-            .style(ui_theme::ghost_button)
-            .on_press(p(ProgramMsg::Undo));
-        let chip = container(
-            row![
-                container(
-                    text(shorten(toast, TOAST_CHARS))
-                        .size(12)
-                        .wrapping(text::Wrapping::None)
-                )
-                .width(Fill)
-                .clip(true),
-                undo,
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
-        )
-        .padding(iced::Padding::from([4, 4]).left(12))
-        .width(Fill)
-        .style(ui_theme::popover);
-        body = body.push(
-            container(chip)
-                .height(Fill)
-                .align_y(Alignment::End)
-                .padding(iced::Padding::ZERO.right(10).bottom(4)),
-        );
-    }
-    if let Some(list) = add_results(app) {
-        body = body.push(list);
-    }
-    let mut col = column![head, add_field(app), body].spacing(ui_theme::SPACING);
-    if v.skipped > 0 {
-        let line = s.media_skipped_fmt.replace("{}", &v.skipped.to_string());
-        col = col.push(text(line).size(12).color(pal.muted));
-    }
-    col = col.push(
-        text(points_label(s, v.deck.len()))
-            .size(12)
-            .color(pal.muted)
-            .wrapping(text::Wrapping::None),
-    );
+    let col = column![header(app), body, footer(app)].spacing(10);
     let style = if v.hover {
         ui_theme::card_hover
     } else {
@@ -474,141 +493,403 @@ fn deck(app: &App) -> Element<'_, Msg> {
     card(col).width(DECK_W).height(Fill).style(style).into()
 }
 
-/// The add box field. The key pill of the search shortcut sits inside its
-/// right end, so the field shares both edges with the header row.
+/// Line 1: the switcher, Add files and Clear. Line 2: the add box.
+fn header(app: &App) -> Element<'_, Msg> {
+    let s = &app.core.strings;
+    let v = &app.program;
+    let renaming = v.menu.as_ref().and_then(|m| m.rename.as_ref());
+    let first: Element<'_, Msg> = match renaming {
+        Some(r) => rename_field(app, r),
+        None => switcher(app),
+    };
+    let add = tip(
+        icon_button(Icon::Plus, 18.0, Some(p(ProgramMsg::Add))),
+        &s.media_add,
+        Some(Action::AddFiles),
+    );
+    let clear = tip(
+        icon_button(
+            Icon::ListX,
+            17.0,
+            (!v.deck.is_empty()).then_some(p(ProgramMsg::Clear)),
+        ),
+        &s.program_clear_list,
+        Some(Action::ClearProgram),
+    );
+    column![
+        row![
+            first,
+            container(add).id(ADD_FILES_ID),
+            container(clear).id(CLEAR_ID),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
+        add_field(app),
+    ]
+    .spacing(8)
+    .width(HEAD_W)
+    .into()
+}
+
+/// A button drawn like a pick list: the open program, its count, the key and a chevron.
+fn switcher(app: &App) -> Element<'_, Msg> {
+    let s = &app.core.strings;
+    let v = &app.program;
+    let pal = ui_theme::palette();
+    let open = v.programs.get(v.open);
+    let name = open.map_or("", |p| p.name.as_str());
+    let mut r = row![
+        icon(Icon::List, 15.0).color(pal.muted),
+        container(line(name, SWITCHER_CHARS, 14.0).font(ui_theme::BOLD))
+            .width(Fill)
+            .clip(true),
+        text(points_label(s, v.deck.len()))
+            .size(12)
+            .color(pal.muted)
+            .wrapping(text::Wrapping::None),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+    if let Some(k) = pill(Action::ProgramMenu) {
+        r = r.push(k);
+    }
+    r = r.push(icon(Icon::ChevronDown, 15.0).color(pal.muted));
+    button(container(r).center_y(Fill))
+        .height(CTRL_H)
+        .padding([0, 10])
+        .width(Fill)
+        .style(ui_theme::select_button)
+        .on_press(p(ProgramMsg::MenuToggle))
+        .into()
+}
+
+/// The switcher while it renames the open program.
+fn rename_field<'a>(app: &'a App, name: &'a str) -> Element<'a, Msg> {
+    let pal = ui_theme::palette();
+    let field = text_input(&app.core.strings.program_name_hint, name)
+        .id(program::RENAME_ID)
+        .on_input(|t| p(ProgramMsg::RenameEdit(t)))
+        .on_submit(p(ProgramMsg::RenameDone))
+        .style(ui_theme::bare_input)
+        .padding(0)
+        .size(14);
+    container(
+        row![
+            icon(Icon::Pencil, 15.0).color(pal.muted),
+            field,
+            hint::key("↵"),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
+    )
+    .height(CTRL_H)
+    .padding([0, 10])
+    .width(Fill)
+    .center_y(CTRL_H)
+    .style(ui_theme::focus_box)
+    .into()
+}
+
+/// The add box with the key pill of the search shortcut inside its right end.
 fn add_field(app: &App) -> Element<'_, Msg> {
+    let s = &app.core.strings;
     let add = &app.program.add;
-    let field = text_input(&app.core.strings.program_add_hint, &add.query)
+    let hint_text = if add.replace.is_some() {
+        &s.program_locate_hint
+    } else {
+        &s.program_add_hint
+    };
+    let field = text_input(hint_text, &add.query)
         .id(ADD_ID)
         .on_input(|t| p(ProgramMsg::Query(t)))
         .on_submit(p(ProgramMsg::ResultPick(add.at)))
-        .icon(crate::widgets::icon::input_icon(Icon::Search, 13.0))
-        .style(ui_theme::input)
-        .padding(iced::Padding::from([8.5, 10.0]).right(44))
-        .size(13);
-    stack![
-        crate::widgets::cmd_key::cmd_key("l", field),
-        container(hint::key(shortcuts::hint(Action::FocusSearch)))
-            .align_right(Fill)
-            .center_y(Fill)
-            .padding(iced::Padding::ZERO.right(10)),
+        .icon(crate::widgets::icon::input_icon(Icon::Search, 16.0))
+        .style(ui_theme::field_input)
+        .padding(iced::Padding::from([8.5, 10.0]).right(48))
+        .size(14);
+    let mut layers = stack![crate::widgets::cmd_key::cmd_key("l", field)];
+    if let Some(k) = pill(Action::FocusSearch) {
+        layers = layers.push(
+            container(k)
+                .align_right(Fill)
+                .center_y(Fill)
+                .padding(iced::Padding::ZERO.right(10)),
+        );
+    }
+    layers.into()
+}
+
+/// The empty list, also the place to drop files.
+fn empty_card(app: &App) -> Element<'_, Msg> {
+    let s = &app.core.strings;
+    container(
+        column![
+            text(&s.program_empty_title).size(14).font(ui_theme::BOLD),
+            text(&s.program_empty)
+                .size(14)
+                .color(ui_theme::palette().muted)
+                .center(),
+        ]
+        .spacing(6)
+        .align_x(Alignment::Center),
+    )
+    .padding(20)
+    .center(Fill)
+    .style(ui_theme::empty_card)
+    .into()
+}
+
+/// The count at the left and the removal toast at the right.
+fn footer(app: &App) -> Element<'_, Msg> {
+    let s = &app.core.strings;
+    let v = &app.program;
+    let muted = ui_theme::palette().muted;
+    let mut left = row![
+        text(points_label(s, v.deck.len()))
+            .size(13)
+            .color(muted)
+            .wrapping(text::Wrapping::None)
+    ]
+    .spacing(8);
+    if v.skipped > 0 {
+        left = left.push(
+            line(
+                &s.media_skipped_fmt.replace("{}", &v.skipped.to_string()),
+                30,
+                13.0,
+            )
+            .color(muted),
+        );
+    }
+    let mut r = row![container(left).width(Fill).clip(true)]
+        .spacing(8)
+        .align_y(Alignment::Center);
+    if let Some(t) = program::removal_toast(app) {
+        r = r.push(toast(s, t));
+    }
+    column![
+        rule::horizontal(1).style(ui_theme::divider),
+        container(r).height(40).padding(iced::Padding::ZERO.top(8)),
     ]
     .into()
 }
 
-/// A square icon button as tall as the fields beside it.
-fn icon_button<'a>(glyph: Icon, msg: Option<Msg>) -> button::Button<'a, Msg> {
-    button(container(icon(glyph, 15.0)).center(Fill))
-        .width(CTRL_H)
-        .height(CTRL_H)
-        .padding(0)
-        .style(ui_theme::ghost_button)
-        .on_press_maybe(msg)
+/// The removed title inside the toast text, so the word Removed stays when
+/// the title is cut.
+fn removed_title<'a>(fmt: &str, text: &'a str) -> &'a str {
+    let (pre, post) = fmt.split_once("{}").unwrap_or(("", ""));
+    text.strip_prefix(pre)
+        .and_then(|t| t.strip_suffix(post))
+        .unwrap_or(text)
 }
 
-/// `body` with a tooltip that names it and shows its key.
-fn tip<'a>(
-    body: impl Into<Element<'a, Msg>>,
-    label: &str,
-    action: Option<Action>,
-) -> Element<'a, Msg> {
-    iced::widget::tooltip(
-        body,
-        container(labeled(None, label, 12.0, action))
-            .padding(6)
-            .style(ui_theme::card),
-        iced::widget::tooltip::Position::Bottom,
+/// The fixed size removal toast with Undo. Only the title is cut.
+fn toast<'a>(s: &'a Strings, full: &'a str) -> Element<'a, Msg> {
+    let title = removed_title(&s.program_removed_fmt, full);
+    let mut undo = row![
+        text(&s.program_undo)
+            .size(13)
+            .font(ui_theme::BOLD)
+            .wrapping(text::Wrapping::None)
+    ]
+    .spacing(6)
+    .align_y(Alignment::Center);
+    if let Some(k) = pill(Action::Undo) {
+        undo = undo.push(k);
+    }
+    let undo = button(container(undo).center_y(Fill))
+        .height(26)
+        .padding(iced::Padding::from([0, 6]).left(8))
+        .style(ui_theme::undo_button)
+        .on_press(p(ProgramMsg::Undo));
+    container(
+        row![
+            text(&s.program_removed)
+                .size(13)
+                .color(ui_theme::palette().muted)
+                .wrapping(text::Wrapping::None),
+            container(line(title, TOAST_CHARS, 13.0))
+                .width(Fill)
+                .clip(true),
+            undo,
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
     )
+    .width(TOAST_W)
+    .height(34)
+    .padding(iced::Padding::from([0, 6]).left(10))
+    .center_y(34)
+    .style(ui_theme::toast)
     .into()
 }
 
-fn hit_icon(hit: &program::AddHit) -> Icon {
-    match hit {
-        program::AddHit::File(path) => {
-            sda_core::media::kind_of(path).map_or(Icon::BookOpen, file_icon)
-        }
-        program::AddHit::Reference(_) | program::AddHit::Verse(..) => Icon::BookOpen,
-        program::AddHit::Hymn(_) => Icon::Music,
+fn group_caption(s: &Strings, g: Group) -> &str {
+    match g {
+        Group::Reference => &s.group_reference,
+        Group::Hymns => &s.tab_hymns,
+        Group::VerseText => &s.group_verses,
+        Group::Files => &s.group_files,
     }
 }
 
-/// The add box results over the top of the rows. `None` while there are none.
-fn add_results(app: &App) -> Option<Element<'_, Msg>> {
-    let add = &app.program.add;
-    if !program::results_shown(app) {
-        return None;
+fn hit_icon(hit: &AddHit) -> Icon {
+    match hit {
+        AddHit::File(path) => sda_core::media::kind_of(path).map_or(Icon::BookOpen, file_icon),
+        AddHit::Reference(_) | AddHit::Verse(..) => Icon::BookOpen,
+        AddHit::Hymn(_) => Icon::Music,
     }
-    let muted = ui_theme::palette().muted;
-    let mut list = column![].spacing(2);
+}
+
+/// The header of a result group: its caption, and on the Hymns group the
+/// hymnal choice with its key.
+fn group_head<'a>(app: &'a App, g: Group) -> Element<'a, Msg> {
+    let s = &app.core.strings;
+    let mut r = row![ui_theme::section_label(group_caption(s, g)).width(Fill)]
+        .spacing(8)
+        .align_y(Alignment::Center);
     let hymnals = program::add_hymnals(app);
-    let has_hymns = add
-        .results
-        .iter()
-        .any(|h| program::hit_group(h) == program::Group::Hymns);
-    if has_hymns && hymnals.len() > 1 {
-        let mut pick = row![].spacing(4);
+    if g == Group::Hymns && hymnals.len() > 1 {
+        let mut pick = row![].spacing(2);
         for (name, label, active) in hymnals {
             pick = pick.push(
-                button(text(label).size(11))
-                    .padding([3, 8])
-                    .style(ui_theme::segment_button(active))
+                button(container(line(&label, 8, 12.0).font(ui_theme::BOLD)).center_y(Fill))
+                    .height(26)
+                    .padding([0, 9])
+                    .style(ui_theme::hymnal_segment(active))
                     .on_press(p(ProgramMsg::AddHymnal(name))),
             );
         }
-        list = list.push(
-            row![
-                space::horizontal(),
-                pick,
-                hint::key(shortcuts::hint(Action::NextHymnal))
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
-        );
+        r = r.push(container(pick).padding(2).style(ui_theme::hymnal_track));
+        if let Some(k) = pill(Action::NextHymnal) {
+            r = r.push(k);
+        }
     }
-    for (i, hit) in add.results.iter().enumerate() {
-        let tag = program::hit_tag(app, hit).unwrap_or_default();
-        let lines = column![
-            text(shorten(&program::hit_label(app, hit), LINE_CHARS))
-                .size(13)
-                .wrapping(text::Wrapping::None),
-            text(shorten(&program::hit_detail(app, hit), LINE_CHARS))
-                .size(11)
-                .color(muted)
-                .wrapping(text::Wrapping::None),
-        ];
-        let line = row![
-            icon(hit_icon(hit), 14.0).color(muted).width(18),
-            container(lines).width(Fill).clip(true),
-            text(tag)
-                .size(11)
-                .color(muted)
-                .wrapping(text::Wrapping::None),
-        ]
-        .spacing(8)
+    column![
+        container(r).height(36).padding([0, 4]).center_y(36),
+        rule::horizontal(1).style(ui_theme::divider),
+    ]
+    .into()
+}
+
+/// One result: the kind tile, the title over its second line, the source tag.
+fn result_row<'a>(app: &'a App, i: usize, hit: &'a AddHit) -> Element<'a, Msg> {
+    let pal = ui_theme::palette();
+    let tile = container(icon(hit_icon(hit), 15.0).color(pal.muted))
+        .width(28)
+        .height(28)
+        .center_x(28)
+        .center_y(28)
+        .style(ui_theme::icon_tile);
+    let lines = column![
+        line(&program::hit_label(app, hit), RESULT_CHARS, 14.0),
+        line(&program::hit_detail(app, hit), RESULT_DETAIL_CHARS, 12.0).color(pal.muted),
+    ]
+    .spacing(2);
+    let mut r = row![tile, container(lines).width(Fill).clip(true)]
+        .spacing(10)
         .align_y(Alignment::Center);
-        list = list.push(
-            button(line)
-                .padding([7, 8])
-                .width(Fill)
-                .style(ui_theme::list_row(i == add.at))
-                .on_press(p(ProgramMsg::ResultPick(i))),
+    if let Some(tag) = program::hit_tag(app, hit) {
+        r = r.push(
+            container(line(&tag, 10, 10.0).font(ui_theme::BOLD))
+                .padding([3, 6])
+                .style(ui_theme::source_tag),
         );
     }
-    Some(
-        container(opaque(
-            container(list)
-                .padding(6)
-                .width(Fill)
-                .style(ui_theme::popover),
-        ))
+    button(container(r).center_y(Fill))
+        .height(48)
+        .padding([0, 8])
         .width(Fill)
-        .align_y(Alignment::Start)
-        .into(),
-    )
+        .style(ui_theme::pick_row(i == app.program.add.at))
+        .on_press(p(ProgramMsg::ResultPick(i)))
+        .into()
+}
+
+/// The key hints at the foot of the results.
+fn results_foot(s: &Strings) -> Element<'_, Msg> {
+    let muted = ui_theme::palette().muted;
+    let word = |t: &str| text(t.to_string()).size(12).color(muted);
+    row![
+        row![hint::key("↑"), hint::key("↓"), word(&s.results_move)]
+            .spacing(4)
+            .align_y(Alignment::Center),
+        row![hint::key("↵"), word(&s.results_add)]
+            .spacing(4)
+            .align_y(Alignment::Center),
+        row![hint::key("Esc"), word(&s.close)]
+            .spacing(4)
+            .align_y(Alignment::Center),
+    ]
+    .spacing(14)
+    .align_y(Alignment::Center)
+    .into()
+}
+
+/// The results card under the add box, or the no match line. `None` while
+/// the results are closed.
+fn results_card(app: &App) -> Option<Element<'_, Msg>> {
+    let s = &app.core.strings;
+    let add = &app.program.add;
+    let query = add.query.trim();
+    if !program::results_shown(app) {
+        if !(add.open && add.results.is_empty() && !query.is_empty()) {
+            return None;
+        }
+        let none = s.results_none_fmt.replace("{}", &shorten(query, 24));
+        return Some(opaque(
+            container(
+                container(line(&none, 48, 13.0).color(ui_theme::palette().muted))
+                    .padding([14, 8])
+                    .width(Fill)
+                    .clip(true),
+            )
+            .padding([4, 6])
+            .width(Fill)
+            .style(ui_theme::popover),
+        ));
+    }
+    let mut list = column![].spacing(0);
+    let mut last = None;
+    for (i, hit) in add.results.iter().enumerate() {
+        let g = program::hit_group(hit);
+        if last != Some(g) {
+            list = list.push(group_head(app, g));
+            last = Some(g);
+        }
+        list = list.push(result_row(app, i, hit));
+    }
+    Some(opaque(
+        container(
+            column![
+                scrollable(list).height(iced::Shrink).width(Fill),
+                rule::horizontal(1).style(ui_theme::divider),
+                container(results_foot(s))
+                    .height(34)
+                    .padding([0, 6])
+                    .center_y(34),
+            ]
+            .spacing(4),
+        )
+        .padding(iced::Padding::from([4, 6]).bottom(0))
+        .width(Fill)
+        .max_height(560)
+        .style(ui_theme::popover),
+    ))
+}
+
+/// The library abbreviation for a hymn point, else its name.
+fn hymnal_abbr(app: &App, library: &str) -> String {
+    app.core
+        .cfg
+        .libraries
+        .iter()
+        .find(|l| l.name == library)
+        .and_then(|l| l.abbreviation.clone())
+        .unwrap_or_else(|| library.to_string())
 }
 
 /// One point row: number, kind tile, title over its second line, then the
-/// LIVE tag or the Locate button, then the remove button.
+/// LIVE tag or the Locate button.
 fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item, live: Option<usize>) -> Element<'a, Msg> {
     let s = &app.core.strings;
     let v = &app.program;
@@ -616,8 +897,17 @@ fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item, live: Option<usize>) -> 
     let plays = program::music_playing(app) && v.music.as_ref().and_then(|m| m.id) == Some(item.id);
     let is_live = live == Some(i) || plays;
     let done = !is_live && v.done.contains(&item.id);
+    // A done row shows at half strength. Iced has no opacity for a whole
+    // row, so each color takes the alpha.
+    let fade = |c: iced::Color| {
+        if done {
+            iced::Color { a: c.a * 0.5, ..c }
+        } else {
+            c
+        }
+    };
     let tile: Element<'a, Msg> = match v.thumbs.get(&item.id) {
-        _ if item.missing => icon(Icon::TriangleAlert, 15.0).color(pal.danger).into(),
+        _ if item.missing => icon(Icon::TriangleAlert, 16.0).color(pal.warning).into(),
         Some(h) => image(h.clone())
             .width(TILE)
             .height(TILE)
@@ -625,8 +915,8 @@ fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item, live: Option<usize>) -> 
             .border_radius(6.0)
             .opacity(if done { 0.5_f32 } else { 1.0 })
             .into(),
-        None => icon(kind_icon(&item.point), 15.0)
-            .color(if is_live { pal.accent } else { pal.muted })
+        None => icon(kind_icon(&item.point), 16.0)
+            .color(fade(pal.muted))
             .into(),
     };
     let tile = container(tile)
@@ -635,21 +925,23 @@ fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item, live: Option<usize>) -> 
         .center_x(TILE)
         .center_y(TILE)
         .style(ui_theme::icon_tile);
-    let tag_w = if is_live {
-        s.live.chars().count() as f32 * TAG_CHAR_W + 20.0
+    let trailing = if is_live {
+        LIVE_TAG_W
+    } else if item.missing {
+        LOCATE_W
     } else {
         0.0
     };
-    let locate_w = if item.missing { LOCATE_W } else { 0.0 };
-    let chars = ((TEXT_ROOM - tag_w - locate_w) / NAME_CHAR_W).max(4.0) as usize;
-    let mut title = text(short_name(&program::title(app, item), chars))
-        .size(13)
-        .wrapping(text::Wrapping::None);
-    if done {
-        title = title.color(pal.muted);
-    }
+    let room = ROW_TEXT_W - trailing;
+    let title = text(short_name(
+        &program::title(app, item),
+        (room / CHAR_W_14).max(4.0) as usize,
+    ))
+    .size(14)
+    .color(fade(pal.text))
+    .wrapping(text::Wrapping::None);
     let (sub, sub_color) = if item.missing {
-        (missing_why(s, &item.point).to_string(), pal.danger)
+        (missing_why(s, &item.point).to_string(), pal.warning)
     } else if let Some(e) = item.error.as_ref().or(item.note.as_ref()) {
         (e.clone(), pal.danger)
     } else {
@@ -657,68 +949,46 @@ fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item, live: Option<usize>) -> 
     };
     let meta = column![
         title,
-        text(shorten(&sub, LINE_CHARS))
-            .size(11)
-            .color(sub_color)
-            .wrapping(text::Wrapping::None),
+        line(&sub, (room / CHAR_W_12).max(4.0) as usize, 12.0).color(fade(sub_color)),
     ]
     .spacing(2)
     .width(Fill)
     .clip(true);
     let number = text((i + 1).to_string())
-        .size(12)
-        .color(pal.muted)
+        .size(13)
+        .font(ui_theme::BOLD)
+        .color(fade(pal.muted))
         .width(NUM_W)
         .align_x(iced::alignment::Horizontal::Right)
         .wrapping(text::Wrapping::None);
-    let mut line = row![number, tile, meta]
-        .spacing(8)
+    let mut r = row![number, tile, meta]
+        .spacing(10)
         .align_y(Alignment::Center);
     if is_live {
-        line = line.push(
-            container(
-                text(&s.live)
-                    .size(11)
-                    .font(ui_theme::BOLD)
-                    .wrapping(text::Wrapping::None),
-            )
-            .padding([2, 6])
-            .style(ui_theme::live_tag),
-        );
+        r = r.push(container(live_tag(s)).id(LIVE_TAG_ID));
     }
     if item.missing {
-        line = line.push(
-            button(
-                text(&s.program_locate)
-                    .size(12)
-                    .wrapping(text::Wrapping::None),
-            )
-            .padding([4, 10])
-            .style(ui_theme::ghost_button)
-            .on_press(p(ProgramMsg::Locate(i))),
-        );
+        r = r.push(locate_button(s, i));
     }
-    let remove = iced::widget::tooltip(
-        button(icon(Icon::X, 13.0))
-            .padding(6)
-            .style(ui_theme::quiet_button)
-            .on_press(p(ProgramMsg::Remove(i))),
-        container(text(&s.remove).size(12))
-            .padding(6)
-            .style(ui_theme::card),
-        iced::widget::tooltip::Position::Top,
-    );
-    line = line.push(remove);
     let dragged = v.drag.as_ref().is_some_and(|d| d.id == item.id);
-    let body = container(line)
-        .padding(iced::Padding::ZERO.left(4).right(4))
+    let selected = v.selected == Some(i) || dragged;
+    let body = container(r)
+        .padding(iced::Padding::from([0, 10]).left(6))
         .width(Fill)
         .height(ROW_H)
         .align_y(iced::Center)
-        .style(ui_theme::program_row(
-            v.selected == Some(i) || dragged,
-            is_live,
-        ));
+        .style(ui_theme::program_row(selected, is_live));
+    let body: Element<'a, Msg> = if selected || is_live {
+        body.into()
+    } else {
+        hover(
+            body,
+            container(space::horizontal())
+                .width(Fill)
+                .height(ROW_H)
+                .style(ui_theme::row_hover),
+        )
+    };
     let cursor = if v.drag.is_some() {
         iced::mouse::Interaction::Grabbing
     } else {
@@ -732,19 +1002,50 @@ fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item, live: Option<usize>) -> 
         .into()
 }
 
+/// The LIVE tag: accent fill, on_accent text.
+fn live_tag<'a>(s: &Strings) -> Element<'a, Msg> {
+    container(
+        text(s.live.to_uppercase())
+            .size(10)
+            .font(ui_theme::BOLD)
+            .wrapping(text::Wrapping::None),
+    )
+    .padding([3, 6])
+    .style(ui_theme::live_tag)
+    .into()
+}
+
+/// The Locate button of a missing point.
+fn locate_button<'a>(s: &Strings, i: usize) -> Element<'a, Msg> {
+    button(
+        container(
+            text(s.program_locate.clone())
+                .size(13)
+                .font(ui_theme::BOLD)
+                .wrapping(text::Wrapping::None),
+        )
+        .center_y(Fill),
+    )
+    .height(28)
+    .padding([0, 10])
+    .style(ui_theme::locate_button)
+    .on_press(p(ProgramMsg::Locate(i)))
+    .into()
+}
+
 /// The second line of a row: the kind, then one or two facts such as the
-/// Bible version, the slide count or the length.
+/// hymnal, the Bible version, the slide count or the length.
 fn second_line(app: &App, item: &Item) -> String {
     let s = &app.core.strings;
     let slides = slides_label(s, item.slides.len());
     let length = app.program.durations.get(&item.id).map(|d| format_time(*d));
     let facts = match &item.point {
-        Point::Hymn { .. } => vec![slides],
+        Point::Hymn { library, .. } => vec![Some(hymnal_abbr(app, library)), slides],
         Point::Bible { version, .. } => vec![Some(app.bible.abbreviation(version)), slides],
         Point::File { kind, .. } => match kind {
             Kind::Image => vec![],
             Kind::Video | Kind::Audio => vec![length],
-            Kind::Pptx => vec![slides],
+            Kind::Pptx => vec![pages_label(s, item.slides.len())],
         },
     };
     std::iter::once(program::kind_word(s, &item.point))
@@ -753,11 +1054,11 @@ fn second_line(app: &App, item: &Item) -> String {
         .join(" · ")
 }
 
-/// The preview frame, the slide strip or the screen switch, the transport
-/// of a video, then Remove and Go Live.
+/// The preview card: the header, the stage, the area under it, the actions.
 fn preview(app: &App) -> Element<'_, Msg> {
     let s = &app.core.strings;
     let v = &app.program;
+    let pal = ui_theme::palette();
     let item = v.selected.and_then(|i| v.deck.items().get(i));
     let failed = item.and_then(|item| item.error.as_deref());
     // While results show, the preview follows the highlighted result.
@@ -770,61 +1071,156 @@ fn preview(app: &App) -> Element<'_, Msg> {
         Some(hit) => hit_preview(app, hit),
         None => item_frame(app, item, failed),
     };
-    let frame = container(frame)
+    let stage = container(frame)
         .width(Fill)
         .height(Fill)
         .align_x(iced::Center)
         .align_y(iced::Center)
         .style(ui_theme::thumb_frame);
     let item = item.filter(|_| hit.is_none());
-    let mut heading = s.preview.clone();
-    if let (Some(i), Some(_)) = (v.selected, item) {
-        let place = s
-            .program_place_fmt
+    let live = program::live_item(app);
+    let is_live = v.selected.is_some() && v.selected == live && item.is_some();
+
+    let mut head = row![ui_theme::section_label(&s.preview)]
+        .spacing(10)
+        .align_y(Alignment::Center);
+    let meta = if hit.is_some() {
+        head = head.push(
+            container(
+                text(s.search_result.to_uppercase())
+                    .size(10)
+                    .font(ui_theme::BOLD)
+                    .wrapping(text::Wrapping::None),
+            )
+            .padding([3, 6])
+            .style(ui_theme::search_tag),
+        );
+        match v.selected {
+            Some(i) => s.add_after_fmt.replace("{}", &(i + 1).to_string()),
+            None => s.add_at_end.clone(),
+        }
+    } else if let (Some(i), Some(_)) = (v.selected, item) {
+        if is_live {
+            head = head.push(live_tag(s));
+        }
+        let mut m = s
+            .program_point_fmt
             .replacen("{}", &(i + 1).to_string(), 1)
             .replacen("{}", &v.deck.len().to_string(), 1);
-        heading = format!("{heading} · {place}");
+        if is_live {
+            let slide = s
+                .program_live_slide_fmt
+                .replacen("{}", &(app.live.present.index + 1).to_string(), 1)
+                .replacen("{}", &app.live.present.slide_count().to_string(), 1);
+            m = format!("{m} · {slide}");
+        }
+        m
+    } else {
+        String::new()
+    };
+    head = head.push(
+        container(line(&meta, 60, 13.0).color(pal.muted))
+            .width(Fill)
+            .clip(true),
+    );
+
+    let mut col = column![container(head).height(22).center_y(22), stage].spacing(10);
+    if let Some(under) = under_stage(app, item, failed, hit.is_some(), is_live) {
+        col = col.push(
+            container(under)
+                .height(UNDER_H)
+                .width(Fill)
+                .center_y(UNDER_H),
+        );
     }
-    let mut col = column![ui_theme::section_label(&heading), frame].spacing(ui_theme::SPACING);
-    if let Some(strip) = item.and_then(|i| hymn_thumbs(app, i).or_else(|| bible_thumbs(app, i))) {
-        col = col.push(strip);
+    col = col.push(actions(app, item, hit.is_some()));
+    card(col).width(Fill).height(Fill).into()
+}
+
+/// The area under the stage: the thumbnails, the video transport or the
+/// sound switch. `None` when the point has none of them.
+fn under_stage<'a>(
+    app: &'a App,
+    item: Option<&'a Item>,
+    failed: Option<&'a str>,
+    searching: bool,
+    is_live: bool,
+) -> Option<Element<'a, Msg>> {
+    let v = &app.program;
+    if searching {
+        return None;
+    }
+    let live_slide = is_live.then_some(app.live.present.index);
+    if let Some(strip) = item
+        .and_then(|i| hymn_thumbs(app, i, live_slide).or_else(|| bible_thumbs(app, i, live_slide)))
+    {
+        return Some(strip);
     }
     if let Some(i) = item.filter(|i| i.kind() == Some(Kind::Audio) && failed.is_none()) {
-        col = col.push(screen_switch(app, i));
+        return Some(screen_switch(app, i));
     }
-    if let (Some(e), None) = (&v.error, hit) {
-        let danger = ui_theme::theme().palette().danger;
-        col = col.push(text(e.as_str()).size(12).color(danger));
+    let mut col = column![].spacing(6);
+    let mut any = false;
+    if let Some(e) = &v.error {
+        col = col.push(line(e, 80, 12.0).color(ui_theme::palette().danger));
+        any = true;
     }
-    if let (Some(p), None) = (&v.player, hit) {
-        col = col.push(transport(app, p));
+    if let Some(pl) = &v.player {
+        col = col.push(transport(app, pl));
+        any = true;
     }
-    let selected_missing = v
-        .selected
-        .and_then(|i| v.deck.items().get(i))
-        .is_some_and(|i| i.missing);
+    any.then(|| col.into())
+}
+
+/// The action row: Go Live, Remove and Locate, or Add to program for a
+/// search result.
+fn actions<'a>(app: &'a App, item: Option<&'a Item>, searching: bool) -> Element<'a, Msg> {
+    let s = &app.core.strings;
+    let v = &app.program;
+    if searching {
+        let add = button(body(
+            Some((Icon::Plus, 14.0)),
+            &s.program_add_to,
+            14.0,
+            false,
+            None,
+        ))
+        .height(CTRL_H)
+        .padding([0, 14])
+        .style(ui_theme::accent_button)
+        .on_press(p(ProgramMsg::ResultPick(v.add.at)));
+        return row![add, hint::key("↵")]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .into();
+    }
+    let missing = item.is_some_and(|i| i.missing);
     let has_slides = (v.deck.items().iter().any(|i| !i.slides.is_empty())
         || v.selected.is_some_and(|i| program::ready(&v.deck, i)))
-        && !selected_missing;
-    let remove = button(labeled(None, &s.remove, 13.0, Some(Action::Remove)))
-        .padding([9, 14])
-        .style(ui_theme::ghost_button)
-        .on_press_maybe(item.map(|_| p(ProgramMsg::RemoveSelected)));
-    let go_live = button(labeled(
-        Some(Icon::Play),
+        && !missing;
+    let go_live = button(body(
+        Some((Icon::Play, 14.0)),
         &s.go_live,
         14.0,
+        false,
         Some(Action::Present),
     ))
-    .padding([9, 18])
+    .height(CTRL_H)
+    .padding([0, 14])
     .style(ui_theme::accent_button)
     .on_press_maybe(has_slides.then_some(p(ProgramMsg::GoLive)));
-    col = col.push(
-        row![remove, space::horizontal(), go_live]
-            .spacing(ui_theme::SPACING)
-            .align_y(Alignment::Center),
-    );
-    card(col).width(Fill).height(Fill).into()
+    let remove = button(body(None, &s.remove, 14.0, false, Some(Action::Remove)))
+        .height(CTRL_H)
+        .padding([0, 14])
+        .style(ui_theme::outline_button)
+        .on_press_maybe(item.map(|_| p(ProgramMsg::RemoveSelected)));
+    let mut r = row![go_live, remove, space::horizontal()]
+        .spacing(8)
+        .align_y(Alignment::Center);
+    if let (true, Some(i)) = (missing, v.selected) {
+        r = r.push(locate_button(s, i));
+    }
+    r.into()
 }
 
 /// What the projector shows while the sound point plays. Saved with it.
@@ -839,13 +1235,32 @@ fn screen_switch<'a>(app: &'a App, item: &'a Item) -> Element<'a, Msg> {
         (s.screen_keep.as_str(), Screen::Keep),
         (s.screen_theme.as_str(), Screen::Theme),
     ];
+    let mut seg = row![].spacing(2);
+    for (label, value) in choices {
+        seg = seg.push(
+            button(
+                container(
+                    text(label.to_string())
+                        .size(13)
+                        .wrapping(text::Wrapping::None),
+                )
+                .center_y(Fill),
+            )
+            .height(30)
+            .padding([0, 12])
+            .style(ui_theme::segment_button(value == screen))
+            .on_press(p(ProgramMsg::Screen(value))),
+        );
+    }
     container(
         row![
             text(&s.program_screen)
                 .size(12)
                 .color(ui_theme::palette().muted)
                 .wrapping(text::Wrapping::None),
-            segmented_on_card(choices, screen, |c| p(ProgramMsg::Screen(c))),
+            container(seg)
+                .padding(2)
+                .style(ui_theme::segment_track_on_card),
         ]
         .spacing(ui_theme::SPACING)
         .align_y(Alignment::Center),
@@ -880,34 +1295,29 @@ fn item_frame<'a>(
     }
 }
 
-/// The frame of a missing point: why it cannot go live and the way to fix it.
+/// The frame of a missing point: the warning, the name and why.
 fn missing_frame<'a>(app: &'a App, item: &'a Item) -> Element<'a, Msg> {
     let s = &app.core.strings;
     let pal = ui_theme::palette();
-    let mut col = column![
-        icon(Icon::TriangleAlert, 28.0).color(pal.danger),
-        text(program::title(app, item)).size(15).center(),
-        text(missing_why(s, &item.point))
-            .size(13)
-            .color(pal.danger)
-            .center(),
-    ]
-    .spacing(ui_theme::SPACING / 2.0)
-    .align_x(Alignment::Center);
-    if let Some(i) = app.program.selected {
-        col = col.push(space::vertical().height(4)).push(
-            button(text(&s.program_locate).size(13))
-                .padding([6, 14])
-                .style(ui_theme::ghost_button)
-                .on_press(p(ProgramMsg::Locate(i))),
-        );
-    }
-    container(col).padding(ui_theme::SPACING).into()
+    container(
+        column![
+            icon(Icon::TriangleAlert, 28.0).color(pal.warning),
+            line(&program::title(app, item), 60, 15.0).color(iced::Color::WHITE),
+            text(missing_why(s, &item.point))
+                .size(13)
+                .color(pal.warning)
+                .center(),
+        ]
+        .spacing(ui_theme::SPACING / 2.0)
+        .align_x(Alignment::Center),
+    )
+    .padding(ui_theme::SPACING)
+    .into()
 }
 
 /// The frame of the highlighted add box result: its first slide, else its
 /// kind icon and its name.
-fn hit_preview<'a>(app: &'a App, hit: &'a program::AddHit) -> Element<'a, Msg> {
+fn hit_preview<'a>(app: &'a App, hit: &'a AddHit) -> Element<'a, Msg> {
     match (program::hit_scene(app), app.gpu_ok) {
         (Some(scene), true) => scene_view(key("program_add_preview"), scene),
         (Some(_), false) => text(&app.core.strings.gpu_unavailable)
@@ -916,7 +1326,7 @@ fn hit_preview<'a>(app: &'a App, hit: &'a program::AddHit) -> Element<'a, Msg> {
             .into(),
         (None, _) => column![
             icon(hit_icon(hit), 24.0).color(ui_theme::palette().muted),
-            text(program::hit_label(app, hit)).size(15),
+            line(&program::hit_label(app, hit), 60, 15.0).color(iced::Color::WHITE),
         ]
         .spacing(ui_theme::SPACING / 2.0)
         .align_x(Alignment::Center)
@@ -929,7 +1339,7 @@ fn sound_preview<'a>(app: &'a App, item: &'a Item) -> Element<'a, Msg> {
     let muted = ui_theme::palette().muted;
     let mut col = column![
         icon(Icon::Volume, 36.0).color(muted),
-        text(program::title(app, item)).size(16).center(),
+        line(&program::title(app, item), 60, 16.0).color(iced::Color::WHITE),
     ]
     .spacing(ui_theme::SPACING / 2.0)
     .align_x(Alignment::Center);
@@ -940,38 +1350,43 @@ fn sound_preview<'a>(app: &'a App, item: &'a Item) -> Element<'a, Msg> {
 }
 
 const THUMB: (f32, f32) = (128.0, 72.0);
-const THUMB_PAD: f32 = 3.0;
+/// The tile border, so the slide sits inside it.
+const THUMB_PAD: f32 = 2.0;
 
 /// The slide strip of a hymn point, as on the Hymns tab.
-fn hymn_thumbs<'a>(app: &'a App, item: &'a Item) -> Option<Element<'a, Msg>> {
+fn hymn_thumbs<'a>(app: &'a App, item: &'a Item, live: Option<usize>) -> Option<Element<'a, Msg>> {
     let Point::Hymn { path, .. } = &item.point else {
         return None;
     };
     let hymn = app.core.searcher.as_ref()?.hymn_at(path)?;
-    Some(thumb_strip(app, hymn.slides.len(), |i, size| {
+    if hymn.slides.len() < 2 {
+        return None;
+    }
+    Some(thumb_strip(app, hymn.slides.len(), live, |i, size| {
         present::hymn_scene(app, hymn, i, size)
     }))
 }
 
 /// The slide strip of a Bible point.
-fn bible_thumbs<'a>(app: &'a App, item: &'a Item) -> Option<Element<'a, Msg>> {
-    if !matches!(item.point, Point::Bible { .. }) || item.slides.is_empty() {
+fn bible_thumbs<'a>(app: &'a App, item: &'a Item, live: Option<usize>) -> Option<Element<'a, Msg>> {
+    if !matches!(item.point, Point::Bible { .. }) || item.slides.len() < 2 {
         return None;
     }
-    Some(thumb_strip(app, item.slides.len(), |i, size| {
+    Some(thumb_strip(app, item.slides.len(), live, |i, size| {
         program::bible_page_scene(app, item, i, size)
     }))
 }
 
-/// A row of `count` page tiles. A click previews that page.
+/// A row of `count` page tiles. A click previews that page. The tile of
+/// the live slide carries the LIVE tag.
 fn thumb_strip<'a>(
     app: &'a App,
     count: usize,
+    live: Option<usize>,
     scene: impl Fn(usize, (u32, u32)) -> Option<std::sync::Arc<sda_render::Scene>>,
 ) -> Element<'a, Msg> {
-    let mut strip = row![]
-        .spacing(ui_theme::SPACING / 2.0)
-        .align_y(Alignment::Center);
+    let s = &app.core.strings;
+    let mut strip = row![].spacing(8).align_y(Alignment::Center);
     for i in 0..count.min(MAX_THUMBS) {
         let inner: Element<'a, Msg> = match app
             .gpu_ok
@@ -981,17 +1396,21 @@ fn thumb_strip<'a>(
             Some(scene) => scene_view(key(("program_thumb", i)), scene),
             None => space::horizontal().into(),
         };
-        let number = container(text((i + 1).to_string()).size(10))
+        let number = container(text((i + 1).to_string()).size(11).font(ui_theme::BOLD))
             .padding([0, 4])
             .style(ui_theme::tile_label);
-        let tile = stack![inner, container(number).width(Fill).height(Fill).padding(2),];
+        let mut corner = row![number, space::horizontal()];
+        if live == Some(i) {
+            corner = corner.push(live_tag(s));
+        }
+        let tile = stack![inner, container(corner).width(Fill).height(Fill).padding(3)];
         strip = strip.push(
             button(tile)
                 .width(THUMB.0 + 2.0 * THUMB_PAD)
                 .height(THUMB.1 + 2.0 * THUMB_PAD)
                 .padding(THUMB_PAD)
                 .style(ui_theme::tile(i == app.program.preview_page))
-                .on_press(Msg::Program(ProgramMsg::PreviewPage(i))),
+                .on_press(p(ProgramMsg::PreviewPage(i))),
         );
     }
     if count > MAX_THUMBS {
@@ -1001,28 +1420,29 @@ fn thumb_strip<'a>(
                 .color(ui_theme::palette().muted),
         );
     }
-    scrollable(container(strip).padding(iced::Padding::ZERO.bottom(10)))
+    scrollable(container(strip).padding(iced::Padding::ZERO.bottom(8)))
         .direction(scrollable::Direction::Horizontal(
             scrollable::Scrollbar::new()
-                .width(6)
-                .margin(2)
-                .scroller_width(6),
+                .width(4)
+                .margin(1)
+                .scroller_width(4),
         ))
         .width(Fill)
         .into()
 }
 
-fn transport<'a>(app: &'a App, p: &'a sda_media::Player) -> Element<'a, Msg> {
+/// Play, the time, the seek bar, the step keys and the volume.
+fn transport<'a>(app: &'a App, pl: &'a sda_media::Player) -> Element<'a, Msg> {
     let s = &app.core.strings;
-    let pos = p.position();
-    let dur = p.duration();
-    let playing = p.state() == State::Playing;
+    let muted = ui_theme::palette().muted;
+    let dur = pl.duration();
+    let playing = pl.state() == State::Playing;
     // While dragging the slider shows the scrub value. The seek runs once on release.
-    let shown = app.program.scrub.unwrap_or(pos.as_secs_f32());
+    let shown = app.program.scrub.unwrap_or(pl.position().as_secs_f32());
     let seek = slider(0.0..=dur.as_secs_f32().max(0.01), shown, |x| {
-        Msg::Program(ProgramMsg::Scrub(x))
+        p(ProgramMsg::Scrub(x))
     })
-    .on_release(Msg::Program(ProgramMsg::Seek(shown)))
+    .on_release(p(ProgramMsg::Seek(shown)))
     .step(0.1_f32);
     let shown_time = std::time::Duration::from_secs_f32(shown.max(0.0));
     let time = text(format!(
@@ -1030,70 +1450,57 @@ fn transport<'a>(app: &'a App, p: &'a sda_media::Player) -> Element<'a, Msg> {
         format_time(shown_time),
         format_time(dur)
     ))
-    .size(12)
-    .color(ui_theme::palette().muted)
+    .size(13)
+    .color(muted)
     .wrapping(text::Wrapping::None);
-    let tbtn = |body: Element<'a, Msg>, msg: Msg| {
-        button(body)
-            .padding([6, 10])
-            .style(ui_theme::ghost_button)
-            .on_press(msg)
-    };
-    let back = tbtn(
-        icon(Icon::SkipBack, 14.0).into(),
-        Msg::Program(ProgramMsg::Step(-10)),
-    );
-    let fwd = tbtn(
-        icon(Icon::SkipForward, 14.0).into(),
-        Msg::Program(ProgramMsg::Step(10)),
-    );
-    let (play_icon, play_label) = if playing {
+    let (glyph, label) = if playing {
         (Icon::Square, s.pause.as_str())
     } else {
         (Icon::Play, s.play.as_str())
     };
-    let toggle = tbtn(
-        labeled(Some(play_icon), play_label, 13.0, None),
-        Msg::Program(ProgramMsg::Toggle),
+    let toggle = tip(
+        button(container(icon(glyph, 15.0)).center(Fill))
+            .width(34)
+            .height(34)
+            .padding(0)
+            .style(ui_theme::outline_button)
+            .on_press(p(ProgramMsg::Toggle)),
+        label,
+        None,
     );
-    let volume = slider(0.0..=1.0, app.program.volume, |x| {
-        Msg::Program(ProgramMsg::Volume(x))
-    })
-    .step(0.05_f32)
-    .width(100);
-    let mut vol_row = row![
-        text(&s.volume).size(12).color(ui_theme::palette().muted),
+    let mut keys = row![].spacing(4).align_y(Alignment::Center);
+    for a in [Action::PreviewPrev, Action::PreviewNext] {
+        if let Some(k) = pill(a) {
+            keys = keys.push(k);
+        }
+    }
+    keys = keys.push(text("10 s").size(12).color(muted));
+    let volume = slider(0.0..=1.0, app.program.volume, |x| p(ProgramMsg::Volume(x)))
+        .step(0.05_f32)
+        .width(72);
+    let mut r = row![
+        toggle,
+        time,
+        seek,
+        keys,
+        icon(Icon::Volume, 14.0).color(muted),
         volume
     ]
-    .spacing(6)
+    .spacing(10)
     .align_y(Alignment::Center);
-    if p.muted() {
-        vol_row = vol_row.push(iced::widget::tooltip(
-            icon(Icon::EyeOff, 13.0).color(ui_theme::palette().muted),
+    if pl.muted() {
+        r = r.push(tooltip(
+            icon(Icon::EyeOff, 13.0).color(muted),
             container(text(&s.videos_muted_hint).size(12))
                 .padding(6)
                 .style(ui_theme::card),
-            iced::widget::tooltip::Position::Top,
+            tooltip::Position::Top,
         ));
     }
-    let state_hint: Element<'a, Msg> = if p.state() == State::Ended {
-        text(&s.videos_ended)
-            .size(12)
-            .color(ui_theme::palette().muted)
-            .into()
-    } else {
-        space::horizontal().into()
-    };
-    column![
-        row![time, seek]
-            .spacing(ui_theme::SPACING)
-            .align_y(Alignment::Center),
-        row![back, toggle, fwd, state_hint, vol_row]
-            .spacing(ui_theme::SPACING / 2.0)
-            .align_y(Alignment::Center),
-    ]
-    .spacing(ui_theme::SPACING / 2.0)
-    .into()
+    if pl.state() == State::Ended {
+        r = r.push(text(&s.videos_ended).size(12).color(muted));
+    }
+    r.into()
 }
 
 #[cfg(test)]
@@ -1110,5 +1517,16 @@ mod tests {
         // A dot far from the end is not an extension.
         assert_eq!(short_name("v1.final-cut-of-the-film", 8), "v1.fina…");
         assert_eq!(short_name("abcdef", 0), "a…");
+    }
+
+    #[test]
+    fn removed_title_finds_the_title_in_every_language() {
+        use super::removed_title;
+        assert_eq!(removed_title("Removed “{}”", "Removed “a.jpg”"), "a.jpg");
+        assert_eq!(
+            removed_title("„{}” a fost eliminat", "„b” a fost eliminat"),
+            "b"
+        );
+        assert_eq!(removed_title("Removed “{}”", "other"), "other");
     }
 }

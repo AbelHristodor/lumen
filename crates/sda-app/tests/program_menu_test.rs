@@ -301,7 +301,9 @@ fn the_delete_card_names_the_program_and_its_points() {
     let _ = app.update(v(ProgramMsg::MenuToggle));
     let _ = app.update(v(ProgramMsg::DeleteAsk));
     let mut ui = Simulator::new(app.view_operator());
-    assert!(ui.find("Delete “b” with 1 point?").is_ok());
+    assert!(ui.find("Delete this program?").is_ok());
+    assert!(ui.find("b").is_ok(), "the name");
+    assert!(ui.find("· 1 point").is_ok(), "the count");
 }
 
 fn drain(app: &mut App, msgs: Vec<Msg>) {

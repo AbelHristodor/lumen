@@ -234,7 +234,7 @@ fn the_missing_row_shows_the_warning_and_the_button() {
     let (app, id) = with_gone_sound(dir.path());
     let mut ui = Simulator::new(app.view_operator());
     assert!(ui.find("File not found").is_ok());
-    ui.click("Locate…").expect("the locate button");
+    ui.click("Locate").expect("the locate button");
     let msgs: Vec<Msg> = ui.into_messages().collect();
     assert!(
         msgs.iter()

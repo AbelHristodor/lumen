@@ -396,28 +396,268 @@ pub fn popover(theme: &Theme) -> container::Style {
     style
 }
 
-/// A point row of the program. Selected takes the selection tint. Live
-/// takes an accent edge and a faint accent wash, and keeps the tint when
-/// it is also selected.
+/// A point row of the program. Selected takes the selection fill. Live
+/// takes a faint accent wash and an accent edge. Live and selected takes a
+/// stronger wash.
 pub fn program_row(selected: bool, live: bool) -> impl Fn(&Theme) -> container::Style {
     move |_| {
         let p = palette();
-        let bg = if selected {
-            Some(p.selection.into())
-        } else if live {
-            Some(with_alpha(p.accent, 0.10).into())
-        } else {
-            None
+        let bg = match (selected, live) {
+            (true, true) => Some(with_alpha(p.accent, 0.18).into()),
+            (true, false) => Some(p.selection.into()),
+            (false, true) => Some(with_alpha(p.accent, 0.10).into()),
+            (false, false) => None,
         };
         container::Style {
             background: bg,
             border: Border {
                 color: if live { p.accent } else { Color::TRANSPARENT },
-                width: if live { 1.5 } else { 0.0 },
-                radius: RADIUS.into(),
+                width: if live { 1.0 } else { 0.0 },
+                radius: (RADIUS - 2.0).into(),
             },
             ..container::Style::default()
         }
+    }
+}
+
+/// The edge of fields and outlined buttons: muted at 34 percent.
+pub fn edge() -> Color {
+    with_alpha(palette().muted, 0.34)
+}
+
+/// A divider line: muted at 18 percent.
+pub fn divider(_theme: &Theme) -> rule::Style {
+    rule::Style {
+        color: with_alpha(palette().muted, 0.18),
+        radius: 0.0.into(),
+        fill_mode: rule::FillMode::Full,
+        snap: true,
+    }
+}
+
+/// The fill of a hovered row: the selection at 40 percent of its alpha.
+pub fn hover_fill() -> Color {
+    let s = palette().selection;
+    with_alpha(s, s.a * 0.4)
+}
+
+/// A pick row in a list, a menu or the results. Selected takes the
+/// selection fill, hover the lighter hover fill.
+pub fn pick_row(selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let p = palette();
+        let bg = if selected {
+            p.selection
+        } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
+            hover_fill()
+        } else {
+            Color::TRANSPARENT
+        };
+        button::Style {
+            background: Some(bg.into()),
+            text_color: p.text,
+            border: Border::default().rounded(RADIUS - 2.0),
+            ..button::Style::default()
+        }
+    }
+}
+
+/// The hover fill as a layer over a row that is not a button.
+pub fn row_hover(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(hover_fill().into()),
+        border: Border::default().rounded(RADIUS - 2.0),
+        ..container::Style::default()
+    }
+}
+
+/// The outlined button of the approved design. No fill, a muted edge,
+/// text color text. Hover fills with surface_hi.
+pub fn outline_button(_theme: &Theme, status: button::Status) -> button::Style {
+    let p = palette();
+    let base = |bg: Color, text: Color, edge_c: Color| button::Style {
+        background: Some(bg.into()),
+        text_color: text,
+        border: Border {
+            color: edge_c,
+            width: 1.0,
+            radius: (RADIUS - 2.0).into(),
+        },
+        ..button::Style::default()
+    };
+    match status {
+        button::Status::Active => base(Color::TRANSPARENT, p.text, edge()),
+        button::Status::Hovered => base(p.surface_hi, p.text, edge()),
+        button::Status::Pressed => base(raise(p.surface_hi, -0.03), p.text, edge()),
+        button::Status::Disabled => base(
+            Color::TRANSPARENT,
+            with_alpha(p.text, 0.45),
+            with_alpha(edge(), 0.45 * edge().a),
+        ),
+    }
+}
+
+/// An icon button with no edge, as the pager and the row add button.
+/// Muted icon, hover fills with surface_hi and turns the icon accent.
+pub fn bare_button(_theme: &Theme, status: button::Status) -> button::Style {
+    let p = palette();
+    match status {
+        button::Status::Active => button_base(Color::TRANSPARENT, p.muted),
+        button::Status::Hovered | button::Status::Pressed => button_base(p.surface_hi, p.accent),
+        button::Status::Disabled => button_base(Color::TRANSPARENT, with_alpha(p.muted, 0.3)),
+    }
+}
+
+/// The Locate button of a missing point: a warning edge and warning text.
+pub fn locate_button(_theme: &Theme, status: button::Status) -> button::Style {
+    let p = palette();
+    let bg = match status {
+        button::Status::Hovered | button::Status::Pressed => with_alpha(p.warning, 0.12),
+        _ => Color::TRANSPARENT,
+    };
+    button::Style {
+        background: Some(bg.into()),
+        text_color: p.warning,
+        border: Border {
+            color: with_alpha(p.warning, 0.6),
+            width: 1.0,
+            radius: (RADIUS - 2.0).into(),
+        },
+        ..button::Style::default()
+    }
+}
+
+/// The Undo button of the toast: accent text, a faint accent fill on hover.
+pub fn undo_button(_theme: &Theme, status: button::Status) -> button::Style {
+    let p = palette();
+    let bg = match status {
+        button::Status::Hovered | button::Status::Pressed => with_alpha(p.accent, 0.12),
+        _ => Color::TRANSPARENT,
+    };
+    button::Style {
+        background: Some(bg.into()),
+        text_color: p.accent,
+        border: Border::default().rounded(4.0),
+        ..button::Style::default()
+    }
+}
+
+/// A segment of the hymnal choice in the results. Active takes surface_hi.
+pub fn hymnal_segment(active: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let p = palette();
+        let (bg, text) = if active {
+            (p.surface_hi, p.text)
+        } else if status == button::Status::Hovered {
+            (hover_fill(), p.text)
+        } else {
+            (Color::TRANSPARENT, p.muted)
+        };
+        button::Style {
+            background: Some(bg.into()),
+            text_color: text,
+            border: Border::default().rounded(4.0),
+            ..button::Style::default()
+        }
+    }
+}
+
+/// The track of the hymnal choice: the window color.
+pub fn hymnal_track(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(palette().bg.into()),
+        border: Border::default().rounded(RADIUS - 2.0),
+        ..container::Style::default()
+    }
+}
+
+/// The source tag of a result: muted text on muted at 16 percent.
+pub fn source_tag(_theme: &Theme) -> container::Style {
+    let p = palette();
+    container::Style {
+        background: Some(with_alpha(p.muted, 0.16).into()),
+        text_color: Some(p.muted),
+        border: Border::default().rounded(4.0),
+        ..container::Style::default()
+    }
+}
+
+/// The search result tag of the preview header: text color on the tag fill.
+pub fn search_tag(theme: &Theme) -> container::Style {
+    container::Style {
+        text_color: Some(palette().text),
+        ..source_tag(theme)
+    }
+}
+
+/// The removal toast: surface_hi with the field edge.
+pub fn toast(_theme: &Theme) -> container::Style {
+    let p = palette();
+    container::Style {
+        background: Some(p.surface_hi.into()),
+        text_color: Some(p.text),
+        border: Border {
+            color: edge(),
+            width: 1.0,
+            radius: (RADIUS - 2.0).into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+/// The added chip of the top bar: success at 14 percent.
+pub fn success_chip(_theme: &Theme) -> container::Style {
+    let p = palette();
+    container::Style {
+        background: Some(with_alpha(p.success, 0.14).into()),
+        text_color: Some(p.text),
+        border: Border::default().rounded(999.0),
+        ..container::Style::default()
+    }
+}
+
+/// The block that asks before a history clear: a faint danger wash.
+pub fn confirm_block(_theme: &Theme) -> container::Style {
+    let p = palette();
+    container::Style {
+        background: Some(with_alpha(p.danger, 0.10).into()),
+        border: Border {
+            color: with_alpha(p.danger, 0.5),
+            width: 1.0,
+            radius: (RADIUS - 2.0).into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+/// The dim layer under a dialog: the window color at 62 percent.
+pub fn scrim(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(with_alpha(palette().bg, 0.62).into()),
+        ..container::Style::default()
+    }
+}
+
+/// The empty list. Iced draws no dashed edge, so it is a solid muted edge.
+pub fn empty_card(_theme: &Theme) -> container::Style {
+    container::Style {
+        border: Border {
+            color: edge(),
+            width: 1.0,
+            radius: RADIUS.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+/// The page chip of the Bible pager.
+pub fn page_chip(_theme: &Theme) -> container::Style {
+    let p = palette();
+    container::Style {
+        background: Some(p.surface_hi.into()),
+        text_color: Some(p.text),
+        border: Border::default().rounded(RADIUS - 2.0),
+        ..container::Style::default()
     }
 }
 
@@ -545,6 +785,51 @@ pub fn input(theme: &Theme, status: text_input::Status) -> text_input::Style {
             ..base.border
         },
         ..base
+    }
+}
+
+/// The text field of the approved design: the window color, the muted
+/// edge, an accent edge while it has the focus.
+pub fn field_input(theme: &Theme, status: text_input::Status) -> text_input::Style {
+    let p = palette();
+    let base = text_input::default(theme, status);
+    let color = match status {
+        text_input::Status::Focused { .. } => p.accent,
+        text_input::Status::Hovered => p.muted,
+        _ => edge(),
+    };
+    text_input::Style {
+        background: p.bg.into(),
+        border: Border {
+            color,
+            width: 1.0,
+            radius: (RADIUS - 2.0).into(),
+        },
+        ..base
+    }
+}
+
+/// A text field with no fill and no edge, for a field drawn inside a box.
+pub fn bare_input(theme: &Theme, status: text_input::Status) -> text_input::Style {
+    let base = text_input::default(theme, status);
+    text_input::Style {
+        background: Color::TRANSPARENT.into(),
+        border: Border::default(),
+        ..base
+    }
+}
+
+/// A box with the accent edge, such as the switcher while it renames.
+pub fn focus_box(_theme: &Theme) -> container::Style {
+    let p = palette();
+    container::Style {
+        background: Some(p.bg.into()),
+        border: Border {
+            color: p.accent,
+            width: 1.0,
+            radius: (RADIUS - 2.0).into(),
+        },
+        ..container::Style::default()
     }
 }
 
