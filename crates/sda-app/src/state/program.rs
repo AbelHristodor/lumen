@@ -1617,7 +1617,11 @@ fn new_program(app: &mut App) -> Task<Msg> {
 
 fn rename_done(app: &mut App) {
     let v = &mut app.program;
-    let Some(name) = v.menu.as_mut().and_then(|m| m.rename.take()) else {
+    let Some(name) = v
+        .menu
+        .take_if(|m| m.rename.is_some())
+        .and_then(|m| m.rename)
+    else {
         return;
     };
     let name = name.trim();
@@ -1634,11 +1638,6 @@ fn rename_done(app: &mut App) {
     let id = p.id.clone();
     saved::sort(&mut v.programs);
     v.open = v.programs.iter().position(|p| p.id == id).unwrap_or(0);
-    let open = v.open;
-    let at = menu_rows(app).iter().position(|i| *i == open).unwrap_or(0);
-    if let Some(m) = app.program.menu.as_mut() {
-        m.at = at;
-    }
 }
 
 fn delete_open(app: &mut App) -> Task<Msg> {
@@ -1724,6 +1723,9 @@ fn menu_update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
 }
 
 pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
+    if app.program.confirm_clear && matches!(msg, ProgramMsg::GoLive) {
+        return update(app, ProgramMsg::Clear);
+    }
     if app.program.menu.is_some()
         && matches!(msg, ProgramMsg::MoveSelection(_) | ProgramMsg::GoLive)
     {
@@ -2097,6 +2099,12 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             set_preview(app);
         }
         ProgramMsg::ResultPick(i) => return pick(app, i),
+        ProgramMsg::ResultsClose => {
+            let add = &mut app.program.add;
+            add.open = false;
+            add.preview = None;
+            add.preview_title = None;
+        }
         ProgramMsg::AddHymnal(name) => {
             let picked = super::hymnals::update(app, crate::msg::HymnalsMsg::Pick(name));
             requery(app);

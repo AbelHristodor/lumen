@@ -97,7 +97,7 @@ fn rename_saves_and_keeps_the_program_open() {
     assert_eq!(saved_names(&app), ["Sabbath morning"]);
     assert_eq!(open_name(&app), "Sabbath morning");
     assert_eq!(app.program.deck.ids(), deck);
-    assert_eq!(app.program.menu.as_ref().unwrap().rename, None);
+    assert!(app.program.menu.is_none(), "the menu closes");
 }
 
 #[test]
@@ -120,6 +120,7 @@ fn a_blank_rename_keeps_the_old_name() {
     let _ = app.update(v(ProgramMsg::RenameDone));
     assert_eq!(open_name(&app), "Program");
     assert_eq!(saved_names(&app), ["Program"]);
+    assert!(app.program.menu.is_none(), "the menu closes");
 }
 
 #[test]
@@ -147,6 +148,7 @@ fn the_filter_ignores_case_and_accents() {
     let _ = app.update(v(ProgramMsg::New));
     let _ = app.update(v(ProgramMsg::RenameEdit("Învățătură".into())));
     let _ = app.update(v(ProgramMsg::RenameDone));
+    let _ = app.update(v(ProgramMsg::MenuToggle));
     let _ = app.update(v(ProgramMsg::MenuFilter("INVATA".into())));
     let rows: Vec<&str> = sda_app::state::program::menu_rows(&app)
         .into_iter()
@@ -310,4 +312,46 @@ fn drain(app: &mut App, msgs: Vec<Msg>) {
     for m in msgs {
         let _ = app.update(m);
     }
+}
+
+#[test]
+fn new_then_a_name_then_enter_leaves_it_open_with_the_menu_closed() {
+    let mut app = app();
+    let _ = app.update(v(ProgramMsg::New));
+    let _ = app.update(v(ProgramMsg::RenameEdit("Vespers".into())));
+    let _ = app.update(v(ProgramMsg::RenameDone));
+    assert_eq!(open_name(&app), "Vespers");
+    assert!(saved_names(&app).contains(&"Vespers".to_string()));
+    assert!(app.program.menu.is_none());
+}
+
+fn renaming() -> App {
+    let mut app = app();
+    let _ = app.update(v(ProgramMsg::RenameStart));
+    let _ = app.update(v(ProgramMsg::RenameEdit("Vespers".into())));
+    app
+}
+
+#[test]
+fn a_click_outside_the_rename_field_saves_the_name() {
+    let mut app = renaming();
+    let mut ui = Simulator::new(app.view_operator());
+    ui.point_at((900.0, 500.0));
+    let _ = ui.simulate(iced_test::simulator::click());
+    let msgs: Vec<Msg> = ui.into_messages().collect();
+    drain(&mut app, msgs);
+    assert_eq!(saved_names(&app), ["Vespers"]);
+    assert!(app.program.menu.is_none());
+}
+
+#[test]
+fn a_click_in_the_rename_field_keeps_the_rename() {
+    let mut app = renaming();
+    let mut ui = Simulator::new(app.view_operator());
+    ui.click(iced_test::selector::id(sda_app::state::program::RENAME_ID))
+        .expect("the rename field");
+    let msgs: Vec<Msg> = ui.into_messages().collect();
+    drain(&mut app, msgs);
+    let menu = app.program.menu.as_ref().expect("the rename runs");
+    assert_eq!(menu.rename.as_deref(), Some("Vespers"));
 }

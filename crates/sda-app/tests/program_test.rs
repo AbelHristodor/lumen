@@ -885,3 +885,47 @@ fn cmd_backspace_asks_then_clears_and_backspace_removes_one() {
     let _ = app.update(cmd);
     assert!(app.program.deck.is_empty());
 }
+
+fn enter() -> Msg {
+    use iced::keyboard::{Key, Modifiers, key::Named};
+    press(Key::Named(Named::Enter), Modifiers::empty()).expect("Enter")
+}
+
+#[test]
+fn enter_with_the_clear_dialog_open_clears_and_puts_nothing_live() {
+    let mut app = abc();
+    let _ = app.update(v(ProgramMsg::Select(1)));
+    let _ = app.update(v(ProgramMsg::Clear));
+    let _ = app.update(enter());
+    assert!(app.program.deck.is_empty());
+    assert!(!app.program.confirm_clear);
+    assert_ne!(app.live.present.source, Source::Program, "no live");
+}
+
+#[test]
+fn enter_with_the_clear_dialog_closed_goes_live() {
+    let mut app = abc();
+    let _ = app.update(v(ProgramMsg::Select(1)));
+    let _ = app.update(enter());
+    assert_eq!(app.live.present.source, Source::Program);
+    assert_eq!(app.program.deck.len(), 3);
+}
+
+#[test]
+fn escape_with_the_clear_dialog_open_keeps_the_list() {
+    let mut app = abc();
+    let _ = app.update(v(ProgramMsg::Clear));
+    let _ = app.update(Msg::Clear);
+    assert!(!app.program.confirm_clear);
+    assert_eq!(app.program.deck.len(), 3);
+    let _ = app.update(enter());
+    assert_eq!(app.program.deck.len(), 3, "Enter keeps the list");
+}
+
+#[test]
+fn the_clear_button_of_the_dialog_shows_the_enter_pill() {
+    let mut app = abc();
+    let _ = app.update(v(ProgramMsg::Clear));
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find("↵").is_ok());
+}

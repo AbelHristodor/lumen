@@ -78,6 +78,7 @@ pub fn show(app: &App) -> Element<'_, Msg> {
         .into();
     let mut layers = stack![page];
     if let Some(r) = results_card(app) {
+        layers = layers.push(outside(CTRL_H + 8.0, HEAD_W, ProgramMsg::ResultsClose));
         layers = layers.push(at_header(r, CTRL_H * 2.0 + 8.0 + 6.0));
     }
     if let Some(m) = v.menu.as_ref().filter(|m| m.rename.is_none()) {
@@ -86,10 +87,32 @@ pub fn show(app: &App) -> Element<'_, Msg> {
                 .on_press(p(ProgramMsg::MenuToggle)),
         );
     }
+    if v.menu.as_ref().is_some_and(|m| m.rename.is_some()) {
+        let w = HEAD_W - 2.0 * CTRL_H - 16.0;
+        layers = layers.push(outside(0.0, w, ProgramMsg::RenameDone));
+    }
     if v.confirm_clear {
         layers = layers.push(clear_dialog(app));
     }
     layers.into()
+}
+
+/// A click layer that sends `msg` on a click anywhere but a hole of width
+/// `w` and height `CTRL_H` on the header, `top` below its top.
+fn outside<'a>(top: f32, w: f32, msg: ProgramMsg) -> Element<'a, Msg> {
+    let hit =
+        |w: Length, h: Length| mouse_area(space().width(w).height(h)).on_press(p(msg.clone()));
+    let band = Length::Fixed(CTRL_H);
+    column![
+        hit(Fill, Length::Fixed(ui_theme::SPACING + top)),
+        row![
+            hit(Length::Fixed(2.0 * ui_theme::SPACING), band),
+            space().width(w).height(band),
+            hit(Fill, band),
+        ],
+        hit(Fill, Fill),
+    ]
+    .into()
 }
 
 fn p(m: ProgramMsg) -> Msg {
@@ -252,7 +275,14 @@ fn ask_buttons<'a>(
         .padding([0, 12])
         .style(ui_theme::outline_button)
         .on_press(p(cancel));
-    let go = button(body(Some((glyph, 14.0)), label, 13.0, true, None))
+    let mut go_body = row![body(Some((glyph, 14.0)), label, 13.0, true, None)]
+        .spacing(8)
+        .align_y(Alignment::Center);
+    // Only the Clear dialog takes Enter.
+    if matches!(msg, ProgramMsg::Clear) {
+        go_body = go_body.push(hint::key("↵"));
+    }
+    let go = button(go_body)
         .height(32)
         .padding([0, 12])
         .style(ui_theme::danger_button)

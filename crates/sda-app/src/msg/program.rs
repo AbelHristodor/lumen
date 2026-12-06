@@ -111,6 +111,8 @@ pub enum ProgramMsg {
     Query(String),
     /// Add the add box result at this index.
     ResultPick(usize),
+    /// A click outside the add box and its results. It closes them and keeps the text.
+    ResultsClose,
     /// Make this library, by name, the current hymnal of the add box and the Hymns tab.
     AddHymnal(String),
     /// Move the current hymnal to the next library, wrapping at the end.

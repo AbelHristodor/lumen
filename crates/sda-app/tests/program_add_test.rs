@@ -719,3 +719,38 @@ fn the_stored_preview_follows_the_highlight() {
     let _ = app.update(Msg::Clear);
     assert_eq!(app.program.add.preview, None);
 }
+
+#[test]
+fn an_outside_click_closes_the_results_and_keeps_the_text() {
+    let mut app = abc();
+    query(&mut app, "150");
+    assert!(program::results_shown(&app));
+    let _ = app.update(v(ProgramMsg::ResultsClose));
+    assert!(!program::results_shown(&app), "the results close");
+    assert_eq!(app.program.add.query, "150", "the text stays");
+}
+
+#[test]
+fn a_click_on_the_preview_closes_the_results() {
+    let mut app = app();
+    query(&mut app, "150");
+    let mut ui = Simulator::new(app.view_operator());
+    ui.point_at((900.0, 500.0));
+    let _ = ui.simulate(iced_test::simulator::click());
+    let msgs: Vec<Msg> = ui.into_messages().collect();
+    drain(&mut app, msgs);
+    assert!(!program::results_shown(&app));
+    assert_eq!(app.program.add.query, "150");
+}
+
+#[test]
+fn a_click_in_the_add_box_keeps_the_results() {
+    let mut app = app();
+    query(&mut app, "150");
+    let mut ui = Simulator::new(app.view_operator());
+    ui.click(selector::id(sda_app::view::program::ADD_ID))
+        .expect("the add box");
+    let msgs: Vec<Msg> = ui.into_messages().collect();
+    drain(&mut app, msgs);
+    assert!(program::results_shown(&app));
+}
