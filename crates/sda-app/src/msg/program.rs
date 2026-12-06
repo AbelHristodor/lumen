@@ -1,9 +1,10 @@
-//! Videos tab messages. Owned by the Videos tab task.
+//! Program tab messages.
 
 use crate::msg::present::Bitmap;
 use image::RgbaImage;
-use sda_core::downloader::{DownloadEvent, Probe};
+use sda_core::bible::Bible;
 use sda_core::model::Slide;
+use sda_core::program::{Point, Screen};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,24 +17,17 @@ pub struct LoadedImage {
 }
 
 #[derive(Debug, Clone)]
-pub enum VideosMsg {
-    Url(String),
-    Fetch,
-    Probed(Result<Probe, String>),
-    /// Thumbnail bytes fetched after a probe. `None` when the fetch failed.
-    Thumbnail(Option<Vec<u8>>),
-    Quality(String),
-    ChooseFolder,
-    FolderChosen(Option<PathBuf>),
-    Download,
-    Event(DownloadEvent),
-    /// The download event stream closed. Only meaningful while downloading.
-    Ended,
-    Reveal(PathBuf),
+pub enum ProgramMsg {
     /// Open the picker for files to add to the deck.
     Add,
     /// Files and folders to add, from the picker or a drop.
     FilesChosen(Vec<PathBuf>),
+    /// Add one point after the selected row.
+    AddPoint(Point),
+    /// A Bible version the points need, by code, or why it did not load.
+    BibleLoaded(String, Result<Arc<Bible>, String>),
+    /// Show this page of the selected point. On the live point the live slide follows.
+    PreviewPage(usize),
     Select(usize),
     /// The left button went down on a row. Selects it and starts a drag.
     Press(usize),
@@ -49,10 +43,14 @@ pub enum VideosMsg {
     MoveSelected(i32),
     Remove(usize),
     RemoveSelected,
+    /// Put the last removed point back where it was.
+    Undo,
+    /// Hide the toast when `seq` is still the latest toast.
+    ToastGone(u64),
     /// Empty the deck. The first press asks, the second clears.
     Clear,
-    /// Send the deck live starting at this item.
-    PresentFrom(usize),
+    /// Put this item live as its own presentation.
+    GoLiveAt(usize),
     /// The decoded image of the item with this id.
     ImageLoaded(u64, Result<LoadedImage, String>),
     /// Duration and one frame of the video with this id. A sound has no frame.
@@ -84,6 +82,43 @@ pub enum VideosMsg {
     MusicTick,
     /// Unload the music. The sound stops and its row stays in the deck.
     MusicClose,
-    /// Send the deck live starting at the selected item.
-    Present,
+    /// Put the selected item live.
+    GoLive,
+    /// What the projector shows while the selected sound point plays. Saved.
+    Screen(Screen),
+    /// Go live on the next point after the live point.
+    NextPoint,
+    /// Go live on the point before the live point.
+    PrevPoint,
+    /// Open or close the program menu.
+    MenuToggle,
+    /// The menu filter text.
+    MenuFilter(String),
+    /// Move the menu cursor by rows.
+    MenuMove(i32),
+    /// Open the program at this index of `programs`.
+    Switch(usize),
+    /// Create an empty program, open it and start its rename.
+    New,
+    RenameStart,
+    RenameEdit(String),
+    /// Keep the edited name. A blank one keeps the old name.
+    RenameDone,
+    /// Ask before the open program is deleted.
+    DeleteAsk,
+    DeleteConfirm,
+    /// The add box text.
+    Query(String),
+    /// Add the add box result at this index.
+    ResultPick(usize),
+    /// A click outside the add box and its results. It closes them and keeps the text.
+    ResultsClose,
+    /// Make this library, by name, the current hymnal of the add box and the Hymns tab.
+    AddHymnal(String),
+    /// Move the current hymnal to the next library, wrapping at the end.
+    NextHymnal,
+    /// Point the missing row at a new file, or find a new hymn or reference for it.
+    Locate(usize),
+    /// The file picked for the item with this id, `None` when the dialog was closed.
+    Located(u64, Option<PathBuf>),
 }

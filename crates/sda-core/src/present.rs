@@ -13,8 +13,8 @@ pub enum Source {
         version: String,
         reference: String,
     },
-    /// The media deck of the Media tab.
-    Deck,
+    /// One point of the open program.
+    Program,
     #[default]
     None,
 }
@@ -27,10 +27,13 @@ pub struct Presentation {
     pub index: usize,
     pub blank: bool,
     pub source: Source,
+    /// The deck item id that put this live.
+    pub point: Option<u64>,
 }
 
 impl Presentation {
-    /// Load new content. Resets to the first slide and unblanks.
+    /// Load new content. Resets to the first slide, unblanks and clears
+    /// the point.
     pub fn load(
         &mut self,
         title: String,
@@ -42,6 +45,7 @@ impl Presentation {
         self.subtitle = subtitle;
         self.slides = slides;
         self.source = source;
+        self.point = None;
         self.index = 0;
         self.blank = false;
     }

@@ -111,7 +111,7 @@ fn escape_clears_and_cmd_period_stops() {
             esc,
             event::Status::Ignored,
             window::Id::unique(),
-            Tab::Present
+            Tab::Hymns
         ),
         Some(Msg::Clear)
     ));
@@ -306,7 +306,7 @@ fn video_size_is_the_largest_output() {
     let mut app = preset_app();
     app.displays[2].rect = (3360, 0, 3840, 2160);
     app.core.cfg.output_presets[0].screens[1] = app.displays[2].screen_ref();
-    assert_eq!(sda_app::state::videos::projector_size(&app), (3840, 2160));
+    assert_eq!(sda_app::state::program::projector_size(&app), (3840, 2160));
 }
 
 #[test]

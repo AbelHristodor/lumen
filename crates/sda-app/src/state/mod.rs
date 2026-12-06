@@ -1,9 +1,10 @@
 pub mod bible;
 pub mod core;
+pub mod downloads;
 pub mod hymnals;
 pub mod live;
 pub mod present;
+pub mod program;
 pub mod projector;
 pub mod settings;
 pub mod themes;
-pub mod videos;

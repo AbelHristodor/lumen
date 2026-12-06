@@ -38,7 +38,7 @@ search box. Type `plecati`, press Enter, and *Plecaţi-vă* is on the wall.
   `plecati` finds *Plecaţi-vă*.
 - Nine hymnals to download, eight Romanian and one Italian. The first start
   downloads the hymnal for your language when there is one. Add or remove
-  hymnals in the Hymnals dialog of the Present tab.
+  hymnals in the Hymnals dialog of the Hymns tab.
 - Pick the hymnal to browse above the search box. Search covers every
   hymnal, or only the current one.
 - Hymnals keep themselves up to date. Lumen checks them at every start, and
@@ -60,13 +60,22 @@ search box. Type `plecati`, press Enter, and *Plecaţi-vă* is on the wall.
 - Put up to three versions on one slide. Each version starts on its own line.
 - The last 50 passages you presented stay in a history list.
 
-### Photos, videos, sounds and slides
+### The program
 
-- Drop photos, videos and `.pptx` files on the window. Drag them into order
-  and present them with the same keys as a hymn.
-- Drop a sound file and select it to play music under hymns and verses. Its
-  player sits in the Live strip on every tab.
-- Save a YouTube video to a folder. Paste the link and pick a quality.
+- Build the whole service as one list on the Program tab: hymns, Bible
+  verses, photos, videos, `.pptx` files and sound files. Every point is one
+  click or one key away.
+- Type a hymn number, a title, a Bible reference or a file name into the
+  add box and press Enter. Drop files on the window. The Hymns and Bible
+  tabs have an Add to program button.
+- Programs are saved. Keep one for each service and switch between them.
+- Next point puts the following point live from any tab.
+- A sound point plays when it goes live. The screen goes black, stays as it
+  is or shows the theme background. Its player sits in the Live strip on
+  every tab.
+- A point whose file is gone shows a warning. Point it at the new file.
+- Save a YouTube video to a folder in Settings. Paste the link and pick a
+  quality. Then add it to the program.
 
 ### On the screen
 
@@ -93,13 +102,11 @@ search box. Type `plecati`, press Enter, and *Plecaţi-vă* is on the wall.
 
 ## Screenshots
 
-![Present tab](docs/screenshots/present.png)
+![Hymns tab](docs/screenshots/present.png)
 
 ![Bible tab](docs/screenshots/bible.png)
 
 ![Themes tab](docs/screenshots/themes.png)
-
-![Media tab](docs/screenshots/videos.png)
 
 ![Settings tab](docs/screenshots/settings.png)
 
@@ -143,7 +150,7 @@ release page.
 
 ## Using it
 
-1. Open the Present tab. The first start downloads the hymnal for your
+1. Open the Hymns tab. The first start downloads the hymnal for your
    language when there is one. To get another, click the cog above the
    search box and download it in the Hymnals dialog.
 2. Type in the search box. Up and Down move the selection.
@@ -153,6 +160,8 @@ release page.
 5. For a verse, open the Bible tab. The first time, download a version
    there. Type a reference like `Ps 23`, select the verses and click
    **Present**.
+6. For a whole service, open the Program tab. Add each point in order.
+   On the day press Cmd/Ctrl+Right to put the next point live.
 
 These keys cover most of a service. They do nothing while a text field has
 focus.
@@ -161,6 +170,7 @@ focus.
 |---|---|
 | Enter | go live with the preview |
 | Left / Right | previous or next slide |
+| Cmd/Ctrl+Left / Right | previous or next point of the program |
 | 1..9 | jump to slide N |
 | B | blank the screen |
 | Space | pause a live video, else next slide |

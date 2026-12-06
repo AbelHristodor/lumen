@@ -289,7 +289,7 @@ fn left_release_anywhere_ends_the_drag() {
         iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
         event::Status::Captured,
         window::Id::unique(),
-        Tab::Present,
+        Tab::Hymns,
     );
     assert!(matches!(release, Some(Msg::Bible(BibleMsg::Release))));
     let mut app = app();
@@ -307,7 +307,7 @@ fn a_tab_change_ends_a_verse_drag() {
     app.bible.chapter = 3;
     let _ = app.update(Msg::Bible(BibleMsg::Press(3)));
     assert!(app.bible.dragging);
-    let _ = app.update(Msg::Tab(Tab::Videos));
+    let _ = app.update(Msg::Tab(Tab::Program));
     assert!(!app.bible.dragging);
 }
 

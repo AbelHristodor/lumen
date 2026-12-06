@@ -3,9 +3,10 @@
 //! and history.
 
 use crate::app::App;
-use crate::msg::{Msg, PresentMsg, ThemesMsg};
+use crate::msg::{Msg, PresentMsg, ProgramMsg, ThemesMsg};
 use crate::shortcuts::Action;
 use crate::state::present::{self as st, MAX_THUMBS};
+use crate::state::program;
 use crate::ui_theme::{self, SPACING};
 use crate::view::hymnals;
 use crate::view::shell::shorten;
@@ -23,23 +24,29 @@ use sda_core::model::Hymn;
 
 pub use crate::state::present::SEARCH_ID;
 
+/// Container id of the add button of result row `pos`.
+pub fn add_id(pos: usize) -> String {
+    format!("hymn-add-{pos}")
+}
+
 const LEFT_WIDTH: f32 = 320.0;
 const RIGHT_WIDTH: f32 = 280.0;
 /// Every result row has this height so the list reads as a grid.
-const ROW_H: f32 = 36.0;
+const ROW_H: f32 = 38.0;
 /// Longest title in a result row before the ellipsis.
 const TITLE_CHARS: usize = 28;
 /// Longest library tag on a result row. A folder name can be any length.
 const TAG_CHARS: usize = 14;
 /// Longest title in a history row before the ellipsis. The row has about
-/// 190 px for it at `RIGHT_WIDTH`.
-const HISTORY_TITLE_CHARS: usize = 26;
+/// 137 px for it at `RIGHT_WIDTH`.
+const HISTORY_TITLE_CHARS: usize = 18;
 const THUMB: (f32, f32) = (128.0, 72.0);
 /// Inset between the tile border and the slide, so the border shows.
 const THUMB_PAD: f32 = 3.0;
 const THEME_THUMB: (f32, f32) = (96.0, 54.0);
 /// Theme rows shown before the picker scrolls.
 const THEME_ROWS: f32 = 6.0;
+const THEME_ROWS_ASKING: f32 = 3.0;
 const THEME_ROW_H: f32 = THEME_THUMB.1 + 12.0;
 /// Scrollbar width plus margin, so the search box ends where rows end.
 const SCROLL_GUTTER: f32 = 10.0;
@@ -109,7 +116,13 @@ fn search_panel(app: &App) -> Element<'_, Msg> {
                     .and_then(|l| l.abbreviation.as_deref())
                     .unwrap_or(hymn.library.as_str())
             });
-            list = list.push(hymn_row(hymn, p.selected == Some(pos), tag, pos));
+            list = list.push(hymn_row(
+                hymn,
+                p.selected == Some(pos),
+                tag,
+                pos,
+                &app.core.strings.program_add_to,
+            ));
         }
     }
     let results = scrollable(container(list).padding(iced::Padding::ZERO.right(SCROLL_GUTTER)))
@@ -137,39 +150,73 @@ fn hymn_row<'a>(
     selected: bool,
     tag: Option<&'a str>,
     pos: usize,
+    add_label: &'a str,
 ) -> Element<'a, Msg> {
     let number = text(hymn.number.clone().unwrap_or_default())
-        .size(14)
+        .size(15)
         .font(ui_theme::BOLD)
-        .width(44);
-    // The title takes what the number and the tag leave and is cut there.
-    // A count of chars alone cannot do that, since letters differ in width.
+        .width(40)
+        .wrapping(text::Wrapping::None);
+    // The title takes what the number, the tag and the button leave and is cut there.
     let title = container(
         text(shorten(&hymn.title, TITLE_CHARS))
-            .size(14)
+            .size(15)
             .wrapping(text::Wrapping::None),
     )
     .width(Fill)
     .clip(true);
     let mut line = row![number, title]
-        .spacing(4)
+        .spacing(10)
         .height(Fill)
         .align_y(Alignment::Center);
     if let Some(tag) = tag {
         line = line.push(
-            text(shorten(tag, TAG_CHARS))
-                .size(11)
-                .color(ui_theme::palette().muted)
-                .wrapping(text::Wrapping::None),
+            container(
+                text(shorten(tag, TAG_CHARS))
+                    .size(10)
+                    .font(ui_theme::BOLD)
+                    .wrapping(text::Wrapping::None),
+            )
+            .padding([3, 6])
+            .style(ui_theme::source_tag),
         );
     }
-    button(line)
+    let open = button(line)
         .height(ROW_H)
-        .padding([0, 10])
+        .padding(iced::Padding::from([0, 4]).left(10))
         .width(Fill)
-        .style(ui_theme::list_row(selected))
-        .on_press(Msg::Select(pos))
-        .into()
+        .style(ui_theme::pick_row(false))
+        .on_press(Msg::Select(pos));
+    let add = button(container(icon::icon(Icon::ListPlus, 16.0)).center(Fill))
+        .width(28)
+        .height(28)
+        .padding(0)
+        .style(ui_theme::bare_button)
+        .on_press(Msg::Program(ProgramMsg::AddPoint(program::hymn_point(
+            hymn,
+        ))));
+    let k = crate::shortcuts::hint(Action::AddToProgram);
+    let add = tooltip(
+        add,
+        container(text(format!("{add_label}  {k}")).size(12))
+            .padding(6)
+            .style(ui_theme::card),
+        tooltip::Position::Left,
+    );
+    // The selection fill spans the add button too, so the row reads as one.
+    container(
+        row![open, container(add).id(add_id(pos))]
+            .spacing(4)
+            .height(ROW_H)
+            .align_y(Alignment::Center),
+    )
+    .padding(iced::Padding::ZERO.right(4))
+    .style(move |_| container::Style {
+        background: selected.then(|| ui_theme::palette().selection.into()),
+        border: iced::Border::default().rounded(ui_theme::RADIUS - 2.0),
+        ..container::Style::default()
+    })
+    .into()
 }
 
 /// Height the preview card needs besides the slide: heading, thumbnail
@@ -303,16 +350,25 @@ fn actions(app: &App) -> Element<'_, Msg> {
     let s = &app.core.strings;
     let p = &app.present;
     let selected = st::selected_hymn(app).map(|(_, h)| h);
-    let go_live = button(labeled(
+    let go_live = button(button_body(
         Some(Icon::Play),
         &s.go_live,
-        14.0,
         Some(Action::Present),
     ))
-    .padding([9, 18])
+    .height(36)
+    .padding([0, 14])
     .style(ui_theme::accent_button)
     .on_press_maybe(selected.map(|_| Msg::GoLiveAt(p.preview_slide)));
-    let mut actions = row![go_live].spacing(SPACING).align_y(Alignment::Center);
+    let add = button(button_body(
+        Some(Icon::ListPlus),
+        &s.program_add_to,
+        Some(Action::AddToProgram),
+    ))
+    .height(36)
+    .padding([0, 14])
+    .style(ui_theme::outline_button)
+    .on_press_maybe(selected.map(|_| Msg::AddToProgram));
+    let mut actions = row![go_live, add].spacing(8).align_y(Alignment::Center);
     if p.as_is_busy {
         actions = actions.push(
             container(text(&s.status_rendering).size(12))
@@ -325,7 +381,8 @@ fn actions(app: &App) -> Element<'_, Msg> {
         let on = st::as_is_on(app, hymn);
         let toggle = toggler(on)
             .label(s.original.as_str())
-            .text_size(13)
+            .size(18)
+            .text_size(14)
             .on_toggle(|b| Msg::Present(crate::msg::PresentMsg::AsIsToggle(b)));
         actions = actions.push(tooltip(
             toggle,
@@ -394,20 +451,67 @@ fn side_panel(app: &App) -> Element<'_, Msg> {
         column![
             ui_theme::section_label(&s.theme_label),
             container(scrollable(themes).height(Shrink))
-                .max_height(THEME_ROWS * (THEME_ROW_H + 2.0)),
+                // While History asks, the theme list gives it room.
+                .max_height(
+                    if app.present.history_clear {
+                        THEME_ROWS_ASKING
+                    } else {
+                        THEME_ROWS
+                    } * (THEME_ROW_H + 2.0),
+                ),
         ]
         .spacing(SPACING),
     )
     .width(Fill);
 
-    let mut rows = column![].spacing(2);
+    let n = app.core.history.len();
+    let count = if n == 1 {
+        s.history_one_hymn.clone()
+    } else {
+        s.history_hymns_fmt.replace("{}", &n.to_string())
+    };
+    let history_card = history_card(
+        &s.history,
+        s,
+        n,
+        count,
+        app.present.history_clear,
+        [
+            PresentMsg::HistoryClearAsk,
+            PresentMsg::HistoryClearConfirm,
+            PresentMsg::HistoryClearCancel,
+        ]
+        .map(Msg::Present),
+        move || hymn_history(app),
+    );
+    column![theme_card, history_card]
+        .spacing(SPACING)
+        .height(Fill)
+        .into()
+}
+
+/// Container id of the trash button of the History card.
+pub const HISTORY_CLEAR_ID: &str = "history-clear";
+/// Container id of the button that confirms the clear.
+pub const HISTORY_CONFIRM_ID: &str = "history-clear-confirm";
+/// Container id of the button that keeps the history.
+pub const HISTORY_CANCEL_ID: &str = "history-clear-cancel";
+
+/// The History list of the Hymns tab, or its empty line.
+fn hymn_history(app: &App) -> Element<'_, Msg> {
+    let s = &app.core.strings;
     if app.core.history.is_empty() {
-        rows = rows.push(
+        return container(
             text(&s.history_empty)
                 .size(13)
-                .color(ui_theme::palette().muted),
-        );
+                .color(ui_theme::palette().muted)
+                .center(),
+        )
+        .center(Fill)
+        .into();
     }
+    let now = sda_core::history::unix_now();
+    let mut rows = column![].spacing(2);
     for e in &app.core.history {
         let indexed = app
             .core
@@ -420,42 +524,199 @@ fn side_panel(app: &App) -> Element<'_, Msg> {
             ui_theme::palette().muted
         };
         let line = row![
-            text(e.number.clone().unwrap_or_default())
+            text(shorten(&e.number.clone().unwrap_or_default(), 5))
                 .size(13)
                 .font(ui_theme::BOLD)
                 .color(color)
-                .width(44),
-            text(shorten(&e.title, HISTORY_TITLE_CHARS))
-                .size(13)
-                .color(color)
-                .width(Fill)
+                .width(34)
+                .wrapping(text::Wrapping::None),
+            container(
+                text(shorten(&e.title, HISTORY_TITLE_CHARS))
+                    .size(13)
+                    .color(color)
+                    .wrapping(text::Wrapping::None)
+            )
+            .width(Fill)
+            .clip(true),
+            text(st::relative_time(s, e.opened_at, now))
+                .size(11)
+                .color(ui_theme::palette().muted)
                 .wrapping(text::Wrapping::None),
         ]
-        .spacing(4)
+        .spacing(8)
         .height(Fill)
         .align_y(Alignment::Center);
         rows = rows.push(
             button(line)
-                .height(ROW_H)
-                .padding([0, 8])
+                .height(34)
+                .padding(iced::Padding::from([0, 6]).left(8))
                 .width(Fill)
-                .style(ui_theme::list_row(false))
+                .style(ui_theme::pick_row(false))
                 .on_press_maybe(
                     indexed.then(|| Msg::Present(PresentMsg::OpenHistory(e.path.clone()))),
                 ),
         );
     }
-    let history_card = card(
-        column![
-            ui_theme::section_label(&s.history),
-            scrollable(rows).height(Fill)
-        ]
-        .spacing(SPACING),
-    )
-    .width(Fill)
-    .height(Fill);
-    column![theme_card, history_card]
-        .spacing(SPACING)
+    scrollable(container(rows).padding(iced::Padding::ZERO.right(SCROLL_GUTTER)))
         .height(Fill)
         .into()
+}
+
+/// A button body: an icon, the label and the key pill of `action`,
+/// centered in the height of the button.
+pub(crate) fn button_body<'a>(
+    glyph: Option<Icon>,
+    label: &str,
+    action: Option<Action>,
+) -> Element<'a, Msg> {
+    container(labeled(glyph, label, 14.0, action))
+        .center_y(Fill)
+        .into()
+}
+
+/// Height the History card content needs to show its header over the
+/// confirm block. Below it the block shows alone.
+const HISTORY_ASK_H: f32 = 28.0 + 8.0 + 72.0;
+/// Below this width the confirm buttons stack.
+const HISTORY_NARROW_W: f32 = 320.0;
+
+/// The History card on both tabs: the caption, the count and the trash
+/// button over the list. While it asks, the confirm block sits between
+/// them. `count` is the count label, `msgs` is ask, confirm, cancel.
+pub(crate) fn history_card<'a>(
+    caption: &'a str,
+    s: &'a sda_core::i18n::Strings,
+    n: usize,
+    count: String,
+    asking: bool,
+    msgs: [Msg; 3],
+    list: impl Fn() -> Element<'a, Msg> + 'a,
+) -> Element<'a, Msg> {
+    let content = responsive(move |size| {
+        let [ask, confirm, cancel] = msgs.clone();
+        // A narrow card stacks the two buttons so neither label is cut.
+        let narrow = size.width < HISTORY_NARROW_W;
+        let block = asking.then(|| confirm_block(s, &count, confirm, cancel, narrow));
+        let need = HISTORY_ASK_H + if narrow { 38.0 } else { 0.0 };
+        match block {
+            // A short card keeps the question and its buttons whole.
+            Some(b) if size.height < need => b,
+            block => {
+                let mut col = column![history_head(caption, s, n, &count, asking, ask)].spacing(8);
+                if let Some(b) = block {
+                    col = col.push(b);
+                }
+                col.push(list()).into()
+            }
+        }
+    });
+    card(content).width(Fill).height(Fill).into()
+}
+
+fn history_head<'a>(
+    caption: &'a str,
+    s: &'a sda_core::i18n::Strings,
+    n: usize,
+    count: &str,
+    asking: bool,
+    ask: Msg,
+) -> Element<'a, Msg> {
+    let muted = ui_theme::palette().muted;
+    let mut head = row![ui_theme::section_label(caption).width(Fill)]
+        .spacing(8)
+        .align_y(Alignment::Center);
+    if n > 0 {
+        let trash = button(container(icon::icon(Icon::Trash, 15.0)).center(Fill))
+            .width(28)
+            .height(28)
+            .padding(0)
+            .style(ui_theme::bare_button)
+            .on_press_maybe((!asking).then_some(ask));
+        let trash = tooltip(
+            trash,
+            container(text(&s.history_clear).size(12))
+                .padding(6)
+                .style(ui_theme::card),
+            tooltip::Position::Left,
+        );
+        head = head
+            .push(
+                text(count.to_string())
+                    .size(12)
+                    .color(muted)
+                    .wrapping(text::Wrapping::None),
+            )
+            .push(container(trash).id(HISTORY_CLEAR_ID));
+    }
+    container(head).height(28).center_y(28).into()
+}
+
+/// The question before a history clear with Cancel and Clear history.
+fn confirm_block<'a>(
+    s: &'a sda_core::i18n::Strings,
+    count: &str,
+    confirm: Msg,
+    cancel: Msg,
+    narrow: bool,
+) -> Element<'a, Msg> {
+    // A stacked button fills the width and centers its label.
+    let fit = |c: container::Container<'a, Msg>| {
+        let c = c.center_y(Fill);
+        if narrow { c.center_x(Fill) } else { c }
+    };
+    let keep = button(fit(container(labeled(
+        None,
+        &s.cancel,
+        14.0,
+        Some(Action::Clear),
+    ))))
+    .height(30)
+    .padding([0, 12])
+    .style(ui_theme::outline_button)
+    .on_press(cancel);
+    let clear = button(fit(container(
+        row![
+            icon::icon(Icon::Trash, 14.0),
+            text(&s.history_clear)
+                .size(13)
+                .font(ui_theme::BOLD)
+                .wrapping(text::Wrapping::None),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
+    )))
+    .height(30)
+    .padding([0, 12])
+    .style(ui_theme::danger_button)
+    .on_press(confirm);
+    let buttons: Element<'a, Msg> = if narrow {
+        column![
+            container(clear.width(Fill)).id(HISTORY_CONFIRM_ID),
+            container(keep.width(Fill)).id(HISTORY_CANCEL_ID),
+        ]
+        .spacing(8)
+        .into()
+    } else {
+        row![
+            space::horizontal(),
+            container(keep).id(HISTORY_CANCEL_ID),
+            container(clear).id(HISTORY_CONFIRM_ID),
+        ]
+        .spacing(8)
+        .into()
+    };
+    container(
+        column![
+            text(shorten(&s.history_clear_ask_fmt.replace("{}", count), 60))
+                .size(13)
+                .font(ui_theme::BOLD),
+            buttons,
+        ]
+        .spacing(8),
+    )
+    .padding(8)
+    .width(Fill)
+    .clip(true)
+    .style(ui_theme::confirm_block)
+    .into()
 }

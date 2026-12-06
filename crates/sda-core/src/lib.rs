@@ -14,6 +14,7 @@ pub mod model;
 pub mod overrides;
 pub mod pptx;
 pub mod present;
+pub mod program;
 pub mod refresh;
 pub mod resolve;
 pub mod search;

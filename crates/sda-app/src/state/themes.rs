@@ -624,9 +624,10 @@ fn sync_preview(app: &mut App) -> Task<Msg> {
 fn apply_live(app: &mut App, theme: Theme) -> Task<Msg> {
     app.core.set_active_theme(theme.clone());
     app.live.set_theme(theme);
+    let points = crate::state::program::refresh_bibles(app);
     app.live.adopt_video(&app.themes.preview);
     app.status.notice = None;
-    workers::background(BgTarget::Live, &mut app.live)
+    Task::batch([points, workers::background(BgTarget::Live, &mut app.live)])
 }
 
 fn tick_later() -> Task<Msg> {

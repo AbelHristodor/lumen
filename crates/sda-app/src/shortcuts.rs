@@ -4,9 +4,9 @@
 //! capture, so nothing fires while a text field has focus. Escape, modifier
 //! changes, and left button releases are forwarded before the captured
 //! check: Escape so it clears the Bible search while the field has focus,
-//! the others as `Msg::Modifiers` and a `Release` for the row drag of the tab.
+//! Cmd L on the Program tab so it works in the add box, the others as `Msg::Modifiers` and a `Release` for the row drag of the tab.
 
-use crate::msg::{BibleMsg, Msg, Tab, VideosMsg};
+use crate::msg::{BibleMsg, Msg, ProgramMsg, Tab};
 use iced::keyboard::key::Named;
 use iced::keyboard::{self, Key};
 use iced::{Event, event, window};
@@ -25,6 +25,9 @@ pub enum Action {
     /// Space. Pauses a live video, else the next slide.
     Space,
     Prev,
+    /// Go live on the next or the previous point of the program.
+    NextPoint,
+    PrevPoint,
     Blank,
     Jump,
     Up,
@@ -34,9 +37,21 @@ pub enum Action {
     ItemDown,
     /// Remove the selected deck item.
     Remove,
+    /// Bring back the last removed point.
+    Undo,
     AddFiles,
+    /// Open or close the program menu.
+    ProgramMenu,
+    NewProgram,
+    /// Rename the open program.
+    Rename,
+    /// Empty the open program. It asks first.
+    ClearProgram,
+    /// Move the add box to the next hymnal.
+    NextHymnal,
     PreviewPrev,
     PreviewNext,
+    AddToProgram,
     Sheet,
 }
 
@@ -53,23 +68,26 @@ enum KeyDef {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
     Everywhere,
-    /// The tabs with a list the arrows move in: Present and Media.
+    /// The tabs with a list the arrows move in: Program and Hymns.
     Lists,
-    /// The tabs whose preview steps with the bracket keys: Bible and Media.
+    /// The tabs whose preview steps with the bracket keys: Bible and Program.
     Preview,
-    Media,
-    /// The tabs that present content: Present, Bible, Media.
+    Program,
+    /// The tabs that present content: Program, Hymns, Bible.
     Content,
+    /// The tabs points come from: Hymns and Bible.
+    Sources,
 }
 
 impl Scope {
     fn covers(self, tab: Tab) -> bool {
         match self {
             Scope::Everywhere => true,
-            Scope::Lists => matches!(tab, Tab::Present | Tab::Videos),
-            Scope::Preview => matches!(tab, Tab::Bible | Tab::Videos),
-            Scope::Media => tab == Tab::Videos,
-            Scope::Content => matches!(tab, Tab::Present | Tab::Bible | Tab::Videos),
+            Scope::Lists => matches!(tab, Tab::Program | Tab::Hymns),
+            Scope::Preview => matches!(tab, Tab::Bible | Tab::Program),
+            Scope::Program => tab == Tab::Program,
+            Scope::Content => matches!(tab, Tab::Program | Tab::Hymns | Tab::Bible),
+            Scope::Sources => matches!(tab, Tab::Hymns | Tab::Bible),
         }
     }
 }
@@ -136,6 +154,18 @@ pub const TABLE: &[Shortcut] = &[
         false,
         Scope::Everywhere,
     ),
+    sc(
+        Action::NextPoint,
+        KeyDef::Named(Named::ArrowRight),
+        true,
+        Scope::Everywhere,
+    ),
+    sc(
+        Action::PrevPoint,
+        KeyDef::Named(Named::ArrowLeft),
+        true,
+        Scope::Everywhere,
+    ),
     sc(Action::Blank, KeyDef::Char("b"), false, Scope::Everywhere),
     sc(Action::Stop, KeyDef::Char("."), true, Scope::Everywhere),
     sc(
@@ -161,27 +191,44 @@ pub const TABLE: &[Shortcut] = &[
         Action::ItemUp,
         KeyDef::Named(Named::ArrowUp),
         true,
-        Scope::Media,
+        Scope::Program,
     ),
     sc(
         Action::ItemDown,
         KeyDef::Named(Named::ArrowDown),
         true,
-        Scope::Media,
+        Scope::Program,
     ),
     sc(
         Action::Remove,
         KeyDef::Named(Named::Delete),
         false,
-        Scope::Media,
+        Scope::Program,
     ),
     sc(
         Action::Remove,
         KeyDef::Named(Named::Backspace),
         false,
-        Scope::Media,
+        Scope::Program,
     ),
-    sc(Action::AddFiles, KeyDef::Char("i"), true, Scope::Media),
+    sc(
+        Action::ClearProgram,
+        KeyDef::Named(Named::Backspace),
+        true,
+        Scope::Program,
+    ),
+    sc(Action::Undo, KeyDef::Char("z"), true, Scope::Program),
+    sc(Action::AddFiles, KeyDef::Char("i"), true, Scope::Program),
+    sc(Action::ProgramMenu, KeyDef::Char("p"), true, Scope::Program),
+    sc(Action::NewProgram, KeyDef::Char("n"), true, Scope::Program),
+    sc(
+        Action::Rename,
+        KeyDef::Named(Named::F2),
+        false,
+        Scope::Program,
+    ),
+    // Not Option H: on macOS that types a letter into the focused field.
+    sc(Action::NextHymnal, KeyDef::Char("l"), true, Scope::Program),
     sc(
         Action::PreviewPrev,
         KeyDef::Char("["),
@@ -194,6 +241,12 @@ pub const TABLE: &[Shortcut] = &[
         false,
         Scope::Preview,
     ),
+    sc(
+        Action::AddToProgram,
+        KeyDef::Named(Named::Enter),
+        true,
+        Scope::Sources,
+    ),
     sc(Action::Sheet, KeyDef::Char("/"), true, Scope::Everywhere),
 ];
 
@@ -205,8 +258,8 @@ pub fn filter(event: Event, status: event::Status, _id: window::Id, tab: Tab) ->
     // A release can land outside every row. It must still end a drag. Both
     // messages do nothing when no drag runs.
     if let Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) = event {
-        return Some(if tab == Tab::Videos {
-            Msg::Videos(VideosMsg::Release)
+        return Some(if tab == Tab::Program {
+            Msg::Program(ProgramMsg::Release)
         } else {
             Msg::Bible(BibleMsg::Release)
         });
@@ -215,7 +268,11 @@ pub fn filter(event: Event, status: event::Status, _id: window::Id, tab: Tab) ->
         return None;
     };
     let escape = matches!(key, Key::Named(Named::Escape));
-    if status == event::Status::Captured && !escape {
+    // The next hymnal key works while the add box has the focus.
+    let hymnal = tab == Tab::Program
+        && modifiers.command()
+        && matches!(key.as_ref(), Key::Character(c) if c.eq_ignore_ascii_case("l"));
+    if status == event::Status::Captured && !escape && !hymnal {
         return None;
     }
     let cmd = modifiers.command();
@@ -253,28 +310,37 @@ pub fn message(action: Action, tab: Tab) -> Msg {
         Action::FocusSearch => Msg::FocusSearch,
         Action::Projector => Msg::ProjectorToggle,
         Action::Present if tab == Tab::Bible => Msg::Bible(BibleMsg::Present),
-        Action::Present if tab == Tab::Videos => Msg::Videos(VideosMsg::Present),
+        Action::Present if tab == Tab::Program => Msg::Program(ProgramMsg::GoLive),
         Action::Present => Msg::GoLive,
         Action::Clear => Msg::Clear,
         Action::Stop => Msg::LiveStop,
         Action::Next => Msg::LiveNext,
         Action::Space => Msg::LiveSpace,
         Action::Prev => Msg::LivePrev,
+        Action::NextPoint => Msg::Program(ProgramMsg::NextPoint),
+        Action::PrevPoint => Msg::Program(ProgramMsg::PrevPoint),
         Action::Blank => Msg::LiveBlank,
-        Action::Up if tab == Tab::Videos => Msg::Videos(VideosMsg::MoveSelection(-1)),
-        Action::Down if tab == Tab::Videos => Msg::Videos(VideosMsg::MoveSelection(1)),
+        Action::Up if tab == Tab::Program => Msg::Program(ProgramMsg::MoveSelection(-1)),
+        Action::Down if tab == Tab::Program => Msg::Program(ProgramMsg::MoveSelection(1)),
         Action::Up => Msg::MoveSelection(-1),
         Action::Down => Msg::MoveSelection(1),
-        Action::ItemUp => Msg::Videos(VideosMsg::MoveSelected(-1)),
-        Action::ItemDown => Msg::Videos(VideosMsg::MoveSelected(1)),
-        Action::Remove => Msg::Videos(VideosMsg::RemoveSelected),
-        Action::AddFiles => Msg::Videos(VideosMsg::Add),
-        Action::PreviewPrev if tab == Tab::Videos => Msg::Videos(VideosMsg::Step(-10)),
-        Action::PreviewNext if tab == Tab::Videos => Msg::Videos(VideosMsg::Step(10)),
+        Action::ItemUp => Msg::Program(ProgramMsg::MoveSelected(-1)),
+        Action::ItemDown => Msg::Program(ProgramMsg::MoveSelected(1)),
+        Action::Remove => Msg::Program(ProgramMsg::RemoveSelected),
+        Action::Undo => Msg::Program(ProgramMsg::Undo),
+        Action::AddFiles => Msg::Program(ProgramMsg::Add),
+        Action::ProgramMenu => Msg::Program(ProgramMsg::MenuToggle),
+        Action::NewProgram => Msg::Program(ProgramMsg::New),
+        Action::Rename => Msg::Program(ProgramMsg::RenameStart),
+        Action::ClearProgram => Msg::Program(ProgramMsg::Clear),
+        Action::NextHymnal => Msg::Program(ProgramMsg::NextHymnal),
+        Action::PreviewPrev if tab == Tab::Program => Msg::Program(ProgramMsg::Step(-10)),
+        Action::PreviewNext if tab == Tab::Program => Msg::Program(ProgramMsg::Step(10)),
         Action::PreviewPrev => Msg::Bible(BibleMsg::PreviewStep(-1)),
         Action::PreviewNext => Msg::Bible(BibleMsg::PreviewStep(1)),
+        Action::AddToProgram => Msg::AddToProgram,
         Action::Sheet => Msg::ToggleShortcuts,
-        Action::Tabs => Msg::Tab(Tab::Present),
+        Action::Tabs => Msg::Tab(Tab::Program),
         Action::Jump => Msg::LiveJump(1),
     }
 }
@@ -353,13 +419,21 @@ pub fn label(action: Action, s: &Strings) -> &str {
         Action::Next => &s.sc_next,
         Action::Space => &s.sc_space,
         Action::Prev => &s.sc_prev,
+        Action::NextPoint | Action::PrevPoint => &s.sc_next_point,
         Action::Blank => &s.sc_blank,
         Action::Jump => &s.sc_jump,
         Action::Up | Action::Down => &s.sc_move,
         Action::ItemUp | Action::ItemDown => &s.sc_item_move,
         Action::Remove => &s.sc_remove,
+        Action::Undo => &s.sc_undo,
         Action::AddFiles => &s.sc_add_files,
+        Action::ProgramMenu => &s.sc_program_menu,
+        Action::NewProgram => &s.sc_new_program,
+        Action::Rename => &s.sc_rename,
+        Action::ClearProgram => &s.sc_clear_program,
+        Action::NextHymnal => &s.sc_next_hymnal,
         Action::PreviewPrev | Action::PreviewNext => &s.sc_preview_step,
+        Action::AddToProgram => &s.sc_add_to_program,
         Action::Sheet => &s.sc_sheet,
     }
 }

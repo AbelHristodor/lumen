@@ -3,12 +3,13 @@
 
 use crate::app::App;
 use crate::displays;
-use crate::msg::{Msg, VideosMsg};
+use crate::msg::{Msg, ProgramMsg};
 use crate::shortcuts::Action;
+use crate::state::program::{self, music_player};
 use crate::state::projector::{self, Target};
-use crate::state::videos::music_player;
 use crate::ui_theme;
-use crate::view::videos::short_name;
+use crate::view::program::short_name;
+use crate::view::shell::shorten;
 use crate::widgets::hint::{labeled, labeled_end};
 use crate::widgets::icon::{Icon, icon};
 use crate::widgets::scene_view::{key, scene_view};
@@ -29,6 +30,10 @@ pub const MUSIC_CLOSE_ID: &str = "live-music-close";
 /// The strip row is this tall in every state, so the buttons never move.
 const ROW_H: f32 = 109.0;
 const DECK_W: f32 = 420.0;
+/// Longest live title and subtitle before the ellipsis. The info column
+/// clips as well when the window is narrow.
+const TITLE_CHARS: usize = 60;
+const SUB_CHARS: usize = 40;
 
 pub fn show(app: &App) -> Element<'_, Msg> {
     let s = &app.core.strings;
@@ -66,14 +71,27 @@ pub fn show(app: &App) -> Element<'_, Msg> {
         let mut sub = row![].spacing(0);
         if let Some(subtitle) = &live.present.subtitle {
             sub = sub
-                .push(one_line(text(subtitle.clone()).size(12).color(pal.muted)))
+                .push(one_line(
+                    text(shorten(subtitle, SUB_CHARS)).size(12).color(pal.muted),
+                ))
                 .push(one_line(text(" · ").size(12).color(pal.muted)));
         }
         sub = sub.push(one_line(text(counter).size(12).color(pal.muted)));
+        if let Some(i) = program::live_item(app) {
+            let place = s
+                .program_place_fmt
+                .replacen("{}", &(i + 1).to_string(), 1)
+                .replacen("{}", &app.program.deck.len().to_string(), 1);
+            sub = sub
+                .push(one_line(text(" · ").size(12).color(pal.muted)))
+                .push(one_line(text(place).size(12).color(pal.muted)));
+        }
         column![
-            container(one_line(text(live.present.title.clone()).size(15)))
-                .width(Fill)
-                .clip(true),
+            container(one_line(
+                text(shorten(&live.present.title, TITLE_CHARS)).size(15),
+            ))
+            .width(Fill)
+            .clip(true),
             container(sub).width(Fill).clip(true),
         ]
         .spacing(2)
@@ -114,6 +132,16 @@ pub fn show(app: &App) -> Element<'_, Msg> {
             labeled_end(Icon::ChevronRight, &s.next_slide, 13.0, Some(Action::Next)),
             when(Msg::LiveNext)
         ),
+        // Its own width, so Prev and Next share what is left.
+        button(labeled(
+            None,
+            &s.program_next_point,
+            13.0,
+            Some(Action::NextPoint)
+        ))
+        .padding([6, 10])
+        .style(ui_theme::ghost_button)
+        .on_press(Msg::Program(ProgramMsg::NextPoint)),
     ]
     .spacing(gap);
     let screen = row![
@@ -207,19 +235,19 @@ pub fn show(app: &App) -> Element<'_, Msg> {
 /// The music player at the foot of the info column. None until a sound
 /// is loaded and its player is open.
 fn music(app: &App) -> Option<Element<'_, Msg>> {
-    let (m, p) = (app.videos.music.as_ref()?, music_player(app)?);
+    let (m, p) = (app.program.music.as_ref()?, music_player(app)?);
     let pal = ui_theme::palette();
     let playing = p.state() == State::Playing;
     let dur = p.duration();
     // While dragging the bar shows the scrub value. The seek runs once on release.
     let shown = m.scrub.unwrap_or(p.position().as_secs_f32());
     let seek = slider(0.0..=dur.as_secs_f32().max(0.01), shown, |x| {
-        Msg::Videos(VideosMsg::MusicScrub(x))
+        Msg::Program(ProgramMsg::MusicScrub(x))
     })
-    .on_release(Msg::Videos(VideosMsg::MusicSeek(shown)))
+    .on_release(Msg::Program(ProgramMsg::MusicSeek(shown)))
     .step(0.1_f32);
-    let volume = slider(0.0..=1.0, app.videos.volume, |x| {
-        Msg::Videos(VideosMsg::Volume(x))
+    let volume = slider(0.0..=1.0, app.program.volume, |x| {
+        Msg::Program(ProgramMsg::Volume(x))
     })
     .step(0.05_f32)
     .width(64);
@@ -235,7 +263,7 @@ fn music(app: &App) -> Option<Element<'_, Msg>> {
             },
             ..ui_theme::accent_button(t, st)
         })
-        .on_press(Msg::Videos(VideosMsg::MusicToggle));
+        .on_press(Msg::Program(ProgramMsg::MusicToggle));
     // Three still bars. They never animate, only the color tells.
     let tint = if playing { pal.accent } else { pal.muted };
     let bar = |h: f32| {
@@ -298,7 +326,7 @@ fn music(app: &App) -> Option<Element<'_, Msg>> {
         button(icon(Icon::X, 13.0))
             .padding(6)
             .style(ui_theme::segment_button(false))
-            .on_press(Msg::Videos(VideosMsg::MusicClose)),
+            .on_press(Msg::Program(ProgramMsg::MusicClose)),
         container(text(&app.core.strings.music_close).size(12))
             .padding(6)
             .style(ui_theme::card),

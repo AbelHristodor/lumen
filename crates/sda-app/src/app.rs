@@ -4,7 +4,9 @@ use crate::displays::{self, Display};
 use crate::msg::{BgTarget, Handoff, Msg, Tab};
 use crate::state::core::{Core, Paths};
 use crate::state::live::LiveState;
-use crate::state::{self, bible, hymnals, present, projector, settings, themes, videos};
+use crate::state::{
+    self, bible, downloads, hymnals, present, program, projector, settings, themes,
+};
 use crate::{shortcuts, ui_theme, view, workers};
 use iced::widget::operation;
 use iced::{Element, Point, Size, Subscription, Task, event, window};
@@ -78,7 +80,8 @@ pub struct App {
     pub present: present::PresentState,
     pub hymnals: hymnals::HymnalsState,
     pub bible: bible::BibleState,
-    pub videos: videos::VideosState,
+    pub program: program::ProgramState,
+    pub downloads: downloads::DownloadsState,
     pub themes: themes::ThemesState,
     pub settings: settings::SettingsState,
     pub operator: window::Id,
@@ -118,11 +121,12 @@ impl App {
             live,
             status,
             core,
-            tab: Tab::Present,
+            tab: Tab::Hymns,
             present: present::PresentState::default(),
             hymnals: hymnals::HymnalsState::default(),
             bible: bible::BibleState::default(),
-            videos: videos::VideosState::default(),
+            program: program::ProgramState::default(),
+            downloads: downloads::DownloadsState::default(),
             themes: themes::ThemesState::default(),
             settings: settings::SettingsState::default(),
             operator,
@@ -138,7 +142,11 @@ impl App {
             modifiers: iced::keyboard::Modifiers::empty(),
             show_shortcuts: false,
         };
-        app.videos.volume = app.core.cfg.video_volume;
+        app.program.volume = app.core.cfg.video_volume;
+        program::load(&mut app);
+        if !app.program.deck.is_empty() {
+            app.tab = Tab::Program;
+        }
         app
     }
 
@@ -168,14 +176,23 @@ impl App {
         // The boot worker writes hymnal files until it ends in `Synced` or
         // `Seeded`. Hymnal actions wait for it.
         app.status.sync_busy = true;
-        let task = Task::batch([
-            open.discard(),
-            workers::gpu_probe(),
-            workers::background(BgTarget::Live, &mut app.live),
-            workers::boot(&mut app.core),
-            Task::perform(async { displays::list() }, Msg::DisplaysListed),
-        ]);
+        let task = Task::batch([open.discard(), app.start()]);
         (app, task)
+    }
+
+    /// The work boot starts once the window is asked for. Every part runs
+    /// off the UI thread and none changes the tab.
+    pub fn start(&mut self) -> Task<Msg> {
+        Task::batch([
+            workers::gpu_probe(),
+            workers::background(BgTarget::Live, &mut self.live),
+            workers::boot(&mut self.core),
+            Task::perform(async { displays::list() }, Msg::DisplaysListed),
+            program::load_next(self),
+            program::refresh_bibles(self),
+            // The add box reads references and verse text in the main Bible.
+            bible::opened(self),
+        ])
     }
 
     /// Kill every ffmpeg child before the process ends. `iced::exit` does
@@ -185,8 +202,8 @@ impl App {
         self.live.stop();
         self.live.player = None;
         self.live.video = None;
-        self.videos.player = None;
-        self.videos.music = None;
+        self.program.player = None;
+        self.program.music = None;
         self.themes.preview.player = None;
         self.themes.preview.video = None;
     }
@@ -205,6 +222,11 @@ impl App {
     /// Like `for_test` with the themes folder at `themes_dir`. The other
     /// files sit next to it.
     pub fn for_test_with_dirs(themes_dir: PathBuf) -> App {
+        App::for_test_with_config(themes_dir, Config::default())
+    }
+
+    /// Like `for_test_with_dirs` with `cfg` as the config.
+    pub fn for_test_with_config(themes_dir: PathBuf, cfg: Config) -> App {
         let root = themes_dir
             .parent()
             .map(Path::to_path_buf)
@@ -213,7 +235,7 @@ impl App {
             themes_dir,
             ..Paths::under(&root)
         };
-        let core = Core::with(Config::default(), None, paths, Language::En);
+        let core = Core::with(cfg, None, paths, Language::En);
         let mut app = App::new(core, window::Id::unique(), false);
         let fixtures = Path::new(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -271,13 +293,13 @@ impl App {
             event::listen_with(window_events),
             window::close_events().map(Msg::ProjectorClosed),
         ];
-        if self.live.animating() || state::videos::preview_playing(self) {
+        if self.live.animating() || state::program::preview_playing(self) {
             subs.push(window::frames().map(Msg::Tick));
         }
-        if videos::music_playing(self) {
+        if program::music_playing(self) {
             subs.push(
-                iced::time::every(videos::MUSIC_TICK)
-                    .map(|_| Msg::Videos(crate::msg::VideosMsg::MusicTick)),
+                iced::time::every(program::MUSIC_TICK)
+                    .map(|_| Msg::Program(crate::msg::ProgramMsg::MusicTick)),
             );
         }
         Subscription::batch(subs)
@@ -295,13 +317,14 @@ impl App {
         self.core.searcher = Some(searcher);
         present::relink_history(self);
         present::run_search(self);
+        program::refresh_hymns(self);
         Some(len)
     }
 
-    /// End the row drag of the Media tab and the verse drag of the Bible
+    /// End the row drag of the Program tab and the verse drag of the Bible
     /// tab. A tab change mid drag would lose the release that ends them.
     fn end_drags(&mut self) {
-        self.videos.drag = None;
+        self.program.drag = None;
         self.bible.dragging = false;
     }
 
@@ -318,15 +341,15 @@ impl App {
     /// Run after every live slide change. Opens the player a video slide
     /// waits for.
     fn after_live_move(&mut self) -> Task<Msg> {
-        videos::follow_live(self);
-        let max = videos::projector_size(self);
+        program::follow_live(self);
+        let max = program::projector_size(self);
         workers::live_video(&mut self.live, max)
     }
 
     pub fn update(&mut self, msg: Msg) -> Task<Msg> {
         let task = self.update_inner(msg);
         // After every message, so a video that starts on any path pauses the music.
-        videos::one_sound(self);
+        program::one_sound(self);
         task
     }
 
@@ -340,7 +363,11 @@ impl App {
                 return match t {
                     Tab::Bible => bible::opened(self),
                     Tab::Themes => themes::opened(self),
-                    Tab::Videos => {
+                    Tab::Program => {
+                        program::refresh_files(self);
+                        program::load_next(self)
+                    }
+                    Tab::Settings => {
                         self.core.prune_downloads();
                         Task::none()
                     }
@@ -354,7 +381,7 @@ impl App {
             }
             Msg::Select(i) => present::select(self, i),
             Msg::MoveSelection(d) => {
-                if self.tab == Tab::Present {
+                if self.tab == Tab::Hymns {
                     present::move_selection(self, d);
                     return present::snap_to_selection(self);
                 }
@@ -368,14 +395,29 @@ impl App {
                 present::go_live(self, i);
                 return present::pending_load(self);
             }
+            Msg::AddToProgram => {
+                if self.tab == Tab::Hymns
+                    && let Some((_, hymn)) = present::selected_hymn(self)
+                {
+                    let point = program::hymn_point(hymn);
+                    return program::update(self, crate::msg::ProgramMsg::AddPoint(point));
+                }
+                if self.tab == Tab::Bible
+                    && let Some(point) = bible::selection_point(self)
+                {
+                    return program::update(self, crate::msg::ProgramMsg::AddPoint(point));
+                }
+            }
             Msg::FocusSearch => {
                 self.end_drags();
-                // The Bible tab has its own bar. Every other tab goes to the
-                // hymn search.
+                // The Bible tab has its own bar and the Program tab its add
+                // box. Every other tab goes to the hymn search.
                 let id = if self.tab == Tab::Bible {
                     view::bible::INPUT_ID
+                } else if self.tab == Tab::Program {
+                    view::program::ADD_ID
                 } else {
-                    self.tab = Tab::Present;
+                    self.tab = Tab::Hymns;
                     view::present::SEARCH_ID
                 };
                 return operation::focus(iced::widget::Id::new(id));
@@ -389,13 +431,25 @@ impl App {
                     self.themes.picker = None;
                 } else {
                     match self.tab {
-                        Tab::Present => {
+                        Tab::Hymns if self.present.history_clear => {
+                            self.present.history_clear = false;
+                        }
+                        Tab::Hymns => {
                             self.present.query.clear();
                             present::run_search(self);
                         }
+                        Tab::Bible if self.bible.history_clear => {
+                            self.bible.history_clear = false;
+                        }
                         Tab::Bible => return bible::clear(self),
-                        Tab::Videos => {
-                            return videos::update(self, crate::msg::VideosMsg::CancelDrag);
+                        Tab::Program if self.program.menu.is_some() => {
+                            program::menu_escape(self);
+                        }
+                        Tab::Program => {
+                            if program::add_escape(self) {
+                                return Task::none();
+                            }
+                            return program::update(self, crate::msg::ProgramMsg::CancelDrag);
                         }
                         _ => {}
                     }
@@ -426,18 +480,18 @@ impl App {
             }
             Msg::LiveVideoOpened(path, result) => {
                 if let Ok(p) = &result {
-                    p.set_volume(self.videos.volume);
+                    p.set_volume(self.program.volume);
                 }
                 let had = self.live.player.is_some();
                 match self.live.install_player(&path, result) {
                     Some(e) => {
                         log::warn!("live video {} failed: {e}", path.display());
-                        videos::note_live(self, e);
+                        program::note_live(self, e);
                     }
                     // Only a player this result installed moves the selection.
                     None if !had && self.live.player.is_some() => {
-                        videos::clear_live_note(self);
-                        videos::follow_live(self);
+                        program::clear_live_note(self);
+                        program::follow_live(self);
                     }
                     None => {}
                 }
@@ -458,7 +512,7 @@ impl App {
             }
             Msg::Tick(now) => {
                 self.live.tick_video();
-                state::videos::tick(self);
+                state::program::tick(self);
                 projector::tick(self, now);
             }
             Msg::Identify => return projector::identify(self),
@@ -569,11 +623,12 @@ impl App {
             Msg::Present(m) => return state::present::update(self, m),
             Msg::Hymnals(m) => return state::hymnals::update(self, m),
             Msg::Bible(m) => return state::bible::update(self, m),
-            Msg::Videos(m) => {
-                let task = state::videos::update(self, m);
-                let max = videos::projector_size(self);
+            Msg::Program(m) => {
+                let task = state::program::update(self, m);
+                let max = program::projector_size(self);
                 return Task::batch([task, workers::live_video(&mut self.live, max)]);
             }
+            Msg::Downloads(m) => return state::downloads::update(self, m),
             Msg::Themes(m) => return state::themes::update(self, m),
             Msg::Settings(m) => return state::settings::update(self, m),
             Msg::DisplaysListed(list) => {
@@ -610,17 +665,17 @@ impl App {
             Msg::FileDropped(id, path) => {
                 if id == self.operator {
                     self.end_drags();
-                    self.tab = Tab::Videos;
-                    self.videos.hover = false;
-                    return videos::update(self, crate::msg::VideosMsg::FilesChosen(vec![path]));
+                    self.tab = Tab::Program;
+                    self.program.hover = false;
+                    return program::update(self, crate::msg::ProgramMsg::FilesChosen(vec![path]));
                 }
             }
             Msg::FilesHover(id, on) => {
                 if id == self.operator {
-                    self.videos.hover = on;
+                    self.program.hover = on;
                     // A new drop starts a new skipped count.
                     if on {
-                        self.videos.skipped = 0;
+                        self.program.skipped = 0;
                     }
                 }
             }

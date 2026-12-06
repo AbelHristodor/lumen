@@ -20,14 +20,17 @@ use std::sync::OnceLock;
 pub const CHIP_CHARS: usize = 48;
 /// Chip height, the same as the tab pill so the top bar reads as one row.
 const CHIP_HEIGHT: f32 = 34.0;
+/// The added chip is at most this wide. Its text is cut before that.
+const ADDED_W: f32 = 220.0;
+const ADDED_CHARS: usize = 24;
 /// Logo mark size, a hair under the chip so the row keeps one visual height.
 const LOGO_SIZE: f32 = 30.0;
 
 pub fn show(app: &App) -> Element<'_, Msg> {
     let content = match app.tab {
-        Tab::Present => view::present::show(app),
+        Tab::Program => view::program::show(app),
+        Tab::Hymns => view::present::show(app),
         Tab::Bible => view::bible::show(app),
-        Tab::Videos => view::videos::show(app),
         Tab::Themes => view::themes::show(app),
         Tab::Settings => view::settings::show(app),
     };
@@ -168,6 +171,35 @@ fn status_chips(app: &App) -> Element<'_, Msg> {
     let full = st.library_detail.as_deref().unwrap_or(&st.library);
     let library = with_tooltip(library, full, truncated || st.library_detail.is_some());
     let mut chips = row![].spacing(ui_theme::SPACING / 2.0);
+    // The removal toast belongs to the Program list footer with its Undo.
+    if let Some(crate::state::program::Toast {
+        kind: crate::state::program::ToastKind::Added,
+        text: toast,
+        ..
+    }) = &app.program.toast
+    {
+        chips = chips.push(
+            container(
+                row![
+                    icon(Icon::Check, 15.0).color(ui_theme::palette().success),
+                    container(
+                        text(shorten(toast, ADDED_CHARS))
+                            .size(13)
+                            .wrapping(text::Wrapping::None)
+                    )
+                    .width(iced::Shrink)
+                    .clip(true),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            )
+            .height(CHIP_HEIGHT)
+            .max_width(ADDED_W)
+            .padding([0, 12])
+            .center_y(CHIP_HEIGHT)
+            .style(ui_theme::success_chip),
+        );
+    }
     // A healthy idle library needs no chip. Settings still shows its state.
     if st.library_error || st.sync_busy {
         chips = chips.push(library);

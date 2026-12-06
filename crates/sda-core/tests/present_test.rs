@@ -19,6 +19,7 @@ fn slides() -> Vec<SlideContent> {
 fn loaded() -> Presentation {
     let mut p = Presentation {
         blank: true,
+        point: Some(3),
         ..Presentation::default()
     };
     p.load(
@@ -35,6 +36,7 @@ fn load_resets_to_first_slide_unblanked() {
     let p = loaded();
     assert_eq!(p.index, 0);
     assert!(!p.blank);
+    assert_eq!(p.point, None, "load clears the point");
     assert_eq!(p.title, "T");
     assert_eq!(p.subtitle.as_deref(), Some("150"));
     assert_eq!(p.source, Source::Hymn("/a.pptx".into()));
