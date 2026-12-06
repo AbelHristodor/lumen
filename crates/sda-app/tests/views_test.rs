@@ -541,7 +541,7 @@ fn status_chip_colors_follow_the_library_state_and_cuts_long_text() {
         let mut ui = Simulator::new(app.view_operator());
         assert!(ui.find(&*short).is_ok(), "the chip shows the cut text");
     }
-    let _ = app.update(Msg::UpdateChecked("3.1.0".into(), true));
+    let _ = app.update(Msg::UpdateChecked("3.1.0".into(), true, false));
     assert!(app.status.library_error);
     let _ = app.update(Msg::ForceSync);
     assert!(app.status.sync_busy);
@@ -551,6 +551,56 @@ fn status_chip_colors_follow_the_library_state_and_cuts_long_text() {
         ui.find(&*app.core.strings.update_available).is_ok(),
         "update button shows once the library is fine"
     );
+}
+
+/// Messages from a click on the restart chip of the top bar.
+fn click_restart(app: &App) -> Vec<Msg> {
+    let mut ui = Simulator::new(app.view_operator());
+    ui.click(&*app.core.strings.update_restart)
+        .expect("the restart chip shows");
+    ui.into_messages().collect()
+}
+
+#[test]
+fn an_installed_update_shows_a_restart_chip() {
+    let mut app = app();
+    let _ = app.update(Msg::UpdateChecked("3.1.0".into(), true, true));
+    let msgs = click_restart(&app);
+    assert!(
+        matches!(msgs.as_slice(), [Msg::RestartForUpdate]),
+        "{msgs:?}"
+    );
+}
+
+#[test]
+fn the_restart_chip_does_nothing_while_the_projector_is_on() {
+    use sda_app::displays::Display;
+    let mut app = app();
+    app.gpu_ok = true;
+    let _ = app.update(Msg::DisplaysListed(vec![
+        Display {
+            index: 0,
+            name: "Built in".into(),
+            label: "Display 1".into(),
+            rect: (0, 0, 1440, 900),
+            scale: 2.0,
+            is_primary: true,
+        },
+        Display {
+            index: 1,
+            name: "BenQ".into(),
+            label: "Display 2".into(),
+            rect: (1440, 0, 1920, 1080),
+            scale: 1.0,
+            is_primary: false,
+        },
+    ]));
+    let _ = app.update(Msg::ProjectorToggle);
+    assert!(!app.projectors.is_empty());
+    let _ = app.update(Msg::UpdateChecked("3.1.0".into(), true, true));
+    // Never feed RestartForUpdate with the projector off: it would exec the test binary.
+    let msgs = click_restart(&app);
+    assert!(msgs.is_empty(), "{msgs:?}");
 }
 
 #[test]
@@ -583,7 +633,7 @@ fn a_healthy_idle_library_shows_no_chip_in_the_top_bar() {
 fn sync_error_marks_the_chip_and_hides_the_update_chip() {
     let mut app = app();
     let up_to_date = app.core.strings.update_up_to_date.clone();
-    let _ = app.update(Msg::UpdateChecked(up_to_date.clone(), false));
+    let _ = app.update(Msg::UpdateChecked(up_to_date.clone(), false, false));
     let _ = app.update(Msg::Synced(0, Err("HEAD failed".into())));
     assert!(app.status.library_error);
     {
