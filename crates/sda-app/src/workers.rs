@@ -179,25 +179,25 @@ pub fn hymnal_download(base: String, info: HymnalInfo, dir: PathBuf) -> Task<Msg
 pub fn update_check(core: &Core) -> Task<Msg> {
     let s = core.strings.clone();
     Task::perform(blocking(update::check_and_stage_update), move |r| {
-        let (text, staged) = match r {
-            Ok(Ok(UpdateOutcome::UpToDate)) => (s.update_up_to_date, false),
+        let (text, staged, restart) = match r {
+            Ok(Ok(UpdateOutcome::UpToDate)) => (s.update_up_to_date, false, false),
             Ok(Ok(UpdateOutcome::Updated { version })) => {
-                (s.update_staged_fmt.replace("{}", &version), true)
+                (s.update_staged_fmt.replace("{}", &version), true, true)
             }
             Ok(Ok(UpdateOutcome::Available { version })) => {
-                (s.update_ready_fmt.replace("{}", &version), true)
+                (s.update_ready_fmt.replace("{}", &version), true, false)
             }
-            Ok(Ok(UpdateOutcome::CheckUnavailable)) => (s.update_unavailable, false),
+            Ok(Ok(UpdateOutcome::CheckUnavailable)) => (s.update_unavailable, false, false),
             Ok(Err(e)) => {
                 log::warn!("update check failed: {e}");
-                (s.update_failed, false)
+                (s.update_failed, false, false)
             }
             Err(e) => {
                 log::warn!("{e}");
-                (s.update_failed, false)
+                (s.update_failed, false, false)
             }
         };
-        Msg::UpdateChecked(text, staged)
+        Msg::UpdateChecked(text, staged, restart)
     })
 }
 

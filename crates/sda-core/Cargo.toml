@@ -27,7 +27,9 @@ sha2 = "0.11"
 # `ureq` selects the pure-Rust HTTP client backend (self_update has no
 # default HTTP backend when `default-features = false`); combined with `rustls`
 # it uses rustls TLS and avoids any system OpenSSL dependency.
-self_update = { version = "1.3", default-features = false, features = ["github", "archive-tar", "archive-zip", "compression-tar-gz", "compression-zip-deflate", "rustls", "ureq"] }
+self_update = { version = "1.3", default-features = false, features = ["github", "signatures", "archive-tar", "archive-zip", "compression-tar-gz", "compression-zip-deflate", "rustls", "ureq"] }
 
 [dev-dependencies]
 tempfile = "3"
+zipsign-api = { version = "0.3", features = ["sign-tar"] }
+flate2 = "1"

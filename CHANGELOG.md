@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Updates
+
+- Lumen now updates itself on macOS. It downloads the new version at start and swaps the whole app. Before this the Mac app only opened the download page.
+- A Restart to update button shows in the top bar and in Settings once the new version is installed. One click starts it. The button is off while the projector is on and the app never restarts on its own.
+- Every update is checked against a signature before it is installed. A file that fails the check is refused.
+- Mac users on 2.4.4 or older install this version by hand one last time.
+
 ## v2.4.4
 
 ### Media

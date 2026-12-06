@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds dist/lumen-<version>-macos-universal.dmg from the two release
+# Builds dist/lumen-<version>-macos-universal.dmg and the self update
+# archive dist/lumen-<version>-macos-universal.tar.gz from the two release
 # binaries. Usage: packaging/macos/package.sh 2.0.1
 set -eu
 version="$1"
@@ -43,6 +44,9 @@ PLIST
 # Ad hoc signature so the bundle is consistent. Not a Developer ID, so
 # Gatekeeper still asks on first open.
 codesign --force --deep --sign - "$work/dmg/Lumen.app"
+# Without these flags tar adds ._ files and the updated app fails its signature check.
+COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -czf \
+  "$root/dist/lumen-$version-macos-universal.tar.gz" -C "$work/dmg" Lumen.app
 ln -s /Applications "$work/dmg/Applications"
 hdiutil create -quiet -volname Lumen -srcfolder "$work/dmg" -ov -format ULMO \
   "$root/dist/lumen-$version-macos-universal.dmg"

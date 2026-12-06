@@ -71,7 +71,8 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-  # One universal dmg for Apple Silicon and Intel.
+  # One universal dmg for Apple Silicon and Intel, plus a tar.gz of the same
+  # Lumen.app. The tar.gz is what self update downloads.
   macos:
     name: Package macOS
     needs: test
@@ -88,7 +89,7 @@ jobs:
         run: |
           cargo build --release -p sda-app --target aarch64-apple-darwin
           cargo build --release -p sda-app --target x86_64-apple-darwin
-      - name: Package dmg
+      - name: Package dmg and tar.gz
         run: |
           tag="${{ inputs.version }}"
           packaging/macos/package.sh "${tag#v}"
@@ -98,7 +99,8 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  # Per user msi plus a portable zip. The zip is what self update downloads.
+  # Per user msi, a tar.gz and a portable zip. The tar.gz is what self update
+  # downloads. The zip stays for people and for old versions.
   windows:
     name: Package Windows
     needs: test
@@ -113,7 +115,7 @@ jobs:
         run: cargo build --release -p sda-app
       - name: Install WiX
         run: dotnet tool install --global wix --version 5.0.2
-      - name: Package msi and portable zip
+      - name: Package msi, tar.gz and portable zip
         shell: pwsh
         run: |
           $version = "${{ inputs.version }}".TrimStart("v")
@@ -123,12 +125,14 @@ jobs:
           wix build -arch x64 -d Version=$version -d Exe=$exe -d Icon=$icon `
             packaging/windows/lumen.wxs -o "dist/lumen-$version-windows-x64.msi"
           Compress-Archive -Path "$exe" -DestinationPath "dist/lumen-$version-windows-x64-portable.zip"
+          tar -czf "dist/lumen-$version-windows-x64.tar.gz" -C target/release lumen.exe
       - uses: actions/upload-artifact@v7
         with:
           name: release-windows
-          # WiX also writes a .wixpdb debug file. Ship only these two.
+          # WiX also writes a .wixpdb debug file. Ship only these three.
           path: |
             dist/*.msi
+            dist/*.tar.gz
             dist/*.zip
           if-no-files-found: error
 
@@ -208,6 +212,26 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
+      # Every tar.gz is a self update archive. The app refuses one that the
+      # key in crates/sda-core/update.pub did not sign.
+      - name: Sign the update archives
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "error: the secret UPDATE_SIGNING_KEY is empty" >&2
+            exit 1
+          fi
+          cargo install zipsign --version 0.3.0 --locked
+          key="$RUNNER_TEMP/update.key"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$UPDATE_SIGNING_KEY" | base64 -d > "$key"
+          for f in artifacts/*.tar.gz; do
+            zipsign sign tar "$f" "$key"
+            # Fails when the secret does not match the committed public key.
+            zipsign verify tar "$f" crates/sda-core/update.pub
+          done
+          rm -f "$key"
       - name: Checksums
         run: cd artifacts && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
       # Notes come from this version's CHANGELOG.md section when it has one.

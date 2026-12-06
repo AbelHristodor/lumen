@@ -33,6 +33,8 @@ pub struct Status {
     pub update: Option<String>,
     /// True when a new version was staged. The chip shows a short label.
     pub update_staged: bool,
+    /// True when the new version is installed. The chip restarts the app.
+    pub update_restart: bool,
     /// A warning that is not about the library, such as a background file
     /// that failed to load. Cleared when the next background loads.
     pub notice: Option<String>,
@@ -511,9 +513,17 @@ impl App {
                     }
                 }
             }
-            Msg::UpdateChecked(text, staged) => {
+            Msg::UpdateChecked(text, staged, restart) => {
                 self.status.update = Some(text);
                 self.status.update_staged = staged;
+                self.status.update_restart = restart;
+            }
+            // A restart would drop the projector in the middle of a service.
+            Msg::RestartForUpdate if !self.projectors.is_empty() => {}
+            Msg::RestartForUpdate => {
+                self.release_media();
+                let e = sda_core::update::restart();
+                log::warn!("restart for update failed: {e:#}");
             }
             Msg::GpuProbed(ok) => self.gpu_ok = ok,
             Msg::BackgroundReady(target, bg, result) => {
