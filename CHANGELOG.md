@@ -1,13 +1,13 @@
 # Changelog
 
-## Unreleased
+## v2.5.0
 
 ### Program
 
 - A new Program tab holds the whole service as one list: hymns, Bible verses, images, videos, slides and sound. Each point is one click or one key away.
-- Programs are saved. Create, rename and delete them and switch between them.
-- Type a hymn number, a title, a Bible reference or a file name into the add box. Drop files on the tab. The Hymns and Bible tabs have an Add to program button.
-- Next point puts the following point live from any tab.
+- Programs are saved on every edit. Create, rename and delete them and switch between them.
+- Type a hymn number, a title, a Bible reference, a few words of a verse or a file name into the add box. Drop files on the tab. The Hymns and Bible tabs have an Add to program button. A finished download in Settings has one too.
+- Next point puts the following point live from any tab. The Live strip shows where you are, such as point 2 of 7.
 - A sound point plays on Go Live and can show black, keep the screen or show the theme background.
 - A point whose file is gone shows a warning and can be pointed at a new file.
 - A removed point comes back with Undo.
@@ -16,8 +16,18 @@
 
 - The Present tab is now called Hymns.
 - The Media tab is gone. Its list is the Program tab. The YouTube download is in Settings under Downloads.
+- The Program tab is the first tab. Cmd/Ctrl+1 opens it. Hymns is Cmd/Ctrl+2 and Bible is Cmd/Ctrl+3.
 - The right arrow stops at the last slide of a point. Use Next point to move on.
 - Selecting a sound file no longer loads it. Go Live plays it.
+- The Hymns and Bible tabs have a new look that matches the Program tab.
+- The hymn history and the verse history each have a Clear history button. It asks first.
+
+### Keyboard
+
+- Cmd/Ctrl+Left and Right go to the previous or next point.
+- Cmd/Ctrl+Enter adds the hymn or the verses on screen to the program.
+- On the Program tab: Cmd/Ctrl+Up and Down move the selected point. Delete removes it. Cmd/Ctrl+Z brings it back. Cmd/Ctrl+Backspace clears the list.
+- On the Program tab: Cmd/Ctrl+P opens the program menu. Cmd/Ctrl+N makes a new program. F2 renames it. Cmd/Ctrl+L picks the next hymnal in the add box.
 
 ### Updates
 
