@@ -172,8 +172,11 @@ fn status_chips(app: &App) -> Element<'_, Msg> {
     let library = with_tooltip(library, full, truncated || st.library_detail.is_some());
     let mut chips = row![].spacing(ui_theme::SPACING / 2.0);
     // The removal toast belongs to the Program list footer with its Undo.
-    if let Some((_, toast)) = &app.program.toast
-        && crate::state::program::removal_toast(app).is_none()
+    if let Some(crate::state::program::Toast {
+        kind: crate::state::program::ToastKind::Added,
+        text: toast,
+        ..
+    }) = &app.program.toast
     {
         chips = chips.push(
             container(

@@ -754,3 +754,61 @@ fn a_click_in_the_add_box_keeps_the_results() {
     drain(&mut app, msgs);
     assert!(program::results_shown(&app));
 }
+
+#[test]
+fn escape_on_no_match_closes_the_card_and_keeps_the_text() {
+    let mut app = app();
+    query(&mut app, "zzqqxxjj");
+    let none = app.core.strings.results_none_fmt.replace("{}", "zzqqxxjj");
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(none.as_str()).is_ok(), "the no match card shows");
+    drop(ui);
+    let _ = app.update(Msg::Clear);
+    assert_eq!(app.program.add.query, "zzqqxxjj", "the text stays");
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(none.as_str()).is_err(), "the card closes");
+    drop(ui);
+    let _ = app.update(Msg::Clear);
+    assert_eq!(app.program.add.query, "");
+}
+
+#[test]
+fn a_file_result_names_the_place_and_the_kind() {
+    let mut app = app();
+    let dir = downloads(&mut app, &["psalm.mp3"]);
+    let hit = AddHit::File(dir.path().join("psalm.mp3"));
+    assert_eq!(program::hit_detail(&app, &hit), "Downloads · Sound");
+}
+
+#[test]
+fn the_main_bible_loads_at_start_without_the_bible_tab() {
+    let mut app = App::for_test();
+    let dir = app.core.paths.bibles_dir.clone();
+    std::fs::create_dir_all(&dir).expect("bibles dir");
+    std::fs::copy(FIXTURE, dir.join("ro_mini.json")).expect("copy fixture");
+    app.core.cfg.bible_version = Some("ro_mini".into());
+    let tab = app.tab;
+    let _ = app.start();
+    assert_eq!(app.tab, tab, "the start tab stays");
+    assert_eq!(app.bible.busy.as_deref(), Some("ro_mini"), "the load started");
+    let b = bible::load(&dir.join("ro_mini.json")).expect("fixture bible");
+    let _ = app.update(Msg::Bible(sda_app::msg::BibleMsg::Loaded(
+        "ro_mini".into(),
+        Ok(Arc::new(b)),
+    )));
+    let _ = app.update(Msg::Tab(Tab::Program));
+    query(&mut app, "ioan 3 16");
+    let first = app.program.add.results.first().cloned().expect("a result");
+    assert!(matches!(first, AddHit::Reference(_)), "{first:?}");
+    assert_eq!(program::hit_label(&app, &first), "Ioan 3:16");
+    assert!(app.program.add.preview.is_some(), "the reference has a preview");
+    query(&mut app, "earth");
+    assert!(
+        app.program
+            .add
+            .results
+            .iter()
+            .any(|h| matches!(h, AddHit::Verse(..))),
+        "verse text rows"
+    );
+}

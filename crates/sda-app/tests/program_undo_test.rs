@@ -103,9 +103,9 @@ fn clear_leaves_nothing_to_undo() {
 fn a_stale_toast_timer_does_not_hide_a_newer_toast() {
     let mut app = abc();
     let _ = app.update(v(ProgramMsg::Remove(0)));
-    let first = app.program.toast.as_ref().unwrap().0;
+    let first = app.program.toast.as_ref().unwrap().seq;
     let _ = app.update(v(ProgramMsg::Remove(0)));
-    let second = app.program.toast.as_ref().unwrap().0;
+    let second = app.program.toast.as_ref().unwrap().seq;
     assert_ne!(first, second);
     let _ = app.update(v(ProgramMsg::ToastGone(first)));
     assert!(app.program.toast.is_some());
@@ -244,4 +244,28 @@ fn the_undo_button_in_the_footer_sends_undo() {
         let _ = app.update(m);
     }
     assert_eq!(names(&app), ["a.jpg", "b.jpg", "c.jpg"]);
+}
+
+#[test]
+fn the_toast_knows_its_kind() {
+    use sda_app::state::program::ToastKind;
+    let mut app = abc();
+    let _ = app.update(v(ProgramMsg::Remove(1)));
+    let toast = app.program.toast.as_ref().expect("a toast");
+    assert_eq!(toast.kind, ToastKind::Removed);
+    assert_eq!(toast.text, "b.jpg");
+    // A language switch changes the strings but not what the toast is.
+    app.core.strings = sda_core::i18n::Strings::for_language(sda_core::i18n::Language::Ro);
+    let mut ui = iced_test::Simulator::new(app.view_operator());
+    assert!(
+        ui.find(&*app.core.strings.program_removed).is_ok(),
+        "the footer still shows the removal toast"
+    );
+    drop(ui);
+    let mut app = App::for_test();
+    let _ = app.update(Msg::Tab(Tab::Hymns));
+    let _ = app.update(Msg::Select(2));
+    let _ = app.update(Msg::AddToProgram);
+    let toast = app.program.toast.as_ref().expect("a toast");
+    assert_eq!(toast.kind, ToastKind::Added);
 }

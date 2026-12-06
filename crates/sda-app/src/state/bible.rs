@@ -349,7 +349,7 @@ fn switch_version(app: &mut App, code: String) -> Task<Msg> {
 
 /// Load the saved version when nothing is loaded yet. Load the wanted extra
 /// versions too. Safe to call often.
-/// `app.rs` calls this on `Msg::Tab(Tab::Bible)`.
+/// `app.rs` calls this at start and on `Msg::Tab(Tab::Bible)`.
 pub fn opened(app: &mut App) -> Task<Msg> {
     let dir = app.core.paths.bibles_dir.clone();
     app.bible.installed = installed_versions(&dir);

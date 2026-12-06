@@ -127,7 +127,8 @@ pub fn results_shown(app: &App) -> bool {
 /// False when the box had nothing to drop.
 pub fn add_escape(app: &mut App) -> bool {
     let add = &mut app.program.add;
-    if add.open && !add.results.is_empty() {
+    // Open with text means the results or the no match card show.
+    if add.open && !add.query.trim().is_empty() {
         add.open = false;
         add.preview = None;
         add.preview_title = None;
@@ -203,8 +204,8 @@ pub struct ProgramState {
     bible_loads: HashSet<String>,
     /// The row and the point of the last removal.
     pub undo: Option<(usize, Point)>,
-    /// The short note that shows after a removal or an add, with its sequence number.
-    pub toast: Option<(u64, String)>,
+    /// The short note that shows after a removal or an add.
+    pub toast: Option<Toast>,
     /// The sequence number of the last toast.
     toast_seq: u64,
 }
@@ -462,17 +463,35 @@ fn save_open(app: &mut App) {
     }
 }
 
+/// What a toast tells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToastKind {
+    /// A point was removed. The footer shows it with Undo.
+    Removed,
+    /// A point came from another tab. The top bar shows it.
+    Added,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Toast {
+    /// Its timer hides only the toast with this number.
+    pub seq: u64,
+    pub kind: ToastKind,
+    /// The removed title, or the whole added note.
+    pub text: String,
+}
+
 /// How long the removal toast stays up.
 pub const TOAST_SECS: u64 = 5;
 /// How long the toast of an add from another tab stays up.
 pub const ADDED_TOAST_SECS: u64 = 3;
 
-/// Show `text` as the toast for `secs`. Its timer hides only this toast.
-fn show_toast(app: &mut App, text: String, secs: u64) -> Task<Msg> {
+/// Show `text` as a toast of `kind` for `secs`. Its timer hides only this toast.
+fn show_toast(app: &mut App, kind: ToastKind, text: String, secs: u64) -> Task<Msg> {
     let v = &mut app.program;
     v.toast_seq += 1;
     let seq = v.toast_seq;
-    v.toast = Some((seq, text));
+    v.toast = Some(Toast { seq, kind, text });
     Task::perform(
         async move { tokio::time::sleep(Duration::from_secs(secs)).await },
         move |_| Msg::Program(ProgramMsg::ToastGone(seq)),
@@ -484,22 +503,13 @@ pub fn added_toast(app: &mut App) -> Task<Msg> {
     let v = &app.program;
     let name = v.programs.get(v.open).map_or("", |p| p.name.as_str());
     let text = app.core.strings.program_added_fmt.replace("{}", name);
-    show_toast(app, text, ADDED_TOAST_SECS)
+    show_toast(app, ToastKind::Added, text, ADDED_TOAST_SECS)
 }
 
-fn removed_text(app: &App, point: &Point) -> String {
-    app.core
-        .strings
-        .program_removed_fmt
-        .replace("{}", &point_title(point))
-}
-
-/// The toast text while it is the toast of the removal Undo can bring back.
+/// The removed title while the toast is the removal one.
 pub fn removal_toast(app: &App) -> Option<&str> {
-    let v = &app.program;
-    let (_, text) = v.toast.as_ref()?;
-    let (_, point) = v.undo.as_ref()?;
-    (*text == removed_text(app, point)).then_some(text.as_str())
+    let t = app.program.toast.as_ref()?;
+    (t.kind == ToastKind::Removed).then_some(t.text.as_str())
 }
 
 /// Read the saved programs, pick the one the config names and build its
@@ -786,8 +796,12 @@ pub fn hit_detail(app: &App, hit: &AddHit) -> String {
             .and_then(|s| s.hymn_at(path))
             .map(|h| h.library.clone())
             .unwrap_or_default(),
+        // shortcut: no length, a probe per file on each keystroke costs too much, add it once the list is cached.
         AddHit::File(path) => media::kind_of(path)
-            .map(|k| kind_word(s, &Point::file(path.clone(), k)))
+            .map(|k| {
+                let kind = kind_word(s, &Point::file(path.clone(), k));
+                format!("{} · {kind}", s.settings_downloads)
+            })
             .unwrap_or_default(),
     }
 }
@@ -1322,8 +1336,7 @@ fn remove(app: &mut App, i: usize) -> Task<Msg> {
     };
     let v = &mut app.program;
     v.undo = Some((i, item.point.clone()));
-    let text = removed_text(app, &item.point);
-    let toast = show_toast(app, text, TOAST_SECS);
+    let toast = show_toast(app, ToastKind::Removed, point_title(&item.point), TOAST_SECS);
     let done = removed(app, i, item);
     Task::batch([toast, done])
 }
@@ -1842,7 +1855,7 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
         ProgramMsg::Remove(i) => return remove(app, i),
         ProgramMsg::Undo => return undo(app),
         ProgramMsg::ToastGone(seq) => {
-            if v.toast.as_ref().is_some_and(|(s, _)| *s == seq) {
+            if v.toast.as_ref().is_some_and(|t| t.seq == seq) {
                 v.toast = None;
             }
         }

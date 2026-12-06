@@ -174,16 +174,23 @@ impl App {
         // The boot worker writes hymnal files until it ends in `Synced` or
         // `Seeded`. Hymnal actions wait for it.
         app.status.sync_busy = true;
-        let task = Task::batch([
-            open.discard(),
-            workers::gpu_probe(),
-            workers::background(BgTarget::Live, &mut app.live),
-            workers::boot(&mut app.core),
-            Task::perform(async { displays::list() }, Msg::DisplaysListed),
-            program::load_next(&mut app),
-            program::refresh_bibles(&mut app),
-        ]);
+        let task = Task::batch([open.discard(), app.start()]);
         (app, task)
+    }
+
+    /// The work boot starts once the window is asked for. Every part runs
+    /// off the UI thread and none changes the tab.
+    pub fn start(&mut self) -> Task<Msg> {
+        Task::batch([
+            workers::gpu_probe(),
+            workers::background(BgTarget::Live, &mut self.live),
+            workers::boot(&mut self.core),
+            Task::perform(async { displays::list() }, Msg::DisplaysListed),
+            program::load_next(self),
+            program::refresh_bibles(self),
+            // The add box reads references and verse text in the main Bible.
+            bible::opened(self),
+        ])
     }
 
     /// Kill every ffmpeg child before the process ends. `iced::exit` does

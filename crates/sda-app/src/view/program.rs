@@ -704,18 +704,8 @@ fn footer(app: &App) -> Element<'_, Msg> {
     .into()
 }
 
-/// The removed title inside the toast text, so the word Removed stays when
-/// the title is cut.
-fn removed_title<'a>(fmt: &str, text: &'a str) -> &'a str {
-    let (pre, post) = fmt.split_once("{}").unwrap_or(("", ""));
-    text.strip_prefix(pre)
-        .and_then(|t| t.strip_suffix(post))
-        .unwrap_or(text)
-}
-
 /// The fixed size removal toast with Undo. Only the title is cut.
-fn toast<'a>(s: &'a Strings, full: &'a str) -> Element<'a, Msg> {
-    let title = removed_title(&s.program_removed_fmt, full);
+fn toast<'a>(s: &'a Strings, title: &'a str) -> Element<'a, Msg> {
     let mut undo = row![
         text(&s.program_undo)
             .size(13)
@@ -1547,16 +1537,5 @@ mod tests {
         // A dot far from the end is not an extension.
         assert_eq!(short_name("v1.final-cut-of-the-film", 8), "v1.fina…");
         assert_eq!(short_name("abcdef", 0), "a…");
-    }
-
-    #[test]
-    fn removed_title_finds_the_title_in_every_language() {
-        use super::removed_title;
-        assert_eq!(removed_title("Removed “{}”", "Removed “a.jpg”"), "a.jpg");
-        assert_eq!(
-            removed_title("„{}” a fost eliminat", "„b” a fost eliminat"),
-            "b"
-        );
-        assert_eq!(removed_title("Removed “{}”", "other"), "other");
     }
 }

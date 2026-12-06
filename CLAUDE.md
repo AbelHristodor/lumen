@@ -299,7 +299,8 @@ cost nothing.
   files of the download folder. A hymn of the current hymnal comes first.
   Verse text needs three letters and a query that is not a reference.
   Bible results use the main version. Typing opens the results. Escape
-  closes them and keeps the text, a second Escape clears it. Up or Down
+  closes them or the no match card and keeps the text, a second Escape
+  clears it. Up or Down
   opens them again. Arrows move the highlight and stop at the ends. Enter
   adds it. The preview draws the highlighted hit from a slide stored when
   the highlight changes.
@@ -335,7 +336,7 @@ cost nothing.
   programs. A switch never touches the live state or the music. Delete
   asks first. Removing a point keeps one level of Undo and shows a toast
   in the list footer. An add from another tab shows a toast chip in the
-  top bar.
+  top bar. `Toast.kind` tells the two apart.
 - The YouTube downloader lives in Settings under Downloads:
   `state/downloads.rs`, `msg/downloads.rs` and `view/downloads.rs`.
 - The Live strip is one row: the thumbnail, the live info, a divider and a
@@ -555,7 +556,8 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   Hymn boxes keep `wrap` off so the author's line breaks hold. The verse box
   carries `max_pt`, `VERSE_MAX_PT` at 40, the ceiling for an auto size.
 - Up to `MAX_VERSIONS` versions share one slide. The main version drives the
-  books, the search, and the history. `Config.bible_extra` lists the extra
+  books, the search, and the history. It loads at start through
+  `state::bible::opened`, so the add box has it before the Bible tab opens. `Config.bible_extra` lists the extra
   codes in order and `BibleState.extra` holds the loaded ones.
   `merge_versions` joins each verse with the same verse of every extra. Each
   version starts on its own line. `Config.bible_separator` is `None` for a
