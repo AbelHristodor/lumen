@@ -291,3 +291,21 @@ fn go_live_is_disabled_on_a_missing_row() {
     ui.click(&*label).expect("the go live button");
     assert!(ui.into_messages().next().is_none());
 }
+
+#[test]
+fn a_missing_ppt_with_no_converter_shows_the_missing_frame() {
+    use sda_app::msg::SettingsMsg;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = open_saved(
+        dir.path(),
+        vec![Point::file("/nope/old.ppt".into(), Kind::Pptx)],
+    );
+    let _ = app.update(Msg::Settings(SettingsMsg::Detected(None)));
+    let _ = app.update(v(ProgramMsg::Select(0)));
+    assert_eq!(missing(&app), [true]);
+    let s = app.core.strings.clone();
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(s.program_install_hint.as_str()).is_err());
+    assert!(ui.find(s.detect_again.as_str()).is_err());
+    assert!(ui.find(s.program_locate.as_str()).is_ok());
+}

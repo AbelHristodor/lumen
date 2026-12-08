@@ -2,11 +2,13 @@
 //! and turns a pptx file into one png per slide so the app can show the
 //! original design instead of its own text layout.
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 static SCRATCH_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -142,15 +144,51 @@ pub(crate) fn hide_console(cmd: &mut Command) {
 }
 
 fn run(cmd: &mut Command) -> Result<()> {
+    run_for(cmd, TIMEOUT)
+}
+
+/// How long a converter may run on one file.
+pub const TIMEOUT: Duration = Duration::from_secs(120);
+
+/// Run `cmd` and kill it after `limit`. A dialog of PowerPoint can keep
+/// osascript waiting forever.
+fn run_for(cmd: &mut Command, limit: Duration) -> Result<()> {
     hide_console(cmd);
-    let out = cmd
-        .output()
+    let mut child = cmd
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
         .with_context(|| format!("spawn {:?}", cmd.get_program()))?;
-    if !out.status.success() {
+    // A thread drains stderr so a chatty child never blocks on a full pipe.
+    let mut pipe = child.stderr.take().context("no stderr pipe")?;
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        pipe.read_to_end(&mut buf).ok();
+        buf
+    });
+    let deadline = Instant::now() + limit;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            child.kill().ok();
+            child.wait().ok();
+            // The reader is left behind. A grandchild may still hold the pipe.
+            bail!(
+                "{:?} timed out after {} s",
+                cmd.get_program(),
+                limit.as_secs()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    if !status.success() {
+        let err = reader.join().unwrap_or_default();
         bail!(
             "{:?} failed: {}",
             cmd.get_program(),
-            String::from_utf8_lossy(&out.stderr).trim()
+            String::from_utf8_lossy(&err).trim()
         );
     }
     Ok(())
@@ -162,8 +200,16 @@ fn render_libreoffice(exe: &Path, pptx: &Path, out_dir: &Path, size: (u32, u32))
         .arg(out_dir)
         .arg(pptx))?;
     let stem = pptx.file_stem().context("pptx has no file name")?;
-    let pdf_path = out_dir.join(stem).with_extension("pdf");
+    let pdf_path = pdf_name(out_dir, stem);
     pdf_to_pngs(&pdf_path, out_dir, size)
+}
+
+/// The pdf LibreOffice writes for `stem`. with_extension would cut the
+/// stem at its last dot.
+fn pdf_name(out_dir: &Path, stem: &std::ffi::OsStr) -> PathBuf {
+    let mut name = stem.to_os_string();
+    name.push(".pdf");
+    out_dir.join(name)
 }
 
 /// Rasterize each page of the PDF to out_dir/<n>.png with width size.0.
@@ -264,6 +310,50 @@ fn esc(p: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pdf_name_keeps_every_dot_of_the_stem() {
+        let stem = Path::new("Slujba 08.12.2026.ppt").file_stem().unwrap();
+        assert_eq!(
+            pdf_name(Path::new("/out"), stem),
+            PathBuf::from("/out/Slujba 08.12.2026.pdf")
+        );
+    }
+
+    /// A converter script in a temp dir, like the fake in asis_test.rs.
+    #[cfg(unix)]
+    fn fake(dir: &Path, body: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let exe = dir.join("soffice");
+        std::fs::write(&exe, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        exe
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_converter_that_hangs_is_stopped_at_the_deadline() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = fake(dir.path(), "exec sleep 5");
+        let start = std::time::Instant::now();
+        let r = run_for(&mut Command::new(exe), Duration::from_millis(300));
+        assert!(r.is_err(), "a hung converter must fail");
+        assert!(start.elapsed() < Duration::from_secs(3));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_converter_that_floods_stderr_fails_with_its_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = fake(
+            dir.path(),
+            "head -c 1000000 /dev/zero | tr '\\0' x >&2\necho done >&2\nexit 3",
+        );
+        let e = run_for(&mut Command::new(exe), Duration::from_secs(20))
+            .unwrap_err()
+            .to_string();
+        assert!(e.ends_with("done"), "the stderr text is kept");
+    }
 
     #[test]
     fn strip_verbatim_drops_prefix_only() {

@@ -355,8 +355,9 @@ cost nothing.
   from its error text. The preview frame then says what to install and
   has a Detect again button. Each check ends in
   `program::converter_changed`. It queues the waiting rows again and
-  renders the parsed pptx rows once a converter exists. A failed render
-  of a row with no pages sets its error.
+  renders the parsed pptx rows once a converter exists. It skips the
+  live point, so the projector never jumps to other pages. A failed
+  render of a row with no pages sets its error.
 - A hymn point holds path, number, title and library. `refresh_hymns`
   fills its slides from the index and relinks a moved file by number and
   title. With no index it marks nothing missing. A Bible point holds
@@ -653,7 +654,8 @@ dragging selects a range. A press that is canceled never presents. `shortcuts::f
 - When a hymn has the as-is flag, the app converts the pptx to one PNG per
   slide and presents them as `SlideContent::Bitmap`. Output is cached in the
   `asis` cache dir under a content hash. The toggle is per hymn and lives in
-  `overrides.json`.
+  `overrides.json`. A converter run is killed after `asis::TIMEOUT`, 120
+  seconds, since a PowerPoint dialog can keep it waiting forever.
 - Without a converter the toggle is off and the parser based rendering is
   used.
 - A ppt, pps or odp point of the program has no parser. Only the

@@ -1297,11 +1297,16 @@ pub fn load_next(app: &mut App) -> Task<Msg> {
 /// pptx rows go back on it too.
 pub fn converter_changed(app: &mut App) -> Task<Msg> {
     let found = app.core.converter.is_some();
+    // A render of the live point would swap the hall to pages that may not
+    // line up with the text pages.
+    // shortcut: the live point renders only at the next Detect or start.
+    // Render it once it leaves the projector if users miss the pages.
+    let live = app.live.present.point;
     let v = &mut app.program;
     let mut load = Vec::new();
     let mut render = Vec::new();
     for item in v.deck.items() {
-        if item.kind() != Some(Kind::Pptx) || render_pending(v, item.id) {
+        if item.kind() != Some(Kind::Pptx) || render_pending(v, item.id) || live == Some(item.id) {
             continue;
         }
         if unconverted(item) {
@@ -1347,7 +1352,7 @@ fn unconverted(item: &Item) -> bool {
 /// True when the row of `item` warns that it needs a converter. It reads
 /// the state and not the error text, so a language switch keeps it.
 pub fn waits_on_converter(app: &App, item: &Item) -> bool {
-    unconverted(item) && app.core.converter_checked && app.core.converter.is_none()
+    unconverted(item) && !item.missing && app.core.converter_checked && app.core.converter.is_none()
 }
 
 /// True while the converter renders the first pages of `item`.

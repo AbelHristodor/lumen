@@ -1158,3 +1158,22 @@ fn a_ready_row_has_no_detect_again_button() {
     let mut ui = Simulator::new(app.view_operator());
     assert!(ui.find(app.core.strings.detect_again.as_str()).is_err());
 }
+
+#[test]
+fn a_detect_while_a_parsed_pptx_is_live_leaves_the_projector_alone() {
+    let (mut app, _, pages) = with_pptx();
+    let _ = app.update(v(ProgramMsg::GoLiveAt(1)));
+    let _ = app.update(Msg::LiveNext);
+    detected(&mut app, true);
+    assert_eq!(
+        program::renders(&app),
+        (false, 0),
+        "no render for the live point"
+    );
+    assert_eq!(app.live.present.slide_count(), pages);
+    assert_eq!(app.live.present.index, 1);
+    assert!(matches!(
+        app.live.present.current(),
+        Some(SlideContent::Styled(_))
+    ));
+}
