@@ -2,6 +2,7 @@ use iced::keyboard::Modifiers;
 use iced::{Settings, Size};
 use iced_test::{Simulator, selector};
 use sda_app::msg::BibleMsg;
+use sda_app::state::bible as pane;
 use sda_app::{App, Msg, Tab};
 use sda_core::bible::{self, Bible, Coverage, VersionInfo};
 use sda_core::i18n::Language;
@@ -1291,4 +1292,85 @@ fn a_step_into_a_chapter_an_extra_lacks_drops_the_extra() {
         Some(SlideContent::Verses { stacked: false, .. })
     ));
     assert_eq!(app.live.present.subtitle.as_deref(), Some("X"));
+}
+
+fn app_with_a_live_hymn() -> App {
+    let mut app = app();
+    let _ = app.update(Msg::Search("150".into()));
+    let _ = app.update(Msg::GoLive);
+    app
+}
+
+#[test]
+fn the_pane_knows_the_live_verses_of_the_shown_chapter() {
+    let mut app = john3_live(&[15, 16]);
+    assert!(pane::chapter_is_live(&app));
+    assert_eq!(pane::live_verses(&app), live_verses(&app));
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(pane::live_verses(&app), live_verses(&app));
+    app.bible.chapter = 2;
+    assert!(!pane::chapter_is_live(&app));
+    assert!(pane::live_verses(&app).is_empty());
+}
+
+#[test]
+fn nothing_is_marked_for_a_hymn_or_another_version() {
+    let mut app = john3_live(&[16]);
+    app.bible.bible = Some(nt());
+    assert!(!pane::chapter_is_live(&app));
+    let mut app = app_with_a_live_hymn();
+    app.bible.book = 42;
+    app.bible.chapter = 3;
+    assert!(!pane::chapter_is_live(&app));
+}
+
+#[test]
+fn the_pane_follows_the_reading_into_the_next_chapter() {
+    let mut app = nt_app();
+    app.bible.book = 39;
+    app.bible.chapter = 1;
+    let _ = app.update(m(BibleMsg::Press(3)));
+    let _ = app.update(m(BibleMsg::Release));
+    let _ = app.update(m(BibleMsg::Present));
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(app.bible.chapter, 3);
+    assert!(app.bible.selected.is_empty());
+    assert_eq!(pane::live_verses(&app), [1]);
+    let _ = app.update(Msg::LivePrev);
+    assert_eq!(app.bible.chapter, 1);
+}
+
+#[test]
+fn the_pane_stays_when_the_operator_looks_at_another_chapter() {
+    let mut app = nt_app();
+    app.bible.book = 39;
+    app.bible.chapter = 1;
+    let _ = app.update(m(BibleMsg::Press(3)));
+    let _ = app.update(m(BibleMsg::Release));
+    let _ = app.update(m(BibleMsg::Present));
+    app.bible.book = 40;
+    app.bible.chapter = 1;
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!((app.bible.book, app.bible.chapter), (40, 1));
+}
+
+#[test]
+fn a_verse_can_be_selected_and_live_at_once() {
+    let app = john3_live(&[16]);
+    assert_eq!(pane::live_verses(&app), live_verses(&app));
+    assert_eq!(pane::live_verses(&app), [16]);
+    assert!(app.bible.selected.contains(&16));
+}
+
+#[test]
+fn the_mark_comes_back_after_a_look_at_another_book() {
+    let mut app = john3_live(&[16]);
+    let _ = app.update(m(BibleMsg::Book(0)));
+    assert!(!pane::chapter_is_live(&app));
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(app.bible.book, 0);
+    let _ = app.update(m(BibleMsg::Book(42)));
+    let _ = app.update(m(BibleMsg::Chapter(3)));
+    assert!(pane::chapter_is_live(&app));
+    assert_eq!(pane::live_verses(&app), [17]);
 }

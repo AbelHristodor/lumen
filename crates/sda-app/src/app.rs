@@ -341,10 +341,10 @@ impl App {
     /// Run after every live slide change. Opens the player a video slide
     /// waits for.
     fn after_live_move(&mut self) -> Task<Msg> {
-        bible::after_live_move(self);
+        let scroll = bible::after_live_move(self);
         program::follow_live(self);
         let max = program::projector_size(self);
-        workers::live_video(&mut self.live, max)
+        Task::batch([scroll, workers::live_video(&mut self.live, max)])
     }
 
     pub fn update(&mut self, msg: Msg) -> Task<Msg> {

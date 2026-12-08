@@ -690,6 +690,15 @@ pub fn verse_row(selected: bool) -> impl Fn(&Theme) -> container::Style {
     }
 }
 
+/// The bar at the left edge of a verse row. Clear unless the verse is live.
+pub fn verse_bar(live: bool) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: live.then(|| palette().accent.into()),
+        border: Border::default().rounded(1.5),
+        ..container::Style::default()
+    }
+}
+
 /// A row in a list or a card in a picker. The selected one carries a
 /// tinted accent surface, hover a raised surface.
 pub fn list_row(selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {

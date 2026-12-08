@@ -4,6 +4,7 @@
 use crate::app::App;
 use crate::msg::{BibleMsg, Msg};
 use iced::Task;
+use iced::widget::{self, operation, scrollable::RelativeOffset};
 use sda_core::bible::{
     self, Bible, MAX_VERSIONS, Reference, SEPARATOR_LINE, VersionInfo, fits_heuristic,
     format_reference, merge_versions, pack_verses, parse_reference, same_chapter_shape,
@@ -61,6 +62,8 @@ pub struct BibleState {
     /// `Arc` address, so the view must hand it the same `Arc` every frame.
     /// The Program tab thumbnails share it.
     pub preview_cache: Mutex<HashMap<u64, Arc<ResolvedSlide>>>,
+    /// The scrollable of the verses list.
+    pub scroll: widget::Id,
 }
 
 impl Default for BibleState {
@@ -88,6 +91,7 @@ impl Default for BibleState {
             error: None,
             history_clear: false,
             preview_cache: Mutex::new(HashMap::new()),
+            scroll: widget::Id::new("bible_verses"),
         }
     }
 }
@@ -497,8 +501,14 @@ pub fn read_on(app: &mut App, forward: bool) -> bool {
     true
 }
 
-/// Once a step was taken the title and the subtitle follow the slide on screen.
-pub fn after_live_move(app: &mut App) {
+/// Once a step was taken the title and the subtitle follow the slide on
+/// screen and the pane follows the reading. Returns the scroll to the live verse.
+pub fn after_live_move(app: &mut App) -> Task<Msg> {
+    follow_reading(app);
+    snap_to_live(app)
+}
+
+fn follow_reading(app: &mut App) {
     let Some(r) = app.live.reading.as_ref().filter(|r| r.stepped) else {
         return;
     };
@@ -509,16 +519,67 @@ pub fn after_live_move(app: &mut App) {
         return;
     };
     let (bible, chapter, title) = (r.bible.clone(), *chapter, reference.clone());
+    let (book, seen) = (r.book, r.seen_chapter);
     let at = Reference {
-        book: r.book,
+        book,
         chapter,
         verses: None,
     };
     let subtitle = subtitle_for(app, &bible, &at);
     app.live.present.title = title;
     app.live.present.subtitle = Some(subtitle);
+    let shown = app
+        .bible
+        .bible
+        .as_ref()
+        .is_some_and(|b| b.code == bible.code)
+        && app.bible.book == book
+        && app.bible.chapter == seen;
+    if chapter != seen && shown {
+        app.bible.chapter = chapter;
+        app.bible.selected.clear();
+        app.bible.anchor = None;
+        app.bible.selection_changed();
+    }
     if let Some(r) = &mut app.live.reading {
         r.seen_chapter = chapter;
+    }
+}
+
+/// Scroll the verses list to the first live verse when the live chapter is shown.
+fn snap_to_live(app: &App) -> Task<Msg> {
+    let Some(first) = live_verses(app).first().copied() else {
+        return Task::none();
+    };
+    let verses = app.bible.chapter_verses();
+    let Some(at) = verses.iter().position(|(n, _)| *n == first) else {
+        return Task::none();
+    };
+    if verses.len() < 2 {
+        return Task::none();
+    }
+    // shortcut: rows have unequal heights so the offset is approximate, measure the rows if operators report a verse out of view
+    let y = at as f32 / (verses.len() - 1) as f32;
+    operation::snap_to(app.bible.scroll.clone(), RelativeOffset { x: 0.0, y })
+}
+
+/// The tab shows the chapter of the live slide in the version the reading uses.
+pub fn chapter_is_live(app: &App) -> bool {
+    let (Some(r), Some(b)) = (&app.live.reading, &app.bible.bible) else {
+        return false;
+    };
+    r.bible.code == b.code
+        && r.book == app.bible.book
+        && r.chapters.get(app.live.present.index) == Some(&app.bible.chapter)
+}
+
+/// The verse numbers on the live slide while `chapter_is_live` holds.
+pub fn live_verses(app: &App) -> Vec<u32> {
+    match app.live.present.current() {
+        Some(SlideContent::Verses { verses, .. }) if chapter_is_live(app) => {
+            verses.iter().map(|(n, _)| *n).collect()
+        }
+        _ => Vec::new(),
     }
 }
 

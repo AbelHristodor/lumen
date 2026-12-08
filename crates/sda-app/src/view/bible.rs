@@ -375,13 +375,25 @@ fn verses_pane(app: &App) -> Element<'_, Msg> {
 
     let verses = st.chapter_verses();
     let empty = verses.is_empty();
+    let live = crate::state::bible::live_verses(app);
     let rows = Column::with_children(verses.into_iter().map(|(n, verse)| {
         let selected = st.selected.contains(&n);
+        let is_live = live.contains(&n);
+        let number = if is_live {
+            ui_theme::palette().accent
+        } else {
+            ui_theme::palette().muted
+        };
+        // The bar sits inside the 8 point left inset, so a row never moves when it goes live.
         let line = row![
+            container(space())
+                .width(3)
+                .height(Fill)
+                .style(ui_theme::verse_bar(is_live)),
             text(n.to_string())
                 .size(12)
                 .font(ui_theme::BOLD)
-                .color(ui_theme::palette().muted)
+                .color(number)
                 .width(26),
             text(verse).size(14).width(Fill),
         ]
@@ -389,7 +401,7 @@ fn verses_pane(app: &App) -> Element<'_, Msg> {
         .align_y(Alignment::Start);
         mouse_area(
             container(line)
-                .padding([4, 8])
+                .padding(iced::Padding::from([4, 8]).left(1))
                 .width(Fill)
                 .style(ui_theme::verse_row(selected)),
         )
@@ -409,6 +421,7 @@ fn verses_pane(app: &App) -> Element<'_, Msg> {
         .into()
     } else {
         scrollable(gutter(rows))
+            .id(st.scroll.clone())
             .direction(thin_scrollbar())
             .height(Fill)
             .into()
