@@ -138,6 +138,12 @@ pub fn update(app: &mut App, msg: PresentMsg) -> Task<Msg> {
                 app.core.overrides.as_is.remove(&hymn.path);
             }
             app.core.save_overrides();
+            // Go Live skips the live slide, so the hall gets the parsed look here.
+            if !on && app.live.present.source == Source::Hymn(hymn.path.clone()) {
+                let styled = hymn.slides.iter().cloned().map(SlideContent::Styled);
+                let index = app.live.present.index;
+                app.live.replace_slides(styled.collect(), index);
+            }
             if !on || app.present.as_is_busy {
                 return pending;
             }

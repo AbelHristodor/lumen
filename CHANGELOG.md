@@ -7,6 +7,7 @@
 - The Hymns preview follows the live slide while the live hymn is selected.
 - A click on a slide of the live hymn puts that slide live. A click on another hymn only previews it.
 - The live slide of the live hymn carries a LIVE tag. The Preview head says that a click shows the slide.
+- Turning Original off on the live hymn shows the parsed slides on the projector at once.
 
 ## v2.5.0
 

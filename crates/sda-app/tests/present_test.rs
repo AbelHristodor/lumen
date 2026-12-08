@@ -576,3 +576,56 @@ fn the_preview_head_keeps_its_height_when_the_hymn_goes_live() {
     let _ = app.update(Msg::GoLive);
     assert_eq!(thumbs_top(&app), before);
 }
+
+#[test]
+fn go_live_on_the_blanked_live_hymn_shows_the_slide_again() {
+    let mut app = app();
+    let _ = app.update(Msg::Search("150".into()));
+    let _ = app.update(Msg::GoLive);
+    let _ = app.update(Msg::LiveBlank);
+    let _ = app.update(Msg::GoLive);
+    assert!(!app.live.present.blank);
+}
+
+#[test]
+fn go_live_at_the_live_slide_of_a_blanked_hymn_shows_it_again() {
+    let mut app = app();
+    let _ = app.update(Msg::Search("150".into()));
+    let _ = app.update(Msg::GoLive);
+    let _ = app.update(Msg::LiveBlank);
+    let _ = app.update(Msg::GoLiveAt(app.live.present.index));
+    assert!(!app.live.present.blank);
+}
+
+#[test]
+fn turning_original_off_on_the_live_hymn_restyles_the_projector() {
+    let mut app = app_with_converter();
+    let _ = app.update(Msg::Search("150".into()));
+    let path = selected_path(&app);
+    let _ = app.update(Msg::GoLive);
+    let _ = app.update(Msg::LiveNext);
+    let _ = app.update(Msg::Present(PresentMsg::AsIsToggle(true)));
+    let pngs: Vec<_> = (1..=app.live.present.slides.len())
+        .map(|i| app.core.paths.asis_cache.join(format!("{i}.png")))
+        .collect();
+    let bitmaps = pngs
+        .iter()
+        .map(|p| (p.clone(), Arc::new(image::RgbaImage::new(4, 4))))
+        .collect();
+    let _ = app.update(Msg::Present(PresentMsg::AsIsRendered(Ok((path, bitmaps)))));
+    assert!(
+        matches!(app.live.present.slides[1], SlideContent::Bitmap(_)),
+        "the render swaps the live slides with no Go Live"
+    );
+    app.live.started = None;
+    let _ = app.update(Msg::Present(PresentMsg::AsIsToggle(false)));
+    assert!(
+        app.live
+            .present
+            .slides
+            .iter()
+            .all(|s| matches!(s, SlideContent::Styled(_)))
+    );
+    assert_eq!(app.live.present.index, 1);
+    assert!(app.live.started.is_none(), "no transition on the hall screen");
+}

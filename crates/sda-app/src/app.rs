@@ -399,8 +399,12 @@ impl App {
                     Msg::GoLiveAt(i) => i,
                     _ => self.present.preview_slide,
                 };
-                // The hall already sees this slide, so no transition runs again.
-                if present::live_is_selected(self) && i == self.live.present.index {
+                // The hall already sees this slide unless blank hides it.
+                // Skip then so no transition runs again.
+                if present::live_is_selected(self)
+                    && i == self.live.present.index
+                    && !self.live.present.blank
+                {
                     return Task::none();
                 }
                 present::go_live(self, i);

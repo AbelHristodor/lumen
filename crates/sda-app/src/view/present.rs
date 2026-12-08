@@ -285,12 +285,14 @@ fn preview_head(app: &App) -> Element<'_, Msg> {
         let muted = ui_theme::palette().muted;
         head = head.push(
             container(
+                // The slide number comes first so a narrow window clips the hint.
                 row![
-                    text(&s.hymn_live_hint)
+                    text(slide)
                         .size(13)
                         .color(muted)
                         .wrapping(text::Wrapping::None),
-                    text(format!("· {slide}"))
+                    text("·").size(13).color(muted),
+                    text(&s.hymn_live_hint)
                         .size(13)
                         .color(muted)
                         .wrapping(text::Wrapping::None),

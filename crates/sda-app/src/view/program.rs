@@ -1397,8 +1397,9 @@ fn bible_thumbs<'a>(app: &'a App, item: &'a Item, live: Option<usize>) -> Option
     }))
 }
 
-/// A row of `count` page tiles. A click previews that page. The tile of
-/// the live slide carries the LIVE tag.
+/// A row of `count` page tiles. A click previews that page and on the
+/// live point also moves the projector. The tile of the live slide
+/// carries the LIVE tag.
 fn thumb_strip<'a>(
     app: &'a App,
     count: usize,
@@ -1429,7 +1430,7 @@ fn thumb_strip<'a>(
                 .width(THUMB.0 + 2.0 * THUMB_PAD)
                 .height(THUMB.1 + 2.0 * THUMB_PAD)
                 .padding(THUMB_PAD)
-                .style(ui_theme::tile(i == app.program.preview_page, false))
+                .style(ui_theme::tile(i == app.program.preview_page, live.is_some()))
                 .on_press(p(ProgramMsg::PreviewPage(i))),
         );
     }
