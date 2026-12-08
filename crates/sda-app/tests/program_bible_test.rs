@@ -589,3 +589,14 @@ fn a_thumbnail_click_after_prev_shows_that_page_of_the_point() {
     assert_eq!(live_verses(&app), [17]);
     assert_eq!(app.program.preview_page, 1);
 }
+
+#[test]
+fn the_live_title_follows_a_thumbnail_click_while_reading_on() {
+    let mut app = with_john_3_16_and_a_second_point();
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(app.live.present.title, "John 3:17");
+    let _ = app.update(v(ProgramMsg::PreviewPage(0)));
+    assert_eq!(live_verses(&app), [16]);
+    assert_eq!(app.live.present.title, "John 3:16");
+}

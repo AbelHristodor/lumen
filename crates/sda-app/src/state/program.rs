@@ -1820,6 +1820,7 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             let selected = v.selected;
             if selected.is_some() && selected == live_item(app) {
                 app.live.jump(live_of_page(app, page) + 1);
+                super::bible::after_live_move(app);
                 follow_live(app);
             }
         }
