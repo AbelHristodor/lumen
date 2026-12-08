@@ -614,3 +614,21 @@ fn a_click_while_a_program_bible_point_of_this_chapter_is_live_takes_over() {
     let _ = app.update(v(ProgramMsg::NextPoint));
     assert_eq!(sda_app::state::program::live_item(&app), Some(1));
 }
+
+#[test]
+fn next_point_during_a_press_drops_it() {
+    let mut app = with_john_3_16_and_a_second_point();
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    let _ = app.update(Msg::Tab(Tab::Bible));
+    app.bible.book = 42;
+    app.bible.chapter = 3;
+    let _ = app.update(Msg::Bible(BibleMsg::Press(2)));
+    let _ = app.update(v(ProgramMsg::NextPoint));
+    // Back on John 3:16, so the chapter is live again at the release.
+    let _ = app.update(v(ProgramMsg::PrevPoint));
+    assert!(sda_app::state::bible::chapter_is_live(&app));
+    let before = app.live.present.clone();
+    let _ = app.update(Msg::Bible(BibleMsg::Release));
+    assert_eq!(app.live.present, before);
+    assert_eq!(app.bible.pressed, None);
+}

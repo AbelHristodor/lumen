@@ -325,7 +325,7 @@ impl App {
     /// tab. A tab change mid drag would lose the release that ends them.
     fn end_drags(&mut self) {
         self.program.drag = None;
-        self.bible.dragging = false;
+        self.bible.end_press();
     }
 
     /// Start the debounce timer for the window geometry.

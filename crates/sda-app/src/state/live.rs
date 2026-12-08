@@ -35,6 +35,8 @@ pub struct LiveState {
     pub theme: Theme,
     /// When the last slide change happened. Drives the transition.
     pub started: Option<Instant>,
+    /// Counts every change of what the output shows.
+    pub shown: u64,
     /// The slide on its way out.
     pub outgoing: Option<SlideContent>,
     pub video: Option<Arc<FrameSource>>,
@@ -72,6 +74,7 @@ impl LiveState {
             reading: None,
             theme: Theme::default(),
             started: None,
+            shown: 0,
             outgoing: None,
             video: None,
             player: None,
@@ -205,6 +208,7 @@ impl LiveState {
         self.outgoing = prev.0;
         self.outgoing_layer = prev.1;
         self.started = Some(Instant::now());
+        self.shown += 1;
     }
 
     pub fn go(&mut self, presentation: Presentation) {

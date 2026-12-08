@@ -364,9 +364,19 @@ fn verses_pane(app: &App) -> Element<'_, Msg> {
             .padding([2, 8])
             .style(ui_theme::chip)
     };
-    let mut header = row![text(title).size(16).font(ui_theme::BOLD), chip(abbr)]
+    let live_mode = crate::state::bible::chapter_is_live(app);
+    let mut header = row![text(title).size(16).font(ui_theme::BOLD)]
         .spacing(ui_theme::SPACING)
         .align_y(Alignment::Center);
+    // The tag comes right after the title so a narrow pane never cuts it.
+    if live_mode {
+        header = header.push(if app.live.present.blank {
+            crate::view::program::blank_tag(s)
+        } else {
+            crate::view::program::live_tag(s)
+        });
+    }
+    header = header.push(chip(abbr));
     for (code, _) in crate::state::bible::shown_extras(app) {
         header = header.push(chip(st.abbreviation(code)));
     }
@@ -374,13 +384,7 @@ fn verses_pane(app: &App) -> Element<'_, Msg> {
     let mut header = row![header.wrap().vertical_spacing(4)]
         .spacing(ui_theme::SPACING)
         .align_y(Alignment::Start);
-    let live_mode = crate::state::bible::chapter_is_live(app);
     if live_mode {
-        let tag = if app.live.present.blank {
-            crate::view::program::blank_tag(s)
-        } else {
-            crate::view::program::live_tag(s)
-        };
         let key = if cfg!(target_os = "macos") {
             "Cmd"
         } else {
@@ -390,10 +394,9 @@ fn verses_pane(app: &App) -> Element<'_, Msg> {
             .size(12)
             .color(ui_theme::palette().muted)
             .wrapping(text::Wrapping::None);
-        // One line as tall as the title. It clips in a narrow window, so the
-        // header never grows when the chapter goes live.
+        // The hint never wraps, so the rows below never move. A narrow pane cuts its end.
         header = header.push(
-            container(row![tag, hint].spacing(8).align_y(Alignment::Center))
+            container(hint)
                 .width(Fill)
                 .height(21)
                 .center_y(21)

@@ -42,6 +42,8 @@ pub struct BibleState {
     /// The verse of a plain press in the live chapter. Its release shows the
     /// verse, unless the press turned into a drag.
     pub pressed: Option<u32>,
+    /// `LiveState::shown` at the press. A release after any live change shows nothing.
+    pub press_live: u64,
     /// The verse row under the cursor.
     pub hovered: Option<u32>,
     /// Text mode: the bar searches verse text instead of parsing a reference.
@@ -85,6 +87,7 @@ impl Default for BibleState {
             dragging: false,
             drag_base: BTreeSet::new(),
             pressed: None,
+            press_live: 0,
             hovered: None,
             text_mode: false,
             preview_slide: 0,
@@ -187,12 +190,20 @@ impl BibleState {
             None => BTreeSet::new(),
         };
         self.anchor = None;
+        self.end_press();
         self.selection_changed();
     }
 
     /// The preview starts over on the first slide.
     fn selection_changed(&mut self) {
         self.preview_slide = 0;
+    }
+
+    /// End a press or a drag. Every path that cancels the gesture or
+    /// changes the pane calls this, so a later release shows nothing.
+    pub fn end_press(&mut self) {
+        self.pressed = None;
+        self.dragging = false;
     }
 
     /// Replace the drag range. Verses selected before the drag began stay.
@@ -346,6 +357,7 @@ fn load_extras(app: &mut App) -> Task<Msg> {
 /// Start loading `code` and remember it as the chosen version.
 fn switch_version(app: &mut App, code: String) -> Task<Msg> {
     let dir = app.core.paths.bibles_dir.clone();
+    app.bible.end_press();
     app.bible.error = None;
     app.bible.busy = Some(code.clone());
     app.bible.version = Some(code.clone());
@@ -403,6 +415,7 @@ pub fn clear(app: &mut App) -> Task<Msg> {
     }
     app.bible.selected.clear();
     app.bible.anchor = None;
+    app.bible.end_press();
     app.bible.input.clear();
     app.bible.selection_changed();
     run_search(app);
@@ -571,6 +584,7 @@ fn follow_reading(app: &mut App) {
         app.bible.chapter = chapter;
         app.bible.selected.clear();
         app.bible.anchor = None;
+        app.bible.end_press();
         app.bible.selection_changed();
     }
     if let Some(r) = &mut app.live.reading {
@@ -883,6 +897,7 @@ pub fn update(app: &mut App, msg: BibleMsg) -> Task<Msg> {
             app.bible.chapter = e.chapter.max(1);
             app.bible.selected = e.verses.iter().copied().collect();
             app.bible.anchor = None;
+            app.bible.end_press();
             app.bible.preview_slide = 0;
             if app.bible.version.as_deref() != Some(&e.version)
                 && app.bible.installed.contains(&e.version)
@@ -904,12 +919,14 @@ pub fn update(app: &mut App, msg: BibleMsg) -> Task<Msg> {
             app.bible.chapter = 1;
             app.bible.selected.clear();
             app.bible.anchor = None;
+            app.bible.end_press();
             app.bible.selection_changed();
         }
         BibleMsg::Chapter(c) => {
             app.bible.chapter = c.max(1);
             app.bible.selected.clear();
             app.bible.anchor = None;
+            app.bible.end_press();
             app.bible.selection_changed();
         }
         BibleMsg::Press(n) => {
@@ -920,6 +937,7 @@ pub fn update(app: &mut App, msg: BibleMsg) -> Task<Msg> {
             } else if !app.modifiers.shift() && !app.modifiers.command() && chapter_is_live(app) {
                 // A press changes nothing here. Its release shows the verse.
                 app.bible.pressed = Some(n);
+                app.bible.press_live = app.live.shown;
                 app.bible.anchor = Some(n);
                 app.bible.drag_base = app.bible.selected.clone();
                 app.bible.dragging = true;
@@ -947,14 +965,21 @@ pub fn update(app: &mut App, msg: BibleMsg) -> Task<Msg> {
             }
         }
         BibleMsg::Release => {
-            app.bible.dragging = false;
-            if let Some(n) = app.bible.pressed.take() {
+            let pressed = app.bible.pressed;
+            app.bible.end_press();
+            // The release shows the verse only while the press is still what the operator meant.
+            if let Some(n) = pressed
+                && app.tab == crate::msg::Tab::Bible
+                && app.live.shown == app.bible.press_live
+                && app.bible.chapter_verses().iter().any(|(v, _)| *v == n)
+            {
                 show_clicked(app, n);
             }
         }
         BibleMsg::ClearSelection => {
             app.bible.selected.clear();
             app.bible.anchor = None;
+            app.bible.end_press();
             app.bible.selection_changed();
         }
         BibleMsg::Present => present(app, true),
@@ -1030,6 +1055,7 @@ pub fn update(app: &mut App, msg: BibleMsg) -> Task<Msg> {
                         app.bible.selected.clear();
                         app.bible.anchor = None;
                     }
+                    app.bible.end_press();
                     app.bible.bible = Some(b);
                     run_search(app);
                     return crate::state::program::refresh_bibles(app);

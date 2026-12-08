@@ -1528,3 +1528,82 @@ fn a_click_under_the_blank_changes_the_verse_and_keeps_the_blank() {
     assert_eq!(live_verses(&app), [5]);
     assert!(app.live.present.blank);
 }
+
+/// John 3:16 live, a press on verse 5, then `between`, then the release.
+/// The release must not show the verse.
+fn press_then_release_after(between: impl FnOnce(&mut App)) -> App {
+    let mut app = john3_live(&[16]);
+    let _ = app.update(m(BibleMsg::Press(5)));
+    between(&mut app);
+    let before = app.live.present.clone();
+    let _ = app.update(m(BibleMsg::Release));
+    assert_eq!(app.live.present, before);
+    assert_eq!(app.bible.pressed, None);
+    app
+}
+
+#[test]
+fn escape_during_a_press_drops_it() {
+    press_then_release_after(|app| {
+        let _ = app.update(Msg::Clear);
+    });
+}
+
+#[test]
+fn a_tab_change_during_a_press_drops_it() {
+    press_then_release_after(|app| {
+        let _ = app.update(Msg::Tab(Tab::Hymns));
+    });
+}
+
+#[test]
+fn a_trip_to_the_program_tab_during_a_press_drops_it() {
+    press_then_release_after(|app| {
+        let _ = app.update(Msg::Tab(Tab::Program));
+        let _ = app.update(Msg::Tab(Tab::Bible));
+    });
+}
+
+#[test]
+fn a_chapter_change_during_a_press_drops_it() {
+    press_then_release_after(|app| {
+        let _ = app.update(m(BibleMsg::Chapter(2)));
+        let _ = app.update(m(BibleMsg::Chapter(3)));
+    });
+}
+
+#[test]
+fn a_book_change_during_a_press_drops_it() {
+    press_then_release_after(|app| {
+        let _ = app.update(m(BibleMsg::Book(0)));
+        let _ = app.update(m(BibleMsg::Book(42)));
+        let _ = app.update(m(BibleMsg::Chapter(3)));
+    });
+}
+
+#[test]
+fn a_stop_during_a_press_drops_it() {
+    // Enter puts the selection back live, so the chapter is live again at the release.
+    press_then_release_after(|app| {
+        let _ = app.update(Msg::LiveStop);
+        let _ = app.update(m(BibleMsg::Present));
+        assert!(pane::chapter_is_live(app));
+    });
+}
+
+#[test]
+fn a_release_on_another_tab_never_shows_the_pressed_verse() {
+    // Set the tab directly so only the release guard stands between the press and the hall.
+    press_then_release_after(|app| app.tab = Tab::Hymns);
+}
+
+#[test]
+fn a_press_on_a_verse_the_chapter_lacks_changes_nothing() {
+    let mut app = john3_live(&[16]);
+    let selected = app.bible.selected.clone();
+    let before = app.live.present.clone();
+    let _ = app.update(m(BibleMsg::Press(999)));
+    let _ = app.update(m(BibleMsg::Release));
+    assert_eq!(app.live.present, before);
+    assert_eq!(app.bible.selected, selected);
+}
