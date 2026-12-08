@@ -41,6 +41,9 @@ pub enum Icon {
     ListX,
     ListPlus,
     Pencil,
+    Folder,
+    ArrowUp,
+    RotateCw,
 }
 
 impl Icon {
@@ -78,6 +81,9 @@ impl Icon {
             Icon::ListX => 0xe240,
             Icon::ListPlus => 0xe23f,
             Icon::Pencil => 0xe1f9,
+            Icon::Folder => 0xe0d7,
+            Icon::ArrowUp => 0xe04a,
+            Icon::RotateCw => 0xe149,
         };
         char::from_u32(c).expect("private use codepoint")
     }
@@ -101,4 +107,56 @@ pub fn icon<'a>(i: Icon, size: f32) -> Text<'a> {
         .font(FONT)
         .size(size)
         .center()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cosmic_text::skrifa::{FontRef, MetadataProvider};
+
+    #[test]
+    fn every_icon_has_a_glyph_in_the_font() {
+        use Icon::*;
+        let font = FontRef::new(BYTES).unwrap();
+        let cmap = font.charmap();
+        for i in [
+            Settings,
+            Search,
+            Play,
+            Square,
+            ChevronLeft,
+            ChevronRight,
+            SkipBack,
+            SkipForward,
+            Keyboard,
+            X,
+            CircleX,
+            CircleHelp,
+            Monitor,
+            MonitorOff,
+            EyeOff,
+            History,
+            BookOpen,
+            CornerDownLeft,
+            Plus,
+            Check,
+            ChevronDown,
+            TriangleAlert,
+            Music,
+            Image,
+            Film,
+            Presentation,
+            Volume,
+            Trash,
+            List,
+            ListX,
+            ListPlus,
+            Pencil,
+            Folder,
+            ArrowUp,
+            RotateCw,
+        ] {
+            assert!(cmap.map(i.codepoint()).is_some(), "{i:?} has no glyph");
+        }
+    }
 }

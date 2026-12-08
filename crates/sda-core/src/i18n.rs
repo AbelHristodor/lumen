@@ -388,6 +388,17 @@ pub struct Strings {
     pub history_passages_fmt: String,
     pub history_one_passage: String,
     pub history_clear_ask_fmt: String,
+    pub media_title: String,
+    pub media_up: String,
+    pub media_refresh: String,
+    pub media_home: String,
+    pub media_empty: String,
+    pub media_hidden_one: String,
+    pub media_hidden_fmt: String, // one `{}` = file count
+    pub media_unreadable: String,
+    pub media_gone_fmt: String, // one `{}` = folder name
+    pub media_more_fmt: String, // shown count then total count
+    pub media_in_program: String,
 }
 
 impl Strings {
@@ -725,6 +736,17 @@ impl Strings {
             &self.history_passages_fmt,
             &self.history_one_passage,
             &self.history_clear_ask_fmt,
+            &self.media_title,
+            &self.media_up,
+            &self.media_refresh,
+            &self.media_home,
+            &self.media_empty,
+            &self.media_hidden_one,
+            &self.media_hidden_fmt,
+            &self.media_unreadable,
+            &self.media_gone_fmt,
+            &self.media_more_fmt,
+            &self.media_in_program,
         ]
     }
 
@@ -1053,6 +1075,17 @@ impl Strings {
             history_passages_fmt: "{} passages".into(),
             history_one_passage: "1 passage".into(),
             history_clear_ask_fmt: "Clear {} from history?".into(),
+            media_title: "Media".into(),
+            media_up: "Up one folder".into(),
+            media_refresh: "Refresh".into(),
+            media_home: "Home".into(),
+            media_empty: "No pictures, videos, sounds or slides here.".into(),
+            media_hidden_one: "1 other file hidden".into(),
+            media_hidden_fmt: "{} other files hidden".into(),
+            media_unreadable: "Lumen cannot open this folder.".into(),
+            media_gone_fmt: "The last folder is gone. Showing {}.".into(),
+            media_more_fmt: "Showing {} of {} files".into(),
+            media_in_program: "In the program".into(),
         }
     }
 
@@ -1381,6 +1414,17 @@ impl Strings {
             history_passages_fmt: "{} passi".into(),
             history_one_passage: "1 passo".into(),
             history_clear_ask_fmt: "Svuotare la cronologia di {}?".into(),
+            media_title: "Media".into(),
+            media_up: "Cartella superiore".into(),
+            media_refresh: "Aggiorna".into(),
+            media_home: "Home".into(),
+            media_empty: "Nessuna immagine, video, audio o diapositiva qui.".into(),
+            media_hidden_one: "1 altro file nascosto".into(),
+            media_hidden_fmt: "{} altri file nascosti".into(),
+            media_unreadable: "Lumen non può aprire questa cartella.".into(),
+            media_gone_fmt: "L'ultima cartella non c'è più. Mostro {}.".into(),
+            media_more_fmt: "{} di {} file mostrati".into(),
+            media_in_program: "Nel programma".into(),
         }
     }
 
@@ -1709,6 +1753,17 @@ impl Strings {
             history_passages_fmt: "{} pasaje".into(),
             history_one_passage: "1 pasaj".into(),
             history_clear_ask_fmt: "Ștergi din istoric {}?".into(),
+            media_title: "Media".into(),
+            media_up: "Un dosar mai sus".into(),
+            media_refresh: "Reîmprospătează".into(),
+            media_home: "Acasă".into(),
+            media_empty: "Nu sunt imagini, videoclipuri, sunete sau diapozitive aici.".into(),
+            media_hidden_one: "1 alt fișier ascuns".into(),
+            media_hidden_fmt: "{} alte fișiere ascunse".into(),
+            media_unreadable: "Lumen nu poate deschide acest dosar.".into(),
+            media_gone_fmt: "Ultimul dosar nu mai există. Se afișează {}.".into(),
+            media_more_fmt: "Se afișează {} din {} fișiere".into(),
+            media_in_program: "În program".into(),
         }
     }
 }
