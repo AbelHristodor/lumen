@@ -854,12 +854,40 @@ fn the_program_tab_shows_a_live_pane_in_a_wide_window() {
     assert!(program_at(&app, 960.0, 640.0).find(empty.as_str()).is_err());
 }
 
-#[test]
-fn the_live_pane_stops_saying_nothing_is_live_once_a_slide_is_live() {
+/// The first text equal to `want` that lies inside `area`.
+fn text_inside(
+    want: String,
+    area: iced::Rectangle,
+) -> impl FnMut(selector::Candidate<'_>) -> Option<iced::Rectangle> {
+    move |c| match c {
+        selector::Candidate::Text {
+            content, bounds, ..
+        } if content == want && area.contains(bounds.center()) => Some(bounds),
+        _ => None,
+    }
+}
+
+fn hymn_live_and_in_the_program() -> App {
     let mut app = app();
     let _ = app.update(Msg::Search("150".into()));
     let _ = app.update(Msg::GoLive);
+    let _ = app.update(Msg::AddToProgram);
     let _ = app.update(Msg::Tab(Tab::Program));
+    app
+}
+
+#[test]
+fn the_live_pane_stops_saying_nothing_is_live_once_a_slide_is_live() {
+    use sda_app::view::program::{LIVE_PANE_ID, LIVE_TEXT_ID};
+    let mut app = app();
+    let _ = app.update(Msg::Tab(Tab::Program));
+    assert!(
+        program_at(&app, 1280.0, 800.0)
+            .find(selector::id(LIVE_TEXT_ID))
+            .is_err()
+    );
+    let _ = app.update(Msg::Search("150".into()));
+    let _ = app.update(Msg::GoLive);
     let s = app.core.strings.clone();
     let mut ui = program_at(&app, 1280.0, 800.0);
     assert!(ui.find(s.live_pane_empty.as_str()).is_err());
@@ -867,21 +895,62 @@ fn the_live_pane_stops_saying_nothing_is_live_once_a_slide_is_live() {
         ui.find(s.projector_off_tag.as_str()).is_ok(),
         "no projector window is open in a test"
     );
+    // The test app has no GPU, so the pane shows the title and the counter.
+    let pane = ui.find(selector::id(LIVE_PANE_ID)).unwrap().bounds();
+    let fallback = ui.find(selector::id(LIVE_TEXT_ID)).unwrap().bounds();
+    assert!(pane.contains(fallback.center()));
+    let p = &app.live.present;
+    let counter = format!("{} / {}", p.index + 1, p.slide_count());
+    assert!(
+        ui.find(text_inside(p.title.clone(), fallback)).is_ok(),
+        "the pane names the live hymn"
+    );
+    assert!(
+        ui.find(text_inside(counter, fallback)).is_ok(),
+        "the pane counts the slides"
+    );
 }
 
 #[test]
-fn the_narrow_program_tab_draws_and_keeps_the_strip() {
-    let mut app = app();
-    let _ = app.update(Msg::Search("150".into()));
-    let _ = app.update(Msg::GoLive);
-    let _ = app.update(Msg::Tab(Tab::Program));
-    // A text selector matches the whole text, and the strip shows the full title.
-    let title = app.live.present.title.clone();
-    assert!(title.starts_with("150"));
-    let mut ui = program_at(&app, 960.0, 640.0);
+fn the_narrow_program_tab_keeps_a_right_column_and_a_whole_preview() {
+    use sda_app::view::program::{LIVE_PANE_ID, PREVIEW_ID, RIGHT_COLUMN_ID, UNDER_STAGE_ID};
+    let app = hymn_live_and_in_the_program();
+    let (w, h) = (960.0, 640.0);
+    let mut ui = program_at(&app, w, h);
     assert!(
-        ui.find(title.as_str()).is_ok(),
-        "the strip still names the live hymn"
+        ui.find(app.live.present.title.as_str()).is_ok(),
+        "the strip names the live hymn"
+    );
+    let right = ui
+        .find(selector::id(RIGHT_COLUMN_ID))
+        .expect("the right column shows")
+        .bounds();
+    assert_eq!(right.width, 240.0);
+    assert!(
+        right.x + right.width <= w,
+        "the right column is inside the window"
+    );
+    assert!(
+        ui.find(selector::id(LIVE_PANE_ID)).is_err(),
+        "no Live pane under 1128"
+    );
+    let preview = ui.find(selector::id(PREVIEW_ID)).unwrap().bounds();
+    // 960 less the page padding, the deck, the right column and two gaps.
+    assert!(
+        preview.width >= 292.0 - 0.5,
+        "the preview is {}",
+        preview.width
+    );
+    assert!(preview.x + preview.width <= right.x);
+    let under = ui
+        .find(selector::id(UNDER_STAGE_ID))
+        .expect("the thumbnails show")
+        .bounds();
+    assert!(preview.contains(under.center()));
+    let go = app.core.strings.go_live.clone();
+    assert!(
+        ui.find(text_inside(go, preview)).is_ok(),
+        "the Go Live button of the preview shows"
     );
 }
 

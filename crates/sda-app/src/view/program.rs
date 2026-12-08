@@ -103,6 +103,16 @@ pub const LIVE_TAG_ID: &str = "program-live-tag";
 pub const SOUND_PREVIEW_ID: &str = "media-sound-preview";
 /// Container id of the Blank chip of the Live pane.
 pub const LIVE_BLANK_ID: &str = "program-live-blank";
+/// Container id of the right column.
+pub const RIGHT_COLUMN_ID: &str = "program-right";
+/// Container id of the Live pane.
+pub const LIVE_PANE_ID: &str = "program-live-pane";
+/// Container id of the title and counter the Live pane shows with no GPU.
+pub const LIVE_TEXT_ID: &str = "program-live-text";
+/// Container id of the Preview card.
+pub const PREVIEW_ID: &str = "program-preview";
+/// Container id of the area under the stage of the Preview.
+pub const UNDER_STAGE_ID: &str = "program-under-stage";
 /// Text input id of the add box.
 pub const ADD_ID: &str = "program-add";
 
@@ -141,11 +151,14 @@ pub fn show(app: &App) -> Element<'_, Msg> {
 
 /// The right column: the Live pane when it fits, then the explorer.
 fn right_column<'a>(app: &'a App, c: &Columns) -> Element<'a, Msg> {
-    let mut col = column![].spacing(ui_theme::SPACING).width(c.right);
+    let mut col = column![].spacing(ui_theme::SPACING);
     if c.live {
         col = col.push(live_pane(app, c));
     }
-    col.push(card(space::horizontal()).width(Fill).height(Fill))
+    container(col.push(card(space::horizontal()).width(Fill).height(Fill)))
+        .id(RIGHT_COLUMN_ID)
+        .width(c.right)
+        .height(Fill)
         .into()
 }
 
@@ -186,12 +199,15 @@ fn live_pane<'a>(app: &'a App, c: &Columns) -> Element<'a, Msg> {
             live.present.index + 1,
             live.present.slide_count()
         );
-        column![
-            text(live.present.title.as_str()).size(12).center(),
-            text(counter).size(12).color(pal.muted),
-        ]
-        .spacing(4)
-        .align_x(Alignment::Center)
+        container(
+            column![
+                text(live.present.title.as_str()).size(12).center(),
+                text(counter).size(12).color(pal.muted),
+            ]
+            .spacing(4)
+            .align_x(Alignment::Center),
+        )
+        .id(LIVE_TEXT_ID)
         .into()
     };
     let mut picture = stack![container(frame).center(Fill)];
@@ -208,6 +224,7 @@ fn live_pane<'a>(app: &'a App, c: &Columns) -> Element<'a, Msg> {
         .height(h)
         .style(ui_theme::thumb_frame);
     card(column![container(live_tag(s)).height(22).center_y(22), picture].spacing(10))
+        .id(LIVE_PANE_ID)
         .width(Fill)
         .style(ui_theme::live_card)
         .into()
@@ -1297,13 +1314,14 @@ fn preview(app: &App, narrow: bool) -> Element<'_, Msg> {
     if let Some(under) = under_stage(app, item, failed, hit.is_some(), is_live, narrow) {
         col = col.push(
             container(under)
+                .id(UNDER_STAGE_ID)
                 .height(UNDER_H)
                 .width(Fill)
                 .center_y(UNDER_H),
         );
     }
     col = col.push(actions(app, item, hit.is_some(), narrow));
-    card(col).width(Fill).height(Fill).into()
+    card(col).id(PREVIEW_ID).width(Fill).height(Fill).into()
 }
 
 /// The area under the stage: the thumbnails, the video transport or the
