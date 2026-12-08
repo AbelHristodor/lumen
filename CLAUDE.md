@@ -238,6 +238,8 @@ cost nothing.
   live slide through `present::follow_live` and a thumbnail click jumps the
   live slide. A hymn live from a program point counts. A click on a hymn
   that is not live only previews. Go Live on the live slide does nothing.
+  In that mode the live tile and the Preview head carry the LIVE tag and
+  the head shows `hymn_live_hint` and the live slide number.
 - The Hymnals dialog follows the Bibles dialog and reuses its Download,
   Remove and license strings.
 - `scene_view` is the only widget that draws a slide. The Hymns preview, the Program preview,

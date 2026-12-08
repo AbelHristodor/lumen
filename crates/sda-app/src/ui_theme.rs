@@ -739,14 +739,21 @@ pub fn outlined_row(selected: bool) -> impl Fn(&Theme, button::Status) -> button
 }
 
 /// A small 16 by 9 tile. The active one gets an accent border.
-pub fn tile(active: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
-    move |_, _| {
+pub fn tile(active: bool, live: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
         let p = palette();
+        // A half accent hover warns that a click reaches the projector.
+        let color = match (active, status == button::Status::Hovered) {
+            (true, _) => p.accent,
+            (false, true) if live => with_alpha(p.accent, 0.5),
+            (false, true) => raise(p.surface_hi, 0.06),
+            (false, false) => p.surface_hi,
+        };
         button::Style {
             background: Some(Color::BLACK.into()),
             text_color: p.text,
             border: Border {
-                color: if active { p.accent } else { p.surface_hi },
+                color,
                 width: 2.0,
                 radius: 4.0.into(),
             },

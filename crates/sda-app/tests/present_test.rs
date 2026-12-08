@@ -541,3 +541,38 @@ fn enter_on_the_live_hymn_keeps_its_slide() {
     let _ = app.update(Msg::GoLiveAt(0));
     assert_eq!(app.live.present.index, 0, "another slide still goes live");
 }
+
+/// Whether the operator window shows `label`.
+fn shows(app: &App, label: &str) -> bool {
+    Simulator::new(app.view_operator()).find(label).is_ok()
+}
+
+#[test]
+fn the_hymns_tab_says_when_a_click_shows_the_slide() {
+    let mut app = app();
+    let _ = app.update(Msg::Search("150".into()));
+    let hint = app.core.strings.hymn_live_hint.clone();
+    assert!(!shows(&app, &hint), "no hint before the hymn is live");
+    let _ = app.update(Msg::GoLive);
+    assert!(shows(&app, &hint));
+    let _ = app.update(Msg::Search("356".into()));
+    assert!(!shows(&app, &hint), "no hint on another hymn");
+}
+
+/// The y of the thumbnail strip on the Hymns tab.
+fn thumbs_top(app: &App) -> f32 {
+    let mut ui = Simulator::new(app.view_operator());
+    ui.find(selector::id(sda_app::view::present::THUMBS_ID))
+        .expect("the thumbnail strip")
+        .bounds()
+        .y
+}
+
+#[test]
+fn the_preview_head_keeps_its_height_when_the_hymn_goes_live() {
+    let mut app = app();
+    let _ = app.update(Msg::Search("150".into()));
+    let before = thumbs_top(&app);
+    let _ = app.update(Msg::GoLive);
+    assert_eq!(thumbs_top(&app), before);
+}

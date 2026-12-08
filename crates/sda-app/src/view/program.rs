@@ -1023,7 +1023,7 @@ fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item, live: Option<usize>) -> 
 }
 
 /// The LIVE tag: accent fill, on_accent text.
-fn live_tag<'a>(s: &Strings) -> Element<'a, Msg> {
+pub(crate) fn live_tag<'a>(s: &Strings) -> Element<'a, Msg> {
     container(
         text(s.live.to_uppercase())
             .size(10)
@@ -1429,7 +1429,7 @@ fn thumb_strip<'a>(
                 .width(THUMB.0 + 2.0 * THUMB_PAD)
                 .height(THUMB.1 + 2.0 * THUMB_PAD)
                 .padding(THUMB_PAD)
-                .style(ui_theme::tile(i == app.program.preview_page))
+                .style(ui_theme::tile(i == app.program.preview_page, false))
                 .on_press(p(ProgramMsg::PreviewPage(i))),
         );
     }

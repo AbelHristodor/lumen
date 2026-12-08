@@ -9,6 +9,7 @@ use crate::state::present::{self as st, MAX_THUMBS};
 use crate::state::program;
 use crate::ui_theme::{self, SPACING};
 use crate::view::hymnals;
+use crate::view::program::live_tag;
 use crate::view::shell::shorten;
 use crate::view::themes::theme_tile;
 use crate::widgets::card::card;
@@ -23,6 +24,9 @@ use iced::{Alignment, Element, Fill, Shrink, Size};
 use sda_core::model::Hymn;
 
 pub use crate::state::present::SEARCH_ID;
+
+/// Container id of the thumbnail strip.
+pub const THUMBS_ID: &str = "hymn-thumbs";
 
 /// Container id of the add button of result row `pos`.
 pub fn add_id(pos: usize) -> String {
@@ -239,7 +243,7 @@ fn center_panel(app: &App) -> Element<'_, Msg> {
         let (w, h) = slide_size(avail);
         card(
             column![
-                ui_theme::section_label(&app.core.strings.preview),
+                preview_head(app),
                 container(preview(app, w, h)).width(Fill).center_x(Fill),
                 thumbs(app),
                 actions(app),
@@ -250,6 +254,55 @@ fn center_panel(app: &App) -> Element<'_, Msg> {
         .into()
     })
     .into()
+}
+
+/// The Preview label. While the selected hymn is live it adds the LIVE tag
+/// and says that a click reaches the projector.
+fn preview_head(app: &App) -> Element<'_, Msg> {
+    let s = &app.core.strings;
+    let mut head = row![ui_theme::section_label(&s.preview)]
+        .spacing(10)
+        .align_y(Alignment::Center);
+    if st::live_is_selected(app) {
+        let live = &app.live.present;
+        head = head.push(if live.blank {
+            container(
+                text(s.blank.to_uppercase())
+                    .size(10)
+                    .font(ui_theme::BOLD)
+                    .wrapping(text::Wrapping::None),
+            )
+            .padding([3, 6])
+            .style(ui_theme::source_tag)
+            .into()
+        } else {
+            live_tag(s)
+        });
+        let slide = s
+            .program_live_slide_fmt
+            .replacen("{}", &(live.index + 1).to_string(), 1)
+            .replacen("{}", &live.slide_count().to_string(), 1);
+        let muted = ui_theme::palette().muted;
+        head = head.push(
+            container(
+                row![
+                    text(&s.hymn_live_hint)
+                        .size(13)
+                        .color(muted)
+                        .wrapping(text::Wrapping::None),
+                    text(format!("· {slide}"))
+                        .size(13)
+                        .color(muted)
+                        .wrapping(text::Wrapping::None),
+                ]
+                .spacing(4),
+            )
+            .width(Fill)
+            .clip(true),
+        );
+    }
+    // A fixed height so nothing below shifts when the hymn goes live.
+    container(head).height(22).center_y(22).into()
 }
 
 fn preview(app: &App, w: f32, h: f32) -> Element<'_, Msg> {
@@ -288,6 +341,7 @@ fn preview(app: &App, w: f32, h: f32) -> Element<'_, Msg> {
 
 fn thumbs(app: &App) -> Element<'_, Msg> {
     let p = &app.present;
+    let live = st::live_is_selected(app);
     let hymn = st::selected_hymn(app).map(|(_, h)| h);
     let count = hymn.map_or(0, |h| h.slides.len());
     let mut strip = row![].spacing(SPACING / 2.0).align_y(Alignment::Center);
@@ -310,13 +364,16 @@ fn thumbs(app: &App) -> Element<'_, Msg> {
         let number = container(text(chip).size(10).wrapping(text::Wrapping::None))
             .padding([0, 4])
             .style(ui_theme::tile_label);
+        let mut corner = row![number, space::horizontal()];
+        if live && i == app.live.present.index {
+            corner = corner.push(live_tag(&app.core.strings));
+        }
         let tile = stack![
             inner,
-            container(number)
+            container(corner)
                 .width(Fill)
                 .height(Fill)
                 .padding(2)
-                .align_x(Alignment::Start)
                 .align_y(Alignment::Start),
         ];
         strip = strip.push(
@@ -324,7 +381,7 @@ fn thumbs(app: &App) -> Element<'_, Msg> {
                 .width(THUMB.0 + 2.0 * THUMB_PAD)
                 .height(THUMB.1 + 2.0 * THUMB_PAD)
                 .padding(THUMB_PAD)
-                .style(ui_theme::tile(i == p.preview_slide))
+                .style(ui_theme::tile(i == p.preview_slide, live))
                 .on_press(Msg::PreviewSlide(i)),
         );
     }
@@ -335,7 +392,11 @@ fn thumbs(app: &App) -> Element<'_, Msg> {
                 .color(ui_theme::palette().muted),
         );
     }
-    scrollable(container(strip).padding(iced::Padding::ZERO.bottom(10)))
+    scrollable(
+        container(strip)
+            .id(THUMBS_ID)
+            .padding(iced::Padding::ZERO.bottom(10)),
+    )
         .direction(scrollable::Direction::Horizontal(
             scrollable::Scrollbar::new()
                 .width(6)
