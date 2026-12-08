@@ -353,7 +353,7 @@ fn chapter_grid(st: &BibleState) -> Element<'_, Msg> {
 /// NERO is the widest.
 // shortcut: average glyph widths, not measured ones. The slot clips, so a longer word is cut at worst. Measure with cosmic-text if a language needs more.
 const TAG_SLOT_W: f32 = 96.0;
-/// The slot is as tall as the title line, so a line that wraps onto it keeps its height.
+/// The slot and the hint box are as tall as the title line, so the header keeps its height.
 const TAG_SLOT_H: f32 = 21.0;
 
 fn verses_pane(app: &App) -> Element<'_, Msg> {
@@ -372,30 +372,30 @@ fn verses_pane(app: &App) -> Element<'_, Msg> {
             .style(ui_theme::chip)
     };
     let live_mode = crate::state::bible::chapter_is_live(app);
-    let mut header = row![text(title).size(16).font(ui_theme::BOLD)]
+    let mut header = row![text(title).size(16).font(ui_theme::BOLD), chip(abbr)]
         .spacing(ui_theme::SPACING)
         .align_y(Alignment::Center);
-    // The slot is always there, so the chips wrap the same live or not and the rows never move.
+    for (code, _) in crate::state::bible::shown_extras(app) {
+        header = header.push(chip(st.abbreviation(code)));
+    }
+    // The slot is always there, so the chips get the same width live or not
+    // and the rows never move.
     let tag: Element<'_, Msg> = match (live_mode, app.live.present.blank) {
         (false, _) => space().into(),
         (true, false) => crate::view::program::live_tag(s),
         (true, true) => crate::view::program::blank_tag(s),
     };
-    header = header.push(
+    // Long abbreviations flow to a second line in a narrow window.
+    let mut header = row![
+        header.wrap().vertical_spacing(4),
         container(tag)
             .width(TAG_SLOT_W)
             .height(TAG_SLOT_H)
             .center_y(TAG_SLOT_H)
             .clip(true),
-    );
-    header = header.push(chip(abbr));
-    for (code, _) in crate::state::bible::shown_extras(app) {
-        header = header.push(chip(st.abbreviation(code)));
-    }
-    // Long abbreviations flow to a second line in a narrow window.
-    let mut header = row![header.wrap().vertical_spacing(4)]
-        .spacing(ui_theme::SPACING)
-        .align_y(Alignment::Start);
+    ]
+    .spacing(ui_theme::SPACING)
+    .align_y(Alignment::Start);
     let key = if cfg!(target_os = "macos") {
         "Cmd"
     } else {
@@ -411,7 +411,7 @@ fn verses_pane(app: &App) -> Element<'_, Msg> {
         space().into()
     };
     // The hint never wraps, so the rows below never move. A narrow pane cuts
-    // its end. Its box is always there, so the chips get the same width.
+    // its end. Its box is always there too.
     header = header.push(
         container(hint)
             .width(Fill)
