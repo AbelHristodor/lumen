@@ -236,3 +236,14 @@ fn counter_with_a_letter_is_chrome() {
     assert!(pptx::is_chrome("664b/920"));
     assert!(!pptx::is_chrome("Har/pace"));
 }
+
+#[test]
+fn a_ppsx_reads_like_a_pptx() {
+    let pptx = Path::new("tests/fixtures/001.pptx");
+    let dir = tempfile::tempdir().unwrap();
+    let show = dir.path().join("001.ppsx");
+    std::fs::copy(pptx, &show).unwrap();
+    let a = extract(pptx).unwrap();
+    let b = extract(&show).unwrap();
+    assert_eq!(a.slides, b.slides);
+}

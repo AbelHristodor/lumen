@@ -39,7 +39,7 @@ fn kind_of_reads_the_extension_in_any_case() {
     for (name, kind) in cases {
         assert_eq!(kind_of(Path::new(name)), Some(kind), "{name}");
     }
-    for no in ["b.txt", "c.ppt", "noext", "d.heic", ".mp4.part"] {
+    for no in ["b.txt", "noext", "d.heic", ".mp4.part"] {
         assert_eq!(kind_of(Path::new(no)), None, "{no}");
     }
     assert!(is_video_file(Path::new("x.MP4")));
@@ -91,4 +91,32 @@ fn parse_duration_and_size_from_ffmpeg_stderr() {
 #[test]
 fn step_is_ten_seconds() {
     assert_eq!(STEP, Duration::from_secs(10));
+}
+
+#[test]
+fn every_presentation_type_is_a_pptx_point() {
+    for name in [
+        "a.pptx",
+        "a.ppsx",
+        "a.ppt",
+        "a.pps",
+        "a.odp",
+        "SERMON.PPT",
+        "Show.PpSx",
+    ] {
+        assert_eq!(kind_of(Path::new(name)), Some(Kind::Pptx), "{name}");
+    }
+    for name in ["a.key", "a.pdf", "a.docx", "a.potx", "ppt"] {
+        assert_eq!(kind_of(Path::new(name)), None, "{name}");
+    }
+}
+
+#[test]
+fn only_the_types_the_reader_cannot_open_need_a_converter() {
+    for name in ["a.ppt", "a.pps", "a.odp", "A.PPT"] {
+        assert!(needs_converter(Path::new(name)), "{name}");
+    }
+    for name in ["a.pptx", "a.ppsx", "a.mp4", "a.jpg", "a"] {
+        assert!(!needs_converter(Path::new(name)), "{name}");
+    }
 }

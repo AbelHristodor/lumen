@@ -16,6 +16,7 @@ pub enum Kind {
     Image,
     Video,
     Audio,
+    /// A pptx, ppsx, ppt, pps or odp file.
     Pptx,
 }
 
@@ -24,6 +25,9 @@ const VIDEO_EXTENSIONS: [&str; 13] = [
 ];
 const AUDIO_EXTENSIONS: [&str; 7] = ["mp3", "wav", "m4a", "flac", "ogg", "aac", "opus"];
 const IMAGE_EXTENSIONS: [&str; 8] = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff"];
+const SLIDES_EXTENSIONS: [&str; 5] = ["pptx", "ppsx", "ppt", "pps", "odp"];
+/// Slide files the pptx reader cannot open. Only a converter shows them.
+const CONVERTER_ONLY: [&str; 3] = ["ppt", "pps", "odp"];
 
 /// The kind of `path` by extension, any case. `None` for anything else.
 pub fn kind_of(path: &Path) -> Option<Kind> {
@@ -35,11 +39,18 @@ pub fn kind_of(path: &Path) -> Option<Kind> {
         Some(Kind::Audio)
     } else if IMAGE_EXTENSIONS.contains(&ext) {
         Some(Kind::Image)
-    } else if ext == "pptx" {
+    } else if SLIDES_EXTENSIONS.contains(&ext) {
         Some(Kind::Pptx)
     } else {
         None
     }
+}
+
+/// True for a ppt, pps or odp file in any case.
+pub fn needs_converter(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| CONVERTER_ONLY.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 /// True for the container extensions ffmpeg is asked to play.
