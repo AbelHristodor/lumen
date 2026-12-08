@@ -1,6 +1,7 @@
 //! Background work. Every function returns a `Task` that runs the blocking
 //! core call on a tokio blocking thread and ends in exactly one `Msg`.
 
+use crate::msg::explorer::Picture;
 use crate::msg::{BackgroundAsset, BgTarget, ExplorerMsg, Handoff, HymnalsMsg, Msg, SettingsMsg};
 use crate::state::core::Core;
 use crate::state::live::LiveState;
@@ -22,6 +23,62 @@ pub fn explorer_list(seq: u64, dir: PathBuf) -> Task<Msg> {
         blocking(move || sda_core::media::list_dir(&dir).map_err(|e| e.to_string())),
         move |r| Msg::Explorer(ExplorerMsg::Listed(seq, r.and_then(|inner| inner))),
     )
+}
+
+/// Load the picture of one explorer tile. `conv` is given only while the
+/// tile holds the converter gate.
+pub fn explorer_picture(
+    path: PathBuf,
+    conv: Option<asis::Converter>,
+    cache: PathBuf,
+    ffmpeg: Option<PathBuf>,
+) -> Task<Msg> {
+    let file = path.clone();
+    Task::perform(
+        blocking(move || tile_picture(&file, conv.as_ref(), &cache, ffmpeg.as_deref())),
+        move |r| Msg::Explorer(ExplorerMsg::Pictured(path, r.and_then(|inner| inner))),
+    )
+}
+
+/// The picture of `path` for its tile. A slide file reads a finished
+/// render first, then renders with `conv`, then falls back to its parsed
+/// first page.
+pub fn tile_picture(
+    path: &Path,
+    conv: Option<&asis::Converter>,
+    cache: &Path,
+    ffmpeg: Option<&Path>,
+) -> Result<Picture, String> {
+    use sda_core::media::Kind;
+    let max = crate::state::explorer::TILE_PX;
+    match sda_core::media::kind_of(path) {
+        Some(Kind::Image) => decode_image(path, max).map(|l| Picture::Image(l.full)),
+        Some(Kind::Video) => {
+            let ffmpeg = ffmpeg.ok_or("no ffmpeg")?;
+            sda_media::thumb(ffmpeg, path, max)
+                .map(|(_, frame)| Picture::Image(Arc::new(frame)))
+                .map_err(|e| e.to_string())
+        }
+        Some(Kind::Pptx) => {
+            let size = crate::state::present::ASIS_SIZE;
+            let mtime = sda_core::index::mtime_secs(path);
+            let out = asis::cache_dir_for(cache, path, mtime, size);
+            let pngs = asis::cached(&out).or_else(|| {
+                let pngs = asis::render(conv?, path, &out, size);
+                pngs.inspect_err(|e| log::warn!("tile render of {} failed: {e}", path.display()))
+                    .ok()
+            });
+            if let Some(first) = pngs.as_ref().and_then(|p| p.first()) {
+                return decode_image(first, max).map(|l| Picture::Image(l.full));
+            }
+            let slides = sda_core::pptx::extract(path)
+                .map_err(|e| e.to_string())?
+                .slides;
+            let first = slides.into_iter().next().ok_or("no slides")?;
+            Ok(Picture::Slide(Box::new(first)))
+        }
+        _ => Err(format!("{}: no picture", path.display())),
+    }
 }
 
 /// Output size of video backgrounds. The renderer covers the target.

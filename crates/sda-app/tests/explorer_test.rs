@@ -1,10 +1,15 @@
 use iced::{Settings, Size};
 use iced_test::{Simulator, selector};
-use sda_app::msg::{ExplorerMsg, ProgramMsg};
-use sda_app::state::explorer::{self, Body};
+use sda_app::msg::explorer::Picture;
+use sda_app::msg::{ExplorerMsg, ProgramMsg, SettingsMsg};
+use sda_app::state::explorer::{self, Body, Tile};
+use sda_app::state::program;
+use sda_app::workers;
 use sda_app::{App, Msg, Tab};
+use sda_core::asis::Converter;
 use sda_core::media;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 fn e(m: ExplorerMsg) -> Msg {
@@ -385,4 +390,226 @@ fn a_ppt_tile_warns_only_when_no_converter_was_found() {
     assert!(ui(&app).find(selector::id(badge)).is_ok());
     app.core.converter = Some(sda_core::asis::Converter::LibreOffice("soffice".into()));
     assert!(ui(&app).find(selector::id(badge)).is_err());
+}
+
+#[test]
+fn the_first_opening_shows_the_home_folder_by_its_word() {
+    let mut app = App::for_test();
+    let _ = app.update(Msg::Tab(Tab::Program));
+    assert_eq!(app.explorer.dir, sda_core::library::home_dir());
+    let word = app.core.strings.media_home.clone();
+    assert!(ui(&app).find(word.as_str()).is_ok());
+}
+
+#[test]
+fn a_folder_with_only_sub_folders_shows_them_and_no_message() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir(d.path().join("Easter")).unwrap();
+    std::fs::create_dir(d.path().join("Sabbath")).unwrap();
+    std::fs::write(d.path().join("notes.txt"), b"x").unwrap();
+    let app = at(d.path());
+    let s = app.core.strings.clone();
+    let mut ui = ui(&app);
+    assert!(ui.find("Easter").is_ok());
+    assert!(ui.find("Sabbath").is_ok());
+    assert!(ui.find(s.media_empty.as_str()).is_err());
+    assert!(ui.find(s.media_hidden_one.as_str()).is_err());
+}
+
+fn picture(w: u32, h: u32) -> Picture {
+    Picture::Image(Arc::new(image::RgbaImage::new(w, h)))
+}
+
+#[test]
+fn pictures_load_one_at_a_time_and_only_for_the_first_200_files() {
+    let d = tempfile::tempdir().unwrap();
+    for i in 0..230 {
+        std::fs::write(d.path().join(format!("p{i:03}.jpg")), b"x").unwrap();
+    }
+    let mut app = at(d.path());
+    assert_eq!(explorer::loads(&app), (true, 199));
+    let first = d.path().join("p000.jpg");
+    let _ = app.update(e(ExplorerMsg::Pictured(first.clone(), Ok(picture(16, 9)))));
+    assert!(matches!(app.explorer.pictures[&first], Tile::Image(_)));
+    assert_eq!(explorer::loads(&app), (true, 198));
+}
+
+#[test]
+fn a_failed_picture_keeps_the_tile_and_goes_on() {
+    let d = church();
+    let mut app = at(d.path());
+    let a = d.path().join("a.jpg");
+    let _ = app.update(e(ExplorerMsg::Pictured(a.clone(), Err("bad".into()))));
+    assert!(matches!(app.explorer.pictures[&a], Tile::Failed));
+    assert_eq!(explorer::loads(&app), (true, 0));
+    let _ = app.update(e(ExplorerMsg::Add(a)));
+    assert_eq!(app.program.deck.len(), 1, "a click still adds");
+}
+
+#[test]
+fn a_picture_that_does_not_decode_fails_its_tile_and_the_next_one_loads() {
+    let d = tempfile::tempdir().unwrap();
+    let bad = d.path().join("a.jpg");
+    let good = d.path().join("b.png");
+    std::fs::write(&bad, b"not a picture").unwrap();
+    image::RgbaImage::new(1000, 1000).save(&good).unwrap();
+    let mut app = at(d.path());
+    let cache = d.path().join("cache");
+    let r = workers::tile_picture(&bad, None, &cache, None);
+    assert!(r.is_err());
+    let _ = app.update(e(ExplorerMsg::Pictured(bad.clone(), r)));
+    assert!(matches!(app.explorer.pictures[&bad], Tile::Failed));
+    assert_eq!(explorer::loads(&app), (true, 0), "b.png loads now");
+    let r = workers::tile_picture(&good, None, &cache, None);
+    assert!(
+        matches!(&r, Ok(Picture::Image(i)) if i.width() <= explorer::TILE_PX.0 && i.height() <= explorer::TILE_PX.1)
+    );
+    let _ = app.update(e(ExplorerMsg::Pictured(good.clone(), r)));
+    assert!(matches!(app.explorer.pictures[&good], Tile::Image(_)));
+    assert_eq!(explorer::loads(&app), (false, 0));
+}
+
+#[test]
+fn refresh_keeps_the_pictures_of_listed_files_and_does_not_load_them_again() {
+    let d = church();
+    let mut app = at(d.path());
+    let a = d.path().join("a.jpg");
+    let b = d.path().join("b.jpg");
+    let _ = app.update(e(ExplorerMsg::Pictured(a.clone(), Ok(picture(16, 9)))));
+    let _ = app.update(e(ExplorerMsg::Pictured(b.clone(), Ok(picture(16, 9)))));
+    std::fs::remove_file(&b).unwrap();
+    let _ = app.update(e(ExplorerMsg::Refresh));
+    let seq = app.explorer.seq;
+    let _ = app.update(listed(seq, d.path()));
+    assert!(matches!(app.explorer.pictures[&a], Tile::Image(_)));
+    assert!(!app.explorer.pictures.contains_key(&b), "b is gone");
+    assert_eq!(explorer::loads(&app), (false, 0));
+}
+
+#[test]
+fn a_new_folder_forgets_the_pictures_and_drops_late_ones() {
+    let d = church();
+    let mut app = at(d.path());
+    let a = d.path().join("a.jpg");
+    let _ = app.update(e(ExplorerMsg::Open(d.path().join("Videos"))));
+    let _ = app.update(e(ExplorerMsg::Pictured(a.clone(), Ok(picture(16, 9)))));
+    assert!(!app.explorer.pictures.contains_key(&a));
+}
+
+#[test]
+fn a_sound_file_gets_no_picture_load() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("song.mp3"), b"x").unwrap();
+    let app = at(d.path());
+    assert_eq!(explorer::loads(&app), (false, 0));
+}
+
+fn detected(app: &mut App, found: bool) {
+    let conv = found.then(|| Converter::LibreOffice("/nonexistent/soffice".into()));
+    let _ = app.update(Msg::Settings(SettingsMsg::Detected(conv)));
+}
+
+fn pptx() -> PathBuf {
+    PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../sda-core/tests/fixtures/001.pptx"
+    ))
+}
+
+#[test]
+fn no_converter_starts_for_a_tile_while_a_deck_render_runs_or_a_live_video_plays() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("old.ppt"), b"x").unwrap();
+    let mut app = App::for_test();
+    detected(&mut app, true);
+    let _ = app.update(Msg::Tab(Tab::Program));
+    let _ = app.update(Msg::Program(ProgramMsg::FilesChosen(vec![pptx()])));
+    let id = app.program.deck.items()[0].id;
+    let slides = sda_core::pptx::extract(&pptx()).unwrap().slides;
+    let _ = app.update(Msg::Program(ProgramMsg::PptxParsed(id, Ok(slides))));
+    assert!(program::renders(&app).0, "the deck render holds the gate");
+    let _ = app.update(e(ExplorerMsg::Open(d.path().to_path_buf())));
+    let seq = app.explorer.seq;
+    let _ = app.update(listed(seq, d.path()));
+    assert_eq!(
+        explorer::loads(&app),
+        (false, 1),
+        "the tile waits for the gate"
+    );
+    assert!(!explorer::converts(&app));
+    let _ = app.update(Msg::Program(ProgramMsg::PptxRendered(id, Err("x".into()))));
+    assert_eq!(
+        explorer::loads(&app),
+        (true, 0),
+        "the tile takes the gate once the deck is done"
+    );
+    assert!(explorer::converts(&app));
+    assert_eq!(program::renders(&app), (false, 0));
+}
+
+#[test]
+fn a_deck_render_waits_while_a_tile_converts() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("old.ppt"), b"x").unwrap();
+    let mut app = App::for_test();
+    detected(&mut app, true);
+    let _ = app.update(Msg::Tab(Tab::Program));
+    let _ = app.update(e(ExplorerMsg::Open(d.path().to_path_buf())));
+    let seq = app.explorer.seq;
+    let _ = app.update(listed(seq, d.path()));
+    assert!(explorer::converts(&app), "the tile holds the gate");
+    let _ = app.update(Msg::Program(ProgramMsg::FilesChosen(vec![pptx()])));
+    let id = app.program.deck.items()[0].id;
+    let slides = sda_core::pptx::extract(&pptx()).unwrap().slides;
+    let _ = app.update(Msg::Program(ProgramMsg::PptxParsed(id, Ok(slides))));
+    assert_eq!(program::renders(&app), (false, 1), "the deck waits");
+    let old = d.path().join("old.ppt");
+    let _ = app.update(e(ExplorerMsg::Pictured(old, Err("x".into()))));
+    assert!(!explorer::converts(&app));
+    assert_eq!(program::renders(&app), (true, 0), "the deck goes first");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_slide_tile_waits_while_a_live_video_plays() {
+    use sda_core::present::{Presentation, Source};
+    use sda_core::resolve::SlideContent;
+    let fake = PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../sda-media/tests/fixtures/fake_ffmpeg.sh"
+    ));
+    // SAFETY: no other test of this binary reads these variables.
+    unsafe { std::env::set_var("LUMEN_NO_AUDIO", "1") };
+    unsafe { std::env::set_var("FAKE_FRAMES", "60") };
+    let p = Arc::new(sda_media::Player::open(&fake, Path::new("clip.mp4"), (320, 180)).unwrap());
+    unsafe { std::env::remove_var("FAKE_FRAMES") };
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("old.ppt"), b"x").unwrap();
+    let mut app = App::for_test();
+    detected(&mut app, true);
+    let mut deck = Presentation::default();
+    let slides = vec![
+        SlideContent::Video(PathBuf::from("clip.mp4")),
+        SlideContent::Image(PathBuf::from("a.png")),
+    ];
+    deck.load("deck".into(), None, slides, Source::Program);
+    app.live.go_deck(deck, Some(p));
+    assert!(app.live.video_playing());
+    let _ = app.update(Msg::Tab(Tab::Program));
+    let _ = app.update(e(ExplorerMsg::Open(d.path().to_path_buf())));
+    let seq = app.explorer.seq;
+    let _ = app.update(listed(seq, d.path()));
+    assert_eq!(
+        explorer::loads(&app),
+        (false, 1),
+        "the tile waits for the video"
+    );
+    let _ = app.update(Msg::LiveNext);
+    assert!(!app.live.video_playing());
+    assert_eq!(
+        explorer::loads(&app),
+        (true, 0),
+        "the tile goes once the video stops"
+    );
+    assert!(explorer::converts(&app));
 }

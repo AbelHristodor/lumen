@@ -354,7 +354,7 @@ impl App {
         present::follow_live(self);
         // After every message, so a video that starts on any path pauses the music.
         program::one_sound(self);
-        task
+        Task::batch([task, explorer::resume(self)])
     }
 
     fn update_inner(&mut self, msg: Msg) -> Task<Msg> {

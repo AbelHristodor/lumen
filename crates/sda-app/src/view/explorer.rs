@@ -3,15 +3,16 @@
 
 use crate::app::App;
 use crate::msg::{ExplorerMsg, Msg};
-use crate::state::explorer::{self, Body, MAX_TILES};
+use crate::state::explorer::{self, Body, MAX_TILES, Tile};
 use crate::ui_theme;
 use crate::view::program::{file_icon, short_name, tip};
 use crate::widgets::card::card;
 use crate::widgets::icon::{Icon, icon};
+use crate::widgets::scene_view::{key, scene_view};
 use iced::widget::{
-    Column, button, column, container, hover, row, scrollable, stack, text, tooltip,
+    Column, button, column, container, hover, image, row, scrollable, stack, text, tooltip,
 };
-use iced::{Alignment, Element, Fill};
+use iced::{Alignment, ContentFit, Element, Fill};
 use sda_core::library;
 use sda_core::media;
 use std::path::Path;
@@ -25,6 +26,7 @@ pub const REFRESH_ID: &str = "explorer-refresh";
 const GUTTER: f32 = 10.0;
 const GAP: f32 = 8.0;
 const BTN: f32 = 28.0;
+const TILE_PAD: f32 = 2.0;
 // ponytail: average glyph widths, the same guess the deck rows make.
 const CHAR_W_12: f32 = 6.0;
 const CHAR_W_13: f32 = 7.0;
@@ -151,10 +153,13 @@ fn body(app: &App, inner: f32) -> Element<'_, Msg> {
             }
             let tile_w = (list_w - GAP) / 2.0;
             let mut grid = column![].spacing(GAP);
-            for pair in l.files[..l.files.len().min(MAX_TILES)].chunks(2) {
+            for (n, pair) in l.files[..l.files.len().min(MAX_TILES)]
+                .chunks(2)
+                .enumerate()
+            {
                 let mut r = row![].spacing(GAP);
-                for f in pair {
-                    r = r.push(file_tile(app, f, tile_w));
+                for (j, f) in pair.iter().enumerate() {
+                    r = r.push(file_tile(app, 2 * n + j, f, tile_w));
                 }
                 grid = grid.push(r);
             }
@@ -213,24 +218,49 @@ fn badge<'a>(glyph: Icon, color: iced::Color, id: String, label: &str) -> Elemen
     )
 }
 
-fn file_tile<'a>(app: &'a App, path: &Path, w: f32) -> Element<'a, Msg> {
+fn file_tile<'a>(app: &'a App, i: usize, path: &Path, w: f32) -> Element<'a, Msg> {
+    let outer = w;
+    // The hover border of `ui_theme::tile` sits around the content.
+    let w = w - 2.0 * TILE_PAD;
     let s = &app.core.strings;
     let pal = ui_theme::palette();
     let kind = media::kind_of(path).map(file_icon).unwrap_or(Icon::Image);
     let name = name_of(path);
     let h = w * 9.0 / 16.0;
-    // shortcut: the kind icon stands in for the picture until task 7 loads it.
-    let mut layers = stack![
-        container(icon(kind, 20.0).color(pal.muted)).center(Fill),
-        container(
-            container(icon(kind, 11.0))
-                .padding(3)
-                .style(ui_theme::tile_label)
-        )
-        .padding(4)
-        .align_bottom(Fill)
-        .align_left(Fill),
-    ];
+    let shown: Option<Element<'a, Msg>> = match app.explorer.pictures.get(path) {
+        Some(Tile::Image(handle)) => Some(
+            image(handle.clone())
+                .width(Fill)
+                .height(Fill)
+                .content_fit(ContentFit::Cover)
+                .into(),
+        ),
+        Some(Tile::Slide(slide)) if app.gpu_ok => explorer::slide_scene(app, path, slide)
+            .map(|scene| scene_view(key(("explorer_tile", i)), scene)),
+        _ => None,
+    };
+    let mut layers = match shown {
+        Some(picture) => stack![
+            picture,
+            container(
+                container(icon(kind, 11.0))
+                    .padding(3)
+                    .style(ui_theme::tile_label)
+            )
+            .padding(4)
+            .align_bottom(Fill)
+            .align_left(Fill),
+        ],
+        None => {
+            let mut c = row![icon(kind, 20.0).color(pal.muted)]
+                .spacing(4)
+                .align_y(Alignment::Center);
+            if matches!(app.explorer.pictures.get(path), Some(Tile::Failed)) {
+                c = c.push(icon(Icon::TriangleAlert, 12.0).color(pal.warning));
+            }
+            stack![container(c).center(Fill)]
+        }
+    };
     let mut badges = row![].spacing(4);
     if explorer::in_program(app, path) {
         badges = badges.push(badge(
@@ -269,11 +299,11 @@ fn file_tile<'a>(app: &'a App, path: &Path, w: f32) -> Element<'a, Msg> {
         .size(12)
         .wrapping(text::Wrapping::None);
     let tile = button(column![picture, label].spacing(4).width(w))
-        .padding(0)
-        .style(ui_theme::bare_button)
+        .padding(TILE_PAD)
+        .style(ui_theme::tile(false, false))
         .on_press(x(ExplorerMsg::Add(path.to_path_buf())));
     container(tip(tile, &s.program_add_to, None))
-        .width(w)
+        .width(outer)
         .clip(true)
         .into()
 }

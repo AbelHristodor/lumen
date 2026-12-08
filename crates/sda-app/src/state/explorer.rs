@@ -2,6 +2,7 @@
 //! thread and come back as `ExplorerMsg::Listed`.
 
 use crate::app::App;
+use crate::msg::explorer::Picture;
 use crate::msg::{ExplorerMsg, Msg};
 use crate::state::program;
 use crate::workers;
@@ -9,11 +10,26 @@ use iced::Task;
 use iced::widget;
 use sda_core::i18n::Strings;
 use sda_core::library;
-use sda_core::media::{self, Listing};
+use sda_core::media::{self, Kind, Listing};
+use sda_core::model::Slide;
+use sda_core::resolve::{ResolvedSlide, SlideContent, resolve};
+use sda_render::{Layer, Scene};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const MAX_TILES: usize = 200;
+/// The size a tile picture is loaded at, twice the drawn tile.
+pub const TILE_PX: (u32, u32) = (256, 144);
+
+/// The picture of a file tile. A file with no entry shows its kind icon.
+pub enum Tile {
+    Image(widget::image::Handle),
+    /// The parsed first page of a slide file.
+    Slide(Box<Slide>),
+    Failed,
+}
 pub const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 
 #[derive(Default)]
@@ -36,7 +52,16 @@ pub struct ExplorerState {
     /// The last added file and when. Guards a double click.
     pub last_add: Option<(PathBuf, Instant)>,
     pub scroll: widget::Id,
-    // Task 7 adds the tile pictures.
+    // shortcut: pictures of the open folder only, keep an LRU over folders if going back to a big folder feels slow
+    pub pictures: HashMap<PathBuf, Tile>,
+    /// Files whose picture waits, in list order.
+    pub queue: VecDeque<PathBuf>,
+    /// The file whose picture loads now. One loads at a time.
+    pub loading: Option<PathBuf>,
+    /// A tile render holds the converter. No deck render starts meanwhile.
+    pub converting: bool,
+    /// Slide tiles resolved under the theme whose key is first.
+    slide_text: Mutex<(u64, HashMap<PathBuf, Arc<ResolvedSlide>>)>,
 }
 
 impl Default for ExplorerState {
@@ -48,6 +73,11 @@ impl Default for ExplorerState {
             seq: 0,
             last_add: None,
             scroll: widget::Id::new("explorer"),
+            pictures: HashMap::new(),
+            queue: VecDeque::new(),
+            loading: None,
+            converting: false,
+            slide_text: Mutex::default(),
         }
     }
 }
@@ -88,6 +118,11 @@ fn open(app: &mut App, dir: PathBuf) -> Task<Msg> {
     v.dir = dir;
     v.gone = None;
     v.body = Body::Opening;
+    v.pictures.clear();
+    v.queue.clear();
+    if let Ok(c) = v.slide_text.get_mut() {
+        c.1.clear();
+    }
     refresh(app)
 }
 
@@ -105,13 +140,32 @@ pub fn update(app: &mut App, msg: ExplorerMsg) -> Task<Msg> {
             if seq != app.explorer.seq {
                 return Task::none();
             }
-            app.explorer.body = match r {
-                Ok(l) => Body::Listed(l),
+            let v = &mut app.explorer;
+            v.body = match r {
+                Ok(l) => {
+                    let files = &l.files[..l.files.len().min(MAX_TILES)];
+                    v.pictures.retain(|p, _| files.contains(p));
+                    let waiting: HashSet<PathBuf> = v.queue.drain(..).collect();
+                    v.queue = files
+                        .iter()
+                        .filter(|f| {
+                            media::kind_of(f) != Some(Kind::Audio)
+                                && (waiting.contains(*f)
+                                    || (!v.pictures.contains_key(*f)
+                                        && v.loading.as_ref() != Some(*f)))
+                        })
+                        .cloned()
+                        .collect();
+                    Body::Listed(l)
+                }
                 Err(e) => {
-                    log::warn!("reading {} failed: {e}", app.explorer.dir.display());
+                    log::warn!("reading {} failed: {e}", v.dir.display());
+                    v.pictures.clear();
+                    v.queue.clear();
                     Body::Unreadable
                 }
             };
+            return picture_next(app);
         }
         ExplorerMsg::Add(path) => {
             if media::kind_of(&path).is_none() {
@@ -130,9 +184,145 @@ pub fn update(app: &mut App, msg: ExplorerMsg) -> Task<Msg> {
             app.explorer.last_add = Some((path.clone(), now));
             return program::add(app, vec![path]);
         }
-        ExplorerMsg::Pictured(..) => {}
+        ExplorerMsg::Pictured(path, r) => return pictured(app, path, r),
     }
     Task::none()
+}
+
+fn pictured(app: &mut App, path: PathBuf, r: Result<Picture, String>) -> Task<Msg> {
+    let conv_waits = app.core.converter.is_some() || !app.core.converter_checked;
+    let v = &mut app.explorer;
+    v.loading = None;
+    let converted = std::mem::take(&mut v.converting);
+    // A picture of a folder the operator left is dropped.
+    if path.parent() == Some(v.dir.as_path()) {
+        // A parsed or failed slide file waits for its true first page.
+        let again = !converted
+            && conv_waits
+            && media::kind_of(&path) == Some(Kind::Pptx)
+            && !matches!(r, Ok(Picture::Image(_)));
+        let tile = match r {
+            Ok(Picture::Image(img)) => Tile::Image(widget::image::Handle::from_rgba(
+                img.width(),
+                img.height(),
+                img.as_raw().clone(),
+            )),
+            Ok(Picture::Slide(s)) => Tile::Slide(s),
+            Err(e) => {
+                log::warn!("tile picture of {} failed: {e}", path.display());
+                Tile::Failed
+            }
+        };
+        v.pictures.insert(path.clone(), tile);
+        if again {
+            v.queue.push_back(path);
+        }
+    }
+    // The deck renders go before the next tile render.
+    let deck = if converted {
+        program::render_next(app)
+    } else {
+        Task::none()
+    };
+    Task::batch([deck, picture_next(app)])
+}
+
+/// True when the next load of a queued slide file runs the converter.
+fn gated(pictures: &HashMap<PathBuf, Tile>, path: &Path) -> bool {
+    media::kind_of(path) == Some(Kind::Pptx)
+        && (media::needs_converter(path) || pictures.contains_key(path))
+}
+
+/// A tile may run the converter. No deck render runs or waits, no other
+/// tile converts and no live video plays.
+fn gate_open(app: &App) -> bool {
+    app.core.converter.is_some()
+        && program::renders(app) == (false, 0)
+        && !app.explorer.converting
+        && !app.live.video_playing()
+}
+
+/// Start the next tile picture in list order. A slide file that needs
+/// the converter waits for the gate and the files behind it go first.
+pub fn picture_next(app: &mut App) -> Task<Msg> {
+    if app.explorer.loading.is_some() {
+        return Task::none();
+    }
+    let open = gate_open(app);
+    let no_conv = app.core.converter_checked && app.core.converter.is_none();
+    let cache = app.core.paths.asis_cache.clone();
+    let v = &mut app.explorer;
+    if no_conv {
+        v.queue.retain(|p| !gated(&v.pictures, p));
+    }
+    loop {
+        let Some(i) = v.queue.iter().position(|p| open || !gated(&v.pictures, p)) else {
+            return Task::none();
+        };
+        let Some(path) = v.queue.remove(i) else {
+            return Task::none();
+        };
+        let ffmpeg = match media::kind_of(&path) {
+            // Never download ffmpeg for a tile. The tile keeps its icon.
+            Some(Kind::Video) => match sda_core::downloader::find_existing("ffmpeg") {
+                Some(f) => Some(f),
+                None => continue,
+            },
+            _ => None,
+        };
+        let conv = if gated(&v.pictures, &path) {
+            v.converting = true;
+            app.core.converter.clone()
+        } else {
+            None
+        };
+        v.loading = Some(path.clone());
+        return workers::explorer_picture(path, conv, cache, ffmpeg);
+    }
+}
+
+/// Runs after every message. A tile that waited for the gate starts once
+/// a deck render ends or a live video stops on any path.
+pub fn resume(app: &mut App) -> Task<Msg> {
+    let v = &app.explorer;
+    if v.loading.is_some() || v.queue.is_empty() || !gate_open(app) {
+        return Task::none();
+    }
+    picture_next(app)
+}
+
+/// Whether a tile picture loads and how many wait.
+pub fn loads(app: &App) -> (bool, usize) {
+    (app.explorer.loading.is_some(), app.explorer.queue.len())
+}
+
+/// True while a tile render holds the converter.
+pub fn converts(app: &App) -> bool {
+    app.explorer.converting
+}
+
+/// The parsed first page of a slide tile under the live theme.
+pub fn slide_scene(app: &App, path: &Path, slide: &Slide) -> Option<Arc<Scene>> {
+    let theme = &app.live.theme;
+    let key = theme.cache_key();
+    let mut c = app.explorer.slide_text.lock().ok()?;
+    if c.0 != key {
+        *c = (key, HashMap::new());
+    }
+    let r = match c.1.get(path) {
+        Some(r) => r.clone(),
+        None => {
+            let r = Arc::new(resolve(theme, &SlideContent::Styled(slide.clone()), None)?);
+            c.1.insert(path.to_path_buf(), r.clone());
+            r
+        }
+    };
+    Some(super::present::still(
+        theme,
+        &app.live.bitmaps,
+        Layer::Text(r),
+        TILE_PX,
+    ))
 }
 
 /// The file is a point of the open program. Its tile shows a mark.

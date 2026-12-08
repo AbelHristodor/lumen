@@ -1363,8 +1363,9 @@ pub fn converting(app: &App, item: &Item) -> bool {
 /// Start the render of the next queued pptx. One render runs at a time,
 /// so two copies of one file never write the same cache folder together.
 /// The second copy then finds the finished cache and only decodes it.
-fn render_next(app: &mut App) -> Task<Msg> {
-    if app.program.rendering.is_some() {
+pub(crate) fn render_next(app: &mut App) -> Task<Msg> {
+    // A tile render holds the converter. Its end calls this again.
+    if app.program.rendering.is_some() || app.explorer.converting {
         return Task::none();
     }
     let Some(conv) = app.core.converter.clone() else {
@@ -1453,7 +1454,12 @@ fn remove(app: &mut App, i: usize) -> Task<Msg> {
     };
     let v = &mut app.program;
     v.undo = Some((i, item.point.clone()));
-    let toast = show_toast(app, ToastKind::Removed, point_title(&item.point), TOAST_SECS);
+    let toast = show_toast(
+        app,
+        ToastKind::Removed,
+        point_title(&item.point),
+        TOAST_SECS,
+    );
     let done = removed(app, i, item);
     Task::batch([toast, done])
 }
@@ -2101,7 +2107,8 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
                     }
                 }
             }
-            return render_next(app);
+            let deck = render_next(app);
+            return Task::batch([deck, super::explorer::picture_next(app)]);
         }
         // A result for an older selection is dropped. The newer one is
         // still opening.
