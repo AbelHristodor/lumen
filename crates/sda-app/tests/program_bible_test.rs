@@ -422,3 +422,156 @@ fn a_thumbnail_click_with_a_bible_point_live_only_previews() {
     assert_eq!(app.present.preview_slide, 1);
     assert_eq!(app.live.present, before);
 }
+
+/// Verse numbers on the live slide.
+fn live_verses(app: &App) -> Vec<u32> {
+    match app.live.present.current() {
+        Some(sda_core::resolve::SlideContent::Verses { verses, .. }) => {
+            verses.iter().map(|(n, _)| *n).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn genesis_1() -> Point {
+    Point::Bible {
+        version: "bible_mini".into(),
+        book: 0,
+        chapter: 1,
+        verses: vec![1, 2],
+    }
+}
+
+/// A program of John 3:16 and Genesis 1:1-2, saved on disk.
+fn with_john_3_16_and_a_second_point() -> App {
+    let mut app = app();
+    let _ = open_with(&mut app, vec![john_3(vec![16]), genesis_1()]);
+    let open = &app.program.programs[app.program.open];
+    sda_core::program::save(&app.core.paths.programs, open).expect("save the program");
+    app
+}
+
+/// The file of the open program in the programs dir.
+fn program_file(app: &App) -> std::path::PathBuf {
+    let p = &app.program.programs[app.program.open];
+    app.core.paths.programs.join(format!("{}.json", p.id))
+}
+
+/// Make a theme with a tiny verse box active.
+fn change_theme(app: &mut App) {
+    let mut big = sda_core::theme::Theme {
+        name: "Big".into(),
+        ..sda_core::theme::Theme::default()
+    };
+    big.verses.min_size = 60.0;
+    big.text.margin = sda_core::theme::Prop::Set(0.45);
+    app.core.themes.push(big);
+    let _ = app.update(Msg::Themes(sda_app::msg::ThemesMsg::SetActive(
+        "Big".into(),
+    )));
+}
+
+#[test]
+fn a_bible_point_reads_on_past_its_verses() {
+    let mut app = with_john_3_16_and_a_second_point();
+    let saved = app.program.deck.items()[0].point.clone();
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(live_verses(&app), [17]);
+    assert!(app.live.present.point.is_some());
+    assert_eq!(app.program.deck.items()[0].point, saved);
+    assert_eq!(app.program.deck.items()[0].slides.len(), 1);
+}
+
+#[test]
+fn the_program_preview_stays_on_the_point_while_the_live_reads_on() {
+    let mut app = with_john_3_16_and_a_second_point();
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    let _ = app.update(Msg::LiveNext);
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(app.program.selected, Some(0));
+    assert_eq!(app.program.preview_page, 0);
+    assert!(sda_app::state::program::preview_slide(&app).is_some());
+    let _ = app.update(Msg::LivePrev);
+    let _ = app.update(Msg::LivePrev);
+    let _ = app.update(Msg::LivePrev);
+    assert_eq!(live_verses(&app), [15]);
+    assert_eq!(app.program.preview_page, 0);
+}
+
+#[test]
+fn next_point_still_goes_to_the_next_point_after_reading_on() {
+    let mut app = with_john_3_16_and_a_second_point();
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(live_verses(&app), [17]);
+    let _ = app.update(v(ProgramMsg::NextPoint));
+    assert_eq!(sda_app::state::program::live_item(&app), Some(1));
+    assert_eq!(app.live.present.index, 0);
+    assert_eq!(app.live.present.slides, app.program.deck.items()[1].slides);
+}
+
+#[test]
+fn prev_point_still_goes_to_the_point_before_after_reading_on() {
+    let mut app = app();
+    // Genesis 1 of the fixture ends at verse 2, so John goes second.
+    let _ = open_with(&mut app, vec![genesis_1(), john_3(vec![16])]);
+    let _ = app.update(v(ProgramMsg::GoLiveAt(1)));
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(live_verses(&app), [17]);
+    let _ = app.update(v(ProgramMsg::PrevPoint));
+    assert_eq!(sda_app::state::program::live_item(&app), Some(0));
+    assert_eq!(app.live.present.index, 0);
+    assert_eq!(app.live.present.slides, app.program.deck.items()[0].slides);
+}
+
+#[test]
+fn reading_on_does_not_save_the_program() {
+    let mut app = with_john_3_16_and_a_second_point();
+    let file = program_file(&app);
+    let before = std::fs::metadata(&file).unwrap().modified().unwrap();
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(live_verses(&app), [17]);
+    assert_eq!(
+        std::fs::metadata(&file).unwrap().modified().unwrap(),
+        before
+    );
+}
+
+#[test]
+fn a_theme_change_keeps_what_was_read() {
+    let mut app = with_john_3_16_and_a_second_point();
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    let _ = app.update(Msg::LiveNext);
+    change_theme(&mut app);
+    assert_eq!(live_verses(&app), [17]);
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(live_verses(&app), [18]);
+}
+
+#[test]
+fn a_point_of_another_version_reads_on_in_that_version() {
+    let mut app = app();
+    install(&app, "en_two");
+    let two = Point::Bible {
+        version: "en_two".into(),
+        book: 42,
+        chapter: 3,
+        verses: vec![16],
+    };
+    let _ = open_with(&mut app, vec![two]);
+    let mut b = (*mini()).clone();
+    b.code = "en_two".into();
+    b.books[42].chapters[2][16] = "Only in en_two.".into();
+    let _ = app.update(v(ProgramMsg::BibleLoaded("en_two".into(), Ok(Arc::new(b)))));
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    let _ = app.update(Msg::LiveNext);
+    match app.live.present.current() {
+        Some(sda_core::resolve::SlideContent::Verses { verses, .. }) => {
+            assert_eq!(verses, &[(17, "Only in en_two.".to_string())]);
+        }
+        other => panic!("not a verses slide: {other:?}"),
+    }
+    assert_eq!(app.live.present.subtitle.as_deref(), Some("TWO"));
+}

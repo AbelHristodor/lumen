@@ -1138,7 +1138,14 @@ pub fn follow_live(app: &mut App) {
         return;
     };
     let path = app.program.deck.items()[i].path().map(Path::to_path_buf);
-    let page = app.live.present.index;
+    let index = app.live.present.index;
+    // Slides read past the point are not in the item. The preview stays on its slides.
+    let page = match &app.live.reading {
+        Some(r) => index
+            .saturating_sub(r.before)
+            .min(app.program.deck.items()[i].slides.len().saturating_sub(1)),
+        None => index,
+    };
     let v = &mut app.program;
     v.selected = Some(i);
     v.preview_page = page;
@@ -1475,6 +1482,7 @@ pub fn go_live(app: &mut App, item: usize) -> Task<Msg> {
     let id = it.id;
     let mut p = Presentation::default();
     let mut verses_shown = None;
+    let mut reading = None;
     let hymn = match &it.point {
         Point::Hymn { path, .. } => {
             let Some(h) = app.core.searcher.as_ref().and_then(|s| s.hymn_at(path)) else {
@@ -1508,6 +1516,7 @@ pub fn go_live(app: &mut App, item: usize) -> Task<Msg> {
                 },
             );
             verses_shown = Some((version.clone(), *book, *chapter, slides));
+            reading = Some((b, *book, *chapter));
             None
         }
         _ => {
@@ -1530,6 +1539,9 @@ pub fn go_live(app: &mut App, item: usize) -> Task<Msg> {
     share_images(app);
     let player = app.program.player.clone();
     app.live.go_deck(p, player);
+    if let Some((b, book, chapter)) = reading {
+        app.live.read(b, book, chapter);
+    }
     follow_live(app);
     if let Some(h) = &hymn {
         super::present::record_hymn(app, h);
