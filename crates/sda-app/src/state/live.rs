@@ -3,6 +3,7 @@
 
 use crate::msg::BackgroundAsset;
 use image::RgbaImage;
+use sda_core::bible::Bible;
 use sda_core::present::Presentation;
 use sda_core::resolve::{ResolvedSlide, SlideContent, resolve};
 use sda_core::theme::{Background, Rgba, Theme, TransitionKind};
@@ -13,8 +14,24 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+/// What a live Bible presentation reads from. One chapter per live slide.
+pub struct Reading {
+    pub bible: Arc<Bible>,
+    pub book: usize,
+    /// The chapter of each slide of `present.slides`, same order and length.
+    pub chapters: Vec<u32>,
+    /// A step was taken. From then on the title names the slide on screen.
+    pub stepped: bool,
+    /// The chapter of the slide that was on screen after the last move.
+    pub seen_chapter: u32,
+    /// How many slides were added in front of the first slide that went live.
+    pub before: usize,
+}
+
 pub struct LiveState {
     pub present: Presentation,
+    /// Set while the live presentation can grow by one verse at either end.
+    pub reading: Option<Reading>,
     pub theme: Theme,
     /// When the last slide change happened. Drives the transition.
     pub started: Option<Instant>,
@@ -52,6 +69,7 @@ impl LiveState {
     pub fn new(theme: Theme) -> Self {
         let mut live = LiveState {
             present: Presentation::default(),
+            reading: None,
             theme: Theme::default(),
             started: None,
             outgoing: None,
@@ -199,6 +217,7 @@ impl LiveState {
         self.opening = None;
         self.open_failed = None;
         self.present = presentation;
+        self.reading = None;
         self.clear_cache();
         self.prune_bitmaps();
         self.step(prev);
@@ -303,6 +322,7 @@ impl LiveState {
     /// Swap the slides of what is live and show slide `index`. No
     /// transition runs. An empty list stops the output.
     pub fn replace_slides(&mut self, slides: Vec<SlideContent>, index: usize) {
+        self.reading = None;
         if slides.is_empty() {
             self.stop();
             return;
@@ -391,7 +411,48 @@ impl LiveState {
         self.opening = None;
         self.open_failed = None;
         self.present = Presentation::default();
+        self.reading = None;
         self.clear_cache();
+        self.step(prev);
+    }
+
+    /// Read on from the presentation that is live now. Every slide is in `chapter`.
+    pub fn read(&mut self, bible: Arc<Bible>, book: usize, chapter: u32) {
+        self.reading = Some(Reading {
+            bible,
+            book,
+            chapters: vec![chapter; self.present.slides.len()],
+            stepped: false,
+            seen_chapter: chapter,
+            before: 0,
+        });
+    }
+
+    /// Add a slide at the end and move to it.
+    pub fn append(&mut self, slide: SlideContent, chapter: u32) {
+        let Some(r) = &mut self.reading else { return };
+        r.chapters.push(chapter);
+        r.stepped = true;
+        self.present.slides.push(slide);
+        self.next();
+    }
+
+    /// Add a slide in front and show it.
+    pub fn prepend(&mut self, slide: SlideContent, chapter: u32) {
+        if self.reading.is_none() {
+            return;
+        }
+        let prev = self.snapshot();
+        if let Some(r) = &mut self.reading {
+            r.chapters.insert(0, chapter);
+            r.stepped = true;
+            r.before += 1;
+        }
+        self.present.slides.insert(0, slide);
+        self.present.index = 0;
+        // The cache is keyed by slide index and every index moved.
+        self.clear_cache();
+        self.sync_player();
         self.step(prev);
     }
 
@@ -548,5 +609,105 @@ impl LiveState {
             blank: self.present.blank,
             now_secs: now.saturating_duration_since(self.epoch).as_secs_f32(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn verse(n: u32) -> SlideContent {
+        SlideContent::Verses {
+            reference: format!("X 1:{n}"),
+            verses: vec![(n, "t".into())],
+            stacked: false,
+        }
+    }
+
+    fn bible() -> Arc<Bible> {
+        Arc::new(Bible {
+            code: "x".into(),
+            books: Vec::new(),
+        })
+    }
+
+    fn reading_live() -> LiveState {
+        let mut live = LiveState::new(Theme::default());
+        live.go(Presentation {
+            slides: vec![verse(3), verse(4)],
+            ..Presentation::default()
+        });
+        live.read(bible(), 0, 1);
+        live
+    }
+
+    #[test]
+    fn append_adds_a_slide_at_the_end_and_shows_it_with_a_transition() {
+        let mut live = reading_live();
+        live.next();
+        live.started = None;
+        live.append(verse(5), 1);
+        assert_eq!(live.present.slides.len(), 3);
+        assert_eq!(live.present.index, 2);
+        assert_eq!(live.present.current(), Some(&verse(5)));
+        assert_eq!(live.outgoing, Some(verse(4)));
+        assert!(live.started.is_some());
+        assert_eq!(live.reading.as_ref().unwrap().chapters, [1, 1, 1]);
+    }
+
+    #[test]
+    fn prepend_adds_a_slide_in_front_and_shows_it_with_a_transition() {
+        let mut live = reading_live();
+        live.started = None;
+        live.prepend(verse(2), 1);
+        assert_eq!(live.present.index, 0);
+        assert_eq!(live.present.current(), Some(&verse(2)));
+        assert_eq!(live.present.slides[1], verse(3));
+        assert_eq!(live.outgoing, Some(verse(3)));
+        assert!(live.started.is_some());
+        let r = live.reading.as_ref().unwrap();
+        assert_eq!((r.before, r.chapters.len()), (1, 3));
+    }
+
+    #[test]
+    fn a_new_presentation_and_stop_drop_the_reading() {
+        let mut live = reading_live();
+        live.go(Presentation {
+            slides: vec![verse(1)],
+            ..Presentation::default()
+        });
+        assert!(live.reading.is_none());
+        let mut live = reading_live();
+        live.stop();
+        assert!(live.reading.is_none());
+        let mut live = reading_live();
+        live.replace_slides(vec![verse(9)], 0);
+        assert!(live.reading.is_none());
+    }
+
+    #[test]
+    fn append_and_prepend_do_nothing_without_a_reading() {
+        let mut live = LiveState::new(Theme::default());
+        live.go(Presentation {
+            slides: vec![verse(3)],
+            ..Presentation::default()
+        });
+        live.started = None;
+        live.append(verse(4), 1);
+        live.prepend(verse(2), 1);
+        assert_eq!(live.present.slides, [verse(3)]);
+        assert_eq!(live.present.index, 0);
+        assert!(live.started.is_none());
+        assert!(live.reading.is_none());
+    }
+
+    #[test]
+    fn append_keeps_blank_on() {
+        let mut live = reading_live();
+        live.next();
+        live.blank();
+        live.append(verse(5), 1);
+        assert!(live.present.blank);
+        assert_eq!(live.present.current(), Some(&verse(5)));
     }
 }
