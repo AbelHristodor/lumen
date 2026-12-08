@@ -13,8 +13,8 @@ use crate::widgets::hint;
 use crate::widgets::icon::{Icon, icon};
 use crate::widgets::scene_view::{key, scene_view};
 use iced::widget::{
-    Row, button, column, container, hover, image, mouse_area, opaque, row, rule, scrollable,
-    slider, space, stack, text, text_input, tooltip,
+    Row, button, column, container, hover, image, mouse_area, opaque, responsive, row, rule,
+    scrollable, slider, space, stack, text, text_input, tooltip,
 };
 use iced::{Alignment, ContentFit, Element, Fill, Length};
 use sda_core::deck::Item;
@@ -101,16 +101,23 @@ pub const CLEAR_ID: &str = "program-clear";
 pub const LIVE_TAG_ID: &str = "program-live-tag";
 /// Container id of the screen switch a sound point shows under its preview.
 pub const SOUND_PREVIEW_ID: &str = "media-sound-preview";
+/// Container id of the Blank chip of the Live pane.
+pub const LIVE_BLANK_ID: &str = "program-live-blank";
 /// Text input id of the add box.
 pub const ADD_ID: &str = "program-add";
 
 pub fn show(app: &App) -> Element<'_, Msg> {
     let v = &app.program;
-    let page: Element<'_, Msg> = row![deck(app), preview(app)]
-        .spacing(ui_theme::SPACING)
-        .padding([0, ui_theme::SPACING as u16])
-        .height(Fill)
-        .into();
+    let page: Element<'_, Msg> = responsive(move |size| {
+        let c = columns(size);
+        let narrow = size.width < WIDE_FROM;
+        row![deck(app), preview(app, narrow), right_column(app, &c)]
+            .spacing(ui_theme::SPACING)
+            .padding([0, ui_theme::SPACING as u16])
+            .height(Fill)
+            .into()
+    })
+    .into();
     let mut layers = stack![page];
     if let Some(r) = results_card(app) {
         layers = layers.push(outside(CTRL_H + 8.0, HEAD_W, ProgramMsg::ResultsClose));
@@ -130,6 +137,90 @@ pub fn show(app: &App) -> Element<'_, Msg> {
         layers = layers.push(clear_dialog(app));
     }
     layers.into()
+}
+
+/// The right column: the Live pane when it fits, then the explorer.
+fn right_column<'a>(app: &'a App, c: &Columns) -> Element<'a, Msg> {
+    let mut col = column![].spacing(ui_theme::SPACING).width(c.right);
+    if c.live {
+        col = col.push(live_pane(app, c));
+    }
+    col.push(card(space::horizontal()).width(Fill).height(Fill))
+        .into()
+}
+
+/// A picture of what the projector shows. It takes no input.
+fn live_pane<'a>(app: &'a App, c: &Columns) -> Element<'a, Msg> {
+    let s = &app.core.strings;
+    let pal = ui_theme::palette();
+    let live = &app.live;
+    let (w, h) = (c.right - 2.0 * ui_theme::SPACING, c.picture_h);
+    let note = |t: &str, color| -> Element<'a, Msg> {
+        text(t.to_string()).size(13).color(color).center().into()
+    };
+    let chip = |glyph, label: &str| {
+        container(
+            row![icon(glyph, 12.0), text(label.to_string()).size(12)]
+                .spacing(6)
+                .align_y(Alignment::Center),
+        )
+        .padding([2, 6])
+        .style(ui_theme::tile_label)
+    };
+    let loaded = live.present.is_loaded();
+    let frame: Element<'a, Msg> = if !loaded {
+        note(&s.live_pane_empty, pal.muted)
+    } else if live.present.blank {
+        chip(Icon::EyeOff, &s.blank).id(LIVE_BLANK_ID).into()
+    } else if live.video_failed() {
+        note(&s.live_video_failed, pal.danger)
+    } else if live.on_video() && live.player.is_none() {
+        note(&s.videos_opening, pal.muted)
+    } else if app.gpu_ok {
+        // Twice the drawn size so text stays sharp on a dense screen.
+        let size = ((2.0 * w) as u32, (2.0 * h) as u32);
+        scene_view(key("program_live"), live.scene(size, app.now))
+    } else {
+        let counter = format!(
+            "{} / {}",
+            live.present.index + 1,
+            live.present.slide_count()
+        );
+        column![
+            text(live.present.title.as_str()).size(12).center(),
+            text(counter).size(12).color(pal.muted),
+        ]
+        .spacing(4)
+        .align_x(Alignment::Center)
+        .into()
+    };
+    let mut picture = stack![container(frame).center(Fill)];
+    if loaded && app.projectors.is_empty() {
+        picture = picture.push(
+            container(chip(Icon::MonitorOff, &s.projector_off_tag))
+                .padding(6)
+                .width(Fill)
+                .height(Fill),
+        );
+    }
+    let picture = container(picture)
+        .width(w)
+        .height(h)
+        .style(ui_theme::thumb_frame);
+    card(column![container(live_tag(s)).height(22).center_y(22), picture].spacing(10))
+        .width(Fill)
+        .style(ui_theme::live_card)
+        .into()
+}
+
+/// `r` as a wrapping row when `wrap` is set. A wrapping row puts each
+/// `Fill` child on a line of its own, so only a narrow page wraps.
+fn wrap_if<'a>(r: Row<'a, Msg>, wrap: bool) -> Element<'a, Msg> {
+    if wrap {
+        r.wrap().vertical_spacing(4).into()
+    } else {
+        r.into()
+    }
 }
 
 /// A click layer that sends `msg` on a click anywhere but a hole of width
@@ -1133,7 +1224,7 @@ fn second_line(app: &App, item: &Item) -> String {
 }
 
 /// The preview card: the header, the stage, the area under it, the actions.
-fn preview(app: &App) -> Element<'_, Msg> {
+fn preview(app: &App, narrow: bool) -> Element<'_, Msg> {
     let s = &app.core.strings;
     let v = &app.program;
     let pal = ui_theme::palette();
@@ -1203,7 +1294,7 @@ fn preview(app: &App) -> Element<'_, Msg> {
     );
 
     let mut col = column![container(head).height(22).center_y(22), stage].spacing(10);
-    if let Some(under) = under_stage(app, item, failed, hit.is_some(), is_live) {
+    if let Some(under) = under_stage(app, item, failed, hit.is_some(), is_live, narrow) {
         col = col.push(
             container(under)
                 .height(UNDER_H)
@@ -1211,7 +1302,7 @@ fn preview(app: &App) -> Element<'_, Msg> {
                 .center_y(UNDER_H),
         );
     }
-    col = col.push(actions(app, item, hit.is_some()));
+    col = col.push(actions(app, item, hit.is_some(), narrow));
     card(col).width(Fill).height(Fill).into()
 }
 
@@ -1223,6 +1314,7 @@ fn under_stage<'a>(
     failed: Option<&'a str>,
     searching: bool,
     is_live: bool,
+    narrow: bool,
 ) -> Option<Element<'a, Msg>> {
     let v = &app.program;
     if searching {
@@ -1246,7 +1338,7 @@ fn under_stage<'a>(
         any = true;
     }
     if let Some(pl) = &v.player {
-        col = col.push(transport(app, pl));
+        col = col.push(transport(app, pl, narrow));
         any = true;
     }
     any.then(|| col.into())
@@ -1254,7 +1346,12 @@ fn under_stage<'a>(
 
 /// The action row: Go Live, Remove and Locate, or Add to program for a
 /// search result.
-fn actions<'a>(app: &'a App, item: Option<&'a Item>, searching: bool) -> Element<'a, Msg> {
+fn actions<'a>(
+    app: &'a App,
+    item: Option<&'a Item>,
+    searching: bool,
+    narrow: bool,
+) -> Element<'a, Msg> {
     let s = &app.core.strings;
     let v = &app.program;
     if searching {
@@ -1294,13 +1391,14 @@ fn actions<'a>(app: &'a App, item: Option<&'a Item>, searching: bool) -> Element
         .padding([0, 14])
         .style(ui_theme::outline_button)
         .on_press_maybe(item.map(|_| p(ProgramMsg::RemoveSelected)));
-    let mut r = row![go_live, remove, space::horizontal()]
-        .spacing(8)
-        .align_y(Alignment::Center);
+    let mut r = row![go_live, remove].spacing(8).align_y(Alignment::Center);
+    if !narrow {
+        r = r.push(space::horizontal());
+    }
     if let (true, Some(i)) = (missing, v.selected) {
         r = r.push(locate_button(s, i));
     }
-    r.into()
+    wrap_if(r, narrow)
 }
 
 /// What the projector shows while the sound point plays. Saved with it.
@@ -1543,7 +1641,7 @@ fn thumb_strip<'a>(
 }
 
 /// Play, the time, the seek bar, the step keys and the volume.
-fn transport<'a>(app: &'a App, pl: &'a sda_media::Player) -> Element<'a, Msg> {
+fn transport<'a>(app: &'a App, pl: &'a sda_media::Player, narrow: bool) -> Element<'a, Msg> {
     let s = &app.core.strings;
     let muted = ui_theme::palette().muted;
     let dur = pl.duration();
@@ -1611,7 +1709,7 @@ fn transport<'a>(app: &'a App, pl: &'a sda_media::Player) -> Element<'a, Msg> {
     if pl.state() == State::Ended {
         r = r.push(text(&s.videos_ended).size(12).color(muted));
     }
-    r.into()
+    wrap_if(r, narrow)
 }
 
 #[cfg(test)]

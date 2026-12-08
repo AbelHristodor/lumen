@@ -1,5 +1,5 @@
-use iced::{event, keyboard, window};
-use iced_test::Simulator;
+use iced::{Settings, Size, event, keyboard, window};
+use iced_test::{Simulator, selector};
 use sda_app::{App, Msg, Tab};
 use sda_core::present::{Presentation, Source};
 use sda_core::resolve::SlideContent;
@@ -839,4 +839,60 @@ fn settings_shows_the_downloader() {
     assert!(ui.find(&*s.settings_downloads).is_ok());
     assert!(ui.find(&*s.videos_fetch).is_ok(), "the downloader card");
     assert!(ui.find(&*s.downloads_empty).is_ok(), "the history card");
+}
+
+fn program_at(app: &App, w: f32, h: f32) -> Simulator<'_, Msg> {
+    Simulator::with_size(Settings::default(), Size::new(w, h), app.view_operator())
+}
+
+#[test]
+fn the_program_tab_shows_a_live_pane_in_a_wide_window() {
+    let mut app = app();
+    let _ = app.update(Msg::Tab(Tab::Program));
+    let empty = app.core.strings.live_pane_empty.clone();
+    assert!(program_at(&app, 1280.0, 800.0).find(empty.as_str()).is_ok());
+    assert!(program_at(&app, 960.0, 640.0).find(empty.as_str()).is_err());
+}
+
+#[test]
+fn the_live_pane_stops_saying_nothing_is_live_once_a_slide_is_live() {
+    let mut app = app();
+    let _ = app.update(Msg::Search("150".into()));
+    let _ = app.update(Msg::GoLive);
+    let _ = app.update(Msg::Tab(Tab::Program));
+    let s = app.core.strings.clone();
+    let mut ui = program_at(&app, 1280.0, 800.0);
+    assert!(ui.find(s.live_pane_empty.as_str()).is_err());
+    assert!(
+        ui.find(s.projector_off_tag.as_str()).is_ok(),
+        "no projector window is open in a test"
+    );
+}
+
+#[test]
+fn the_narrow_program_tab_draws_and_keeps_the_strip() {
+    let mut app = app();
+    let _ = app.update(Msg::Search("150".into()));
+    let _ = app.update(Msg::GoLive);
+    let _ = app.update(Msg::Tab(Tab::Program));
+    // A text selector matches the whole text, and the strip shows the full title.
+    let title = app.live.present.title.clone();
+    assert!(title.starts_with("150"));
+    let mut ui = program_at(&app, 960.0, 640.0);
+    assert!(
+        ui.find(title.as_str()).is_ok(),
+        "the strip still names the live hymn"
+    );
+}
+
+#[test]
+fn the_live_pane_shows_the_blank_chip_while_blank() {
+    let mut app = app();
+    let _ = app.update(Msg::Search("150".into()));
+    let _ = app.update(Msg::GoLive);
+    let _ = app.update(Msg::Tab(Tab::Program));
+    let chip = || selector::id(sda_app::view::program::LIVE_BLANK_ID);
+    assert!(program_at(&app, 1280.0, 800.0).find(chip()).is_err());
+    let _ = app.update(Msg::LiveBlank);
+    assert!(program_at(&app, 1280.0, 800.0).find(chip()).is_ok());
 }

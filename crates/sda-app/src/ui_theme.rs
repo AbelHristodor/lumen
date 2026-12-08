@@ -249,6 +249,13 @@ pub fn card_hover(theme: &Theme) -> container::Style {
     style
 }
 
+/// The Live pane card. A thin accent edge, thinner than the file drop edge.
+pub fn live_card(theme: &Theme) -> container::Style {
+    let mut style = card(theme);
+    style.border = style.border.color(palette().accent).width(1.0);
+    style
+}
+
 /// A key cap pill inside a button or the shortcut sheet. Translucent so it
 /// reads on the accent and the ghost button alike.
 pub fn key_cap(_theme: &Theme) -> container::Style {
