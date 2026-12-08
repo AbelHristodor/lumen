@@ -375,6 +375,12 @@ fn a_failed_item_shows_its_error_in_the_preview_and_never_opening() {
     let id = app.program.deck.items()[0].id;
     let _ = app.update(v(ProgramMsg::ImageLoaded(id, Err("bad file".into()))));
     assert!(!sda_app::state::program::preview_waiting(&app));
+    // The explorer says Opening too until its folder read lands.
+    let seq = app.explorer.seq;
+    let _ = app.update(Msg::Explorer(sda_app::msg::ExplorerMsg::Listed(
+        seq,
+        Ok(Default::default()),
+    )));
     let mut ui = Simulator::new(app.view_operator());
     assert!(ui.find(&*app.core.strings.videos_opening).is_err());
     assert!(ui.find("bad file").is_ok());

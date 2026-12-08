@@ -1,3 +1,5 @@
+use iced::{Settings, Size};
+use iced_test::{Simulator, selector};
 use sda_app::msg::{ExplorerMsg, ProgramMsg};
 use sda_app::state::explorer::{self, Body};
 use sda_app::{App, Msg, Tab};
@@ -209,4 +211,166 @@ fn a_file_lumen_cannot_open_is_never_added() {
         app.program.skipped, 0,
         "the explorer shows no such tile so no skipped count either"
     );
+}
+
+fn ui(app: &App) -> Simulator<'_, Msg> {
+    Simulator::with_size(
+        Settings::default(),
+        Size::new(1280.0, 800.0),
+        app.view_operator(),
+    )
+}
+
+#[test]
+fn the_explorer_lists_folders_and_media_files_only() {
+    let d = church();
+    let app = at(d.path());
+    let mut ui = ui(&app);
+    assert!(ui.find("Videos").is_ok());
+    assert!(ui.find("a.jpg").is_ok());
+    assert!(ui.find("notes.txt").is_err());
+    assert!(
+        ui.find(app.core.strings.media_hidden_one.as_str()).is_err(),
+        "media files exist so no hidden line"
+    );
+}
+
+#[test]
+fn a_click_on_a_folder_opens_it_and_a_click_on_a_file_adds_it() {
+    let d = church();
+    let app = at(d.path());
+    let mut sim = ui(&app);
+    sim.click("Videos").unwrap();
+    sim.click("a.jpg").unwrap();
+    let msgs: Vec<Msg> = sim.into_messages().collect();
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Explorer(ExplorerMsg::Open(p)) if p.ends_with("Videos")))
+    );
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Explorer(ExplorerMsg::Add(p)) if p.ends_with("a.jpg")))
+    );
+}
+
+#[test]
+fn an_empty_folder_says_so_and_names_hidden_files() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("notes.txt"), b"x").unwrap();
+    let app = at(d.path());
+    let s = app.core.strings.clone();
+    let mut ui = ui(&app);
+    assert!(ui.find(s.media_empty.as_str()).is_ok());
+    assert!(ui.find(s.media_hidden_one.as_str()).is_ok());
+}
+
+#[test]
+fn an_unreadable_folder_and_an_opening_folder_each_say_so() {
+    let d = church();
+    let app = at(&d.path().join("gone"));
+    assert!(
+        ui(&app)
+            .find(app.core.strings.media_unreadable.as_str())
+            .is_ok()
+    );
+    let mut app = at(d.path());
+    let _ = app.update(e(ExplorerMsg::Open(d.path().join("Videos"))));
+    let mut ui = ui(&app);
+    assert!(ui.find(app.core.strings.videos_opening.as_str()).is_ok());
+    assert!(
+        ui.find("a.jpg").is_err(),
+        "the old folder is not shown under the new path"
+    );
+}
+
+#[test]
+fn a_folder_with_many_files_draws_200_tiles_and_tells_the_total() {
+    let d = tempfile::tempdir().unwrap();
+    for i in 0..230 {
+        std::fs::write(d.path().join(format!("p{i:03}.jpg")), b"x").unwrap();
+    }
+    let app = at(d.path());
+    let mut ui = ui(&app);
+    assert!(ui.find("p199.jpg").is_ok());
+    assert!(ui.find("p200.jpg").is_err());
+    let line = app
+        .core
+        .strings
+        .media_more_fmt
+        .replacen("{}", "200", 1)
+        .replacen("{}", "230", 1);
+    assert!(ui.find(line.as_str()).is_ok());
+}
+
+#[test]
+fn the_gone_notice_names_the_folder_shown() {
+    let d = church();
+    let mut app = App::for_test();
+    app.core.cfg.media_dir = Some(d.path().join("sabbath").to_string_lossy().into_owned());
+    let _ = app.update(Msg::Tab(Tab::Program));
+    let seq = app.explorer.seq;
+    let _ = app.update(listed(seq, d.path()));
+    let name = d.path().file_name().unwrap().to_string_lossy().into_owned();
+    let line = app.core.strings.media_gone_fmt.replace("{}", &name);
+    assert!(ui(&app).find(line.as_str()).is_ok());
+}
+
+#[test]
+fn up_is_off_at_the_root() {
+    let d = church();
+    let root = d.path().ancestors().last().unwrap().to_path_buf();
+    let app = at(&root);
+    let mut sim = ui(&app);
+    assert!(sim.find(selector::id("explorer-up")).is_ok(), "Up is drawn");
+    let _ = sim.click(selector::id("explorer-up"));
+    assert!(
+        sim.into_messages()
+            .all(|m| !matches!(m, Msg::Explorer(ExplorerMsg::Up)))
+    );
+}
+
+#[test]
+fn a_file_in_the_program_carries_the_badge_and_another_does_not() {
+    let d = church();
+    let mut app = at(d.path());
+    let _ = app.update(e(ExplorerMsg::Add(d.path().join("a.jpg"))));
+    let mut ui = ui(&app);
+    assert!(
+        ui.find(selector::id("explorer-in-program-a.jpg")).is_ok(),
+        "the added file is marked"
+    );
+    assert!(
+        ui.find(selector::id("explorer-in-program-b.jpg")).is_err(),
+        "a file not in the program has no mark"
+    );
+}
+
+#[test]
+fn the_narrow_window_still_shows_the_explorer_and_its_tiles() {
+    let d = church();
+    let app = at(d.path());
+    let mut ui = Simulator::with_size(
+        Settings::default(),
+        Size::new(960.0, 640.0),
+        app.view_operator(),
+    );
+    assert!(ui.find(selector::id("program-explorer")).is_ok());
+    assert!(ui.find("a.jpg").is_ok());
+}
+
+#[test]
+fn a_ppt_tile_warns_only_when_no_converter_was_found() {
+    let d = church();
+    std::fs::write(d.path().join("deck.ppt"), b"x").unwrap();
+    let mut app = at(d.path());
+    let badge = "explorer-needs-converter-deck.ppt";
+    app.core.converter_checked = false;
+    assert!(
+        ui(&app).find(selector::id(badge)).is_err(),
+        "no warning before the first check ends"
+    );
+    app.core.converter_checked = true;
+    assert!(ui(&app).find(selector::id(badge)).is_ok());
+    app.core.converter = Some(sda_core::asis::Converter::LibreOffice("soffice".into()));
+    assert!(ui(&app).find(selector::id(badge)).is_err());
 }

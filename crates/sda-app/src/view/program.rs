@@ -155,7 +155,7 @@ fn right_column<'a>(app: &'a App, c: &Columns) -> Element<'a, Msg> {
     if c.live {
         col = col.push(live_pane(app, c));
     }
-    container(col.push(card(space::horizontal()).width(Fill).height(Fill)))
+    container(col.push(crate::view::explorer::show(app, c.right)))
         .id(RIGHT_COLUMN_ID)
         .width(c.right)
         .height(Fill)
@@ -319,7 +319,7 @@ fn line<'a>(t: &str, max: usize, size: f32) -> iced::widget::Text<'a> {
 }
 
 /// `body` with a tooltip that reads the name, two spaces, then the key.
-fn tip<'a>(
+pub(crate) fn tip<'a>(
     body: impl Into<Element<'a, Msg>>,
     label: &str,
     action: Option<Action>,
@@ -616,7 +616,7 @@ pub fn short_name(name: &str, max: usize) -> String {
     format!("{start}…{end}")
 }
 
-fn file_icon(kind: Kind) -> Icon {
+pub(crate) fn file_icon(kind: Kind) -> Icon {
     match kind {
         Kind::Image => Icon::Image,
         Kind::Video => Icon::Film,

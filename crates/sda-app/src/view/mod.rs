@@ -1,5 +1,6 @@
 pub mod bible;
 pub mod downloads;
+pub mod explorer;
 pub mod hymnals;
 pub mod live_strip;
 pub mod placeholder;
