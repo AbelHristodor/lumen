@@ -629,3 +629,38 @@ fn turning_original_off_on_the_live_hymn_restyles_the_projector() {
     assert_eq!(app.live.present.index, 1);
     assert!(app.live.started.is_none(), "no transition on the hall screen");
 }
+
+#[test]
+fn turning_original_on_with_decoded_pages_reaches_the_projector_at_once() {
+    use sda_app::state::present::ASIS_SIZE;
+    use sda_core::asis;
+    let mut app = app_with_converter();
+    let _ = app.update(Msg::Search("150".into()));
+    let (path, mtime) = {
+        let h = sda_app::state::present::selected_hymn(&app).unwrap().1;
+        (h.path.clone(), h.mtime)
+    };
+    let _ = app.update(Msg::GoLive);
+    let _ = app.update(Msg::LiveNext);
+    let dir = asis::cache_dir_for(&app.core.paths.asis_cache, &path, mtime, ASIS_SIZE);
+    std::fs::create_dir_all(&dir).unwrap();
+    for i in 1..=app.live.present.slides.len() {
+        let png = dir.join(format!("{i}.png"));
+        image::RgbaImage::new(4, 4).save(&png).unwrap();
+        app.live
+            .bitmaps
+            .insert(png, Arc::new(image::RgbaImage::new(4, 4)));
+    }
+    std::fs::write(dir.join(".done"), "").unwrap();
+    app.live.started = None;
+    let _ = app.update(Msg::Present(PresentMsg::AsIsToggle(true)));
+    assert!(
+        app.live
+            .present
+            .slides
+            .iter()
+            .all(|s| matches!(s, SlideContent::Bitmap(_)))
+    );
+    assert_eq!(app.live.present.index, 1);
+    assert!(app.live.started.is_none(), "no transition on the hall screen");
+}

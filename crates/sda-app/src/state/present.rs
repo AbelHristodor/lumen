@@ -152,7 +152,14 @@ pub fn update(app: &mut App, msg: PresentMsg) -> Task<Msg> {
                     app.present.as_is_busy = true;
                     asis_load(hymn.path, pngs)
                 }
-                Some(_) => Task::none(),
+                Some(_) => {
+                    if app.live.present.source == Source::Hymn(hymn.path.clone()) {
+                        let pages = hymn_slides(app, &hymn);
+                        let index = app.live.present.index;
+                        app.live.replace_slides(pages, index);
+                    }
+                    Task::none()
+                }
                 None => {
                     let Some(conv) = app.core.converter.clone() else {
                         return pending;
