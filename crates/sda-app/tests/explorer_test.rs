@@ -613,3 +613,61 @@ fn a_slide_tile_waits_while_a_live_video_plays() {
     );
     assert!(explorer::converts(&app));
 }
+
+#[test]
+fn a_replaced_file_loads_its_picture_again_after_refresh() {
+    let d = church();
+    let mut app = at(d.path());
+    let a = d.path().join("a.jpg");
+    let _ = app.update(e(ExplorerMsg::Pictured(a.clone(), Ok(picture(16, 9)))));
+    assert!(matches!(app.explorer.pictures[&a], Tile::Image(_)));
+    std::fs::write(&a, b"another picture").unwrap();
+    let later = std::time::SystemTime::now() + Duration::from_secs(120);
+    std::fs::File::options()
+        .write(true)
+        .open(&a)
+        .unwrap()
+        .set_modified(later)
+        .unwrap();
+    let _ = app.update(e(ExplorerMsg::Refresh));
+    let seq = app.explorer.seq;
+    let _ = app.update(listed(seq, d.path()));
+    assert!(
+        !app.explorer.pictures.contains_key(&a),
+        "the old picture is gone"
+    );
+    assert_eq!(explorer::loads(&app), (true, 1), "a waits behind b");
+}
+
+#[test]
+fn with_no_converter_found_no_slide_tile_stays_queued() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("old.ppt"), b"x").unwrap();
+    let song = d.path().join("song.pptx");
+    std::fs::copy(pptx(), &song).unwrap();
+    let mut app = at(d.path());
+    assert!(!app.core.converter_checked);
+    assert_eq!(
+        explorer::loads(&app),
+        (true, 1),
+        "the pptx parses, the ppt waits"
+    );
+    let page = sda_core::pptx::extract(&song).unwrap().slides.remove(0);
+    let _ = app.update(e(ExplorerMsg::Pictured(
+        song.clone(),
+        Ok(Picture::Slide(Box::new(page))),
+    )));
+    assert_eq!(
+        explorer::loads(&app),
+        (false, 2),
+        "both wait for the converter check"
+    );
+    detected(&mut app, false);
+    assert!(matches!(app.explorer.pictures[&song], Tile::Slide(_)));
+    assert!(
+        !app.explorer
+            .pictures
+            .contains_key(&d.path().join("old.ppt"))
+    );
+    assert_eq!(explorer::loads(&app), (false, 0));
+}

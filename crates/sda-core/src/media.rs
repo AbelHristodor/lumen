@@ -86,6 +86,8 @@ pub struct Listing {
     pub files: Vec<PathBuf>,
     /// Count of visible files `kind_of` does not accept.
     pub other: usize,
+    /// The modification time of each file of `files`, in the same order.
+    pub modified: Vec<i64>,
 }
 
 fn name_key(p: &Path) -> String {
@@ -119,6 +121,11 @@ pub fn list_dir(dir: &Path) -> std::io::Result<Listing> {
     }
     out.folders.sort_by_key(|p| name_key(p));
     out.files.sort_by_key(|p| name_key(p));
+    out.modified = out
+        .files
+        .iter()
+        .map(|p| crate::index::mtime_secs(p))
+        .collect();
     Ok(out)
 }
 

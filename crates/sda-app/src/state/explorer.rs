@@ -54,6 +54,8 @@ pub struct ExplorerState {
     pub scroll: widget::Id,
     // shortcut: pictures of the open folder only, keep an LRU over folders if going back to a big folder feels slow
     pub pictures: HashMap<PathBuf, Tile>,
+    /// The modification time of each listed file when it was queued.
+    stamps: HashMap<PathBuf, i64>,
     /// Files whose picture waits, in list order.
     pub queue: VecDeque<PathBuf>,
     /// The file whose picture loads now. One loads at a time.
@@ -74,6 +76,7 @@ impl Default for ExplorerState {
             last_add: None,
             scroll: widget::Id::new("explorer"),
             pictures: HashMap::new(),
+            stamps: HashMap::new(),
             queue: VecDeque::new(),
             loading: None,
             converting: false,
@@ -119,6 +122,7 @@ fn open(app: &mut App, dir: PathBuf) -> Task<Msg> {
     v.gone = None;
     v.body = Body::Opening;
     v.pictures.clear();
+    v.stamps.clear();
     v.queue.clear();
     if let Ok(c) = v.slide_text.get_mut() {
         c.1.clear();
@@ -144,7 +148,15 @@ pub fn update(app: &mut App, msg: ExplorerMsg) -> Task<Msg> {
             v.body = match r {
                 Ok(l) => {
                     let files = &l.files[..l.files.len().min(MAX_TILES)];
-                    v.pictures.retain(|p, _| files.contains(p));
+                    let stamps: HashMap<PathBuf, i64> = files
+                        .iter()
+                        .cloned()
+                        .zip(l.modified.iter().copied())
+                        .collect();
+                    // A file replaced since its picture loaded loads again.
+                    let changed = |f: &PathBuf| v.stamps.get(f) != stamps.get(f);
+                    v.pictures
+                        .retain(|p, _| stamps.contains_key(p) && v.stamps.get(p) == stamps.get(p));
                     let waiting: HashSet<PathBuf> = v.queue.drain(..).collect();
                     v.queue = files
                         .iter()
@@ -152,15 +164,17 @@ pub fn update(app: &mut App, msg: ExplorerMsg) -> Task<Msg> {
                             media::kind_of(f) != Some(Kind::Audio)
                                 && (waiting.contains(*f)
                                     || (!v.pictures.contains_key(*f)
-                                        && v.loading.as_ref() != Some(*f)))
+                                        && (v.loading.as_ref() != Some(*f) || changed(f))))
                         })
                         .cloned()
                         .collect();
+                    v.stamps = stamps;
                     Body::Listed(l)
                 }
                 Err(e) => {
                     log::warn!("reading {} failed: {e}", v.dir.display());
                     v.pictures.clear();
+                    v.stamps.clear();
                     v.queue.clear();
                     Body::Unreadable
                 }
@@ -245,16 +259,17 @@ fn gate_open(app: &App) -> bool {
 /// Start the next tile picture in list order. A slide file that needs
 /// the converter waits for the gate and the files behind it go first.
 pub fn picture_next(app: &mut App) -> Task<Msg> {
-    if app.explorer.loading.is_some() {
+    let v = &mut app.explorer;
+    // With no converter found a waiting slide tile keeps what it shows.
+    if app.core.converter_checked && app.core.converter.is_none() {
+        v.queue.retain(|p| !gated(&v.pictures, p));
+    }
+    if v.loading.is_some() {
         return Task::none();
     }
     let open = gate_open(app);
-    let no_conv = app.core.converter_checked && app.core.converter.is_none();
     let cache = app.core.paths.asis_cache.clone();
     let v = &mut app.explorer;
-    if no_conv {
-        v.queue.retain(|p| !gated(&v.pictures, p));
-    }
     loop {
         let Some(i) = v.queue.iter().position(|p| open || !gated(&v.pictures, p)) else {
             return Task::none();
@@ -412,6 +427,7 @@ mod tests {
                 .map(|i| PathBuf::from(format!("f{i}.jpg")))
                 .collect(),
             other,
+            modified: Vec::new(),
         }
     }
 

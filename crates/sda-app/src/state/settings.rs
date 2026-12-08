@@ -157,7 +157,8 @@ pub fn update(app: &mut App, msg: SettingsMsg) -> Task<Msg> {
         SettingsMsg::Detected(converter) => {
             app.core.converter = converter;
             app.core.converter_checked = true;
-            return program::converter_changed(app);
+            let deck = program::converter_changed(app);
+            return Task::batch([deck, crate::state::explorer::picture_next(app)]);
         }
         SettingsMsg::BibleDefault(code) => {
             app.core.cfg.bible_version = Some(code);

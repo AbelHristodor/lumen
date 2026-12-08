@@ -287,6 +287,28 @@ pub fn thumb_frame(_theme: &Theme) -> container::Style {
     }
 }
 
+/// The picture frame of an explorer tile with the border of `tile`. The
+/// hovered frame is a layer over the picture, so it draws no background.
+pub fn tile_frame(hovered: bool) -> impl Fn(&Theme) -> container::Style {
+    move |_| {
+        let p = palette();
+        let (background, color) = if hovered {
+            (None, raise(p.surface_hi, 0.06))
+        } else {
+            (Some(Color::BLACK.into()), p.surface_hi)
+        };
+        container::Style {
+            background,
+            border: Border {
+                color,
+                width: 2.0,
+                radius: 4.0.into(),
+            },
+            ..container::Style::default()
+        }
+    }
+}
+
 fn button_base(bg: Color, text: Color) -> button::Style {
     button::Style {
         background: Some(bg.into()),

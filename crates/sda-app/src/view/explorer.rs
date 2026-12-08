@@ -26,7 +26,6 @@ pub const REFRESH_ID: &str = "explorer-refresh";
 const GUTTER: f32 = 10.0;
 const GAP: f32 = 8.0;
 const BTN: f32 = 28.0;
-const TILE_PAD: f32 = 2.0;
 // ponytail: average glyph widths, the same guess the deck rows make.
 const CHAR_W_12: f32 = 6.0;
 const CHAR_W_13: f32 = 7.0;
@@ -219,9 +218,6 @@ fn badge<'a>(glyph: Icon, color: iced::Color, id: String, label: &str) -> Elemen
 }
 
 fn file_tile<'a>(app: &'a App, i: usize, path: &Path, w: f32) -> Element<'a, Msg> {
-    let outer = w;
-    // The hover border of `ui_theme::tile` sits around the content.
-    let w = w - 2.0 * TILE_PAD;
     let s = &app.core.strings;
     let pal = ui_theme::palette();
     let kind = media::kind_of(path).map(file_icon).unwrap_or(Icon::Image);
@@ -287,23 +283,28 @@ fn file_tile<'a>(app: &'a App, i: usize, path: &Path, w: f32) -> Element<'a, Msg
     let picture = container(layers)
         .width(w)
         .height(h)
-        .style(ui_theme::thumb_frame);
+        .padding(2)
+        .style(ui_theme::tile_frame(false));
+    let label = text(short_name(&name, (w / CHAR_W_12).max(4.0) as usize))
+        .size(12)
+        .wrapping(text::Wrapping::None);
+    // The hover layer covers the whole tile, so the name lights the frame too.
     let overlay = container(
         container(icon(Icon::ListPlus, 18.0))
             .padding(4)
             .style(ui_theme::tile_label),
     )
-    .center(Fill);
-    let picture = hover(picture, container(overlay).width(w).height(h));
-    let label = text(short_name(&name, (w / CHAR_W_12).max(4.0) as usize))
-        .size(12)
-        .wrapping(text::Wrapping::None);
-    let tile = button(column![picture, label].spacing(4).width(w))
-        .padding(TILE_PAD)
-        .style(ui_theme::tile(false, false))
+    .center(Fill)
+    .width(w)
+    .height(h)
+    .style(ui_theme::tile_frame(true));
+    let body = hover(column![picture, label].spacing(4).width(w), overlay);
+    let tile = button(body)
+        .padding(0)
+        .style(ui_theme::bare_button)
         .on_press(x(ExplorerMsg::Add(path.to_path_buf())));
     container(tip(tile, &s.program_add_to, None))
-        .width(outer)
+        .width(w)
         .clip(true)
         .into()
 }
