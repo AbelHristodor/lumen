@@ -8,6 +8,11 @@
 - A click on a slide of the live hymn puts that slide live. A click on another hymn only previews it.
 - The live slide of the live hymn carries a LIVE tag. The Preview head says that a click shows the slide.
 - Turning Original off on the live hymn shows the parsed slides on the projector at once.
+- Next and Prev read on past the live Bible verses one verse at a time.
+- Reading on crosses into the next chapter and stops at the end of the book.
+- A Bible point of a program reads on too. Next point still moves to the next point.
+- The verses pane marks the live verse and follows the reading into the next chapter.
+- A click on a verse of the live chapter puts it live. Cmd/Ctrl click selects it instead.
 
 ## v2.5.0
 

@@ -310,7 +310,9 @@ cost nothing.
   the item id that put it live, so content from the Hymns or Bible tab has
   none. A file point uses `Source::Program`, a hymn point `Source::Hymn`
   and a Bible point `Source::Bible`. Right on the last slide stays on the
-  point. `place` is the last point that went live. `NextPoint` and
+  point. A Bible point reads on past its verses instead. The Program
+  preview stays on the pages of the point and `live_of_page` maps a page
+  to the live slide. `place` is the last point that went live. `NextPoint` and
   `PrevPoint` walk from it, skip a point that is not ready and work on
   every tab. A point that went live before is in `done` and its row is
   dimmed. An edit never changes what the projector shows, and the live
@@ -408,9 +410,9 @@ from the add box, since a macOS text field types the letter of a Cmd key.
 | Cmd/Ctrl+Enter | add to the program, Hymns and Bible |
 | Esc | clear search or selection, close a dialog, the menu or the sheet, cancel a row drag |
 | Cmd/Ctrl+. | stop live |
-| Left / Right | live prev / next slide |
+| Left / Right | live prev / next slide, reads on for a Bible presentation |
 | Cmd/Ctrl+Left / Right | previous or next point of the program |
-| Space | pause a live video, else next slide |
+| Space | pause a live video, else next slide, reads on for a Bible presentation |
 | B | blank toggle |
 | 1..9 | live jump to slide N |
 | Up / Down | move the selection, Program and Hymns |
@@ -433,8 +435,10 @@ A drag on a row of the program reorders it. `shortcuts::filter` sends
 Icons come from `widgets::icon`, a Lucide font subset in `fonts/`. Add a
 glyph by subsetting it in and listing its codepoint in `Icon`.
 
-In the Bible tab a click toggles a verse, Shift click selects from the last
-clicked verse, and dragging selects a range. `shortcuts::filter` forwards
+In the Bible tab a plain click on a verse of the live chapter puts it live
+on release. Elsewhere a click toggles a verse. Cmd/Ctrl click toggles a
+verse everywhere. Shift click selects from the last clicked verse and
+dragging selects a range. A press that is canceled never presents. `shortcuts::filter` forwards
 `ModifiersChanged` as `Msg::Modifiers` so views know about Shift.
 
 ### Conventions
@@ -601,6 +605,30 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   version is left out of a chapter where its books or verse counts differ.
 - While another version loads the old Bible stays on screen. Present does
   nothing until the loaded Bible is the chosen version.
+- A live Bible presentation reads on. `LiveState.reading` holds a
+  `Reading`: the Bible, the book and the chapter of each live slide.
+  `LiveState::read` starts it after a present. `go`, `stop` and
+  `replace_slides` drop it.
+- `state::bible::read_on` runs on Next, Space and Prev. On the last live
+  slide it adds the next verse alone through `LiveState::append`. On the
+  first it adds the verse before through `prepend`. Steps come from
+  `bible::next_verse` and `prev_verse`. They skip verses with no text,
+  cross chapters and stop at the ends of the book. A step keeps the blank
+  and writes no history. A hymn never reads on.
+- `state::bible::after_live_move` runs after every live move. Once a step
+  was taken the title and subtitle name the slide on screen. An extra
+  version that does not fit the new chapter drops out. When the tab shows
+  the chapter the reading left, the pane moves to the new one. It snaps to
+  the live verse by relative offset.
+- `chapter_is_live` tells if the tab shows the live chapter and
+  `live_verses` gives its live verses. The pane marks them with a bar. Its
+  header keeps a tag slot that is always there and the hint
+  `bible_live_hint_fmt`, so the rows never move.
+- A plain press in the live chapter sets `pressed`. Its release shows the
+  verse alone through `verse_slide`. A move to another verse turns it into
+  a drag that only selects. `LiveState.shown` counts every output change.
+  A release after a change, on another tab or after `end_press` shows
+  nothing. Every path that cancels a gesture calls `end_press`.
 
 ### As-is pipeline
 
@@ -666,7 +694,10 @@ clicked verse, and dragging selects a range. `shortcuts::filter` forwards
   list of points, `program_live_test.rs` the lazy live player,
   `program_save_test.rs` the program files, `program_menu_test.rs` the
   program menu, `program_hymn_test.rs` and `program_bible_test.rs` hymn and
-  Bible points, `program_add_test.rs` the add box,
+  Bible points, with a Bible point that reads on and the preview that
+  stays on the point. `bible_test.rs` covers reading on, the live verse
+  mark, the pane that follows and the click rule with every canceled
+  press. `program_add_test.rs` covers the add box,
   `program_missing_test.rs` missing points and Locate,
   `program_undo_test.rs` Undo and the toasts, and `downloads_test.rs` the
   downloader in Settings. `music_test.rs`
