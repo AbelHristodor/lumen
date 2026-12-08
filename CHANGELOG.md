@@ -13,6 +13,8 @@
 - A Bible point of a program reads on too. Next point still moves to the next point.
 - The verses pane marks the live verse and follows the reading into the next chapter.
 - A click on a verse of the live chapter puts it live. Cmd/Ctrl click selects it instead. Sliding off the verse before the release cancels the click.
+- A program takes `.ppsx`, `.ppt`, `.pps` and `.odp` slide files next to `.pptx`.
+- A slide file that needs LibreOffice or PowerPoint says so. It loads by itself once a converter is found.
 
 ## v2.5.0
 

@@ -345,6 +345,18 @@ cost nothing.
   Files load one at a time through `load_next`. Pptx renders run one at a
   time through `render_next`. Two rows of one file then never write the
   same cache folder together.
+- A slide point is a `.pptx`, `.ppsx`, `.ppt`, `.pps` or `.odp` file, all
+  `Kind::Pptx`. `media::needs_converter` is true for ppt, pps and odp.
+  `load_next` sends those to the render queue and never to the pptx
+  reader. `Core.converter_checked` turns true once the first converter
+  check ends. Before that such a row shows only its kind word. With no
+  converter found the row warns in the warning color.
+  `program::waits_on_converter` finds that state from the item and not
+  from its error text. The preview frame then says what to install and
+  has a Detect again button. Each check ends in
+  `program::converter_changed`. It queues the waiting rows again and
+  renders the parsed pptx rows once a converter exists. A failed render
+  of a row with no pages sets its error.
 - A hymn point holds path, number, title and library. `refresh_hymns`
   fills its slides from the index and relinks a moved file by number and
   title. With no index it marks nothing missing. A Bible point holds
@@ -644,6 +656,8 @@ dragging selects a range. A press that is canceled never presents. `shortcuts::f
   `overrides.json`.
 - Without a converter the toggle is off and the parser based rendering is
   used.
+- A ppt, pps or odp point of the program has no parser. Only the
+  converter shows it.
 
 ### Tests
 

@@ -63,8 +63,10 @@ search box. Type `plecati`, press Enter, and *Plecaţi-vă* is on the wall.
 ### The program
 
 - Build the whole service as one list on the Program tab: hymns, Bible
-  verses, photos, videos, `.pptx` files and sound files. Every point is one
+  verses, photos, videos, slide files and sound files. Every point is one
   click or one key away.
+- Slide files are `.pptx`, `.ppsx`, `.ppt`, `.pps` and `.odp`. The `.ppt`,
+  `.pps` and `.odp` files need LibreOffice or PowerPoint on the computer.
 - Type a hymn number, a title, a Bible reference or a file name into the
   add box and press Enter. Drop files on the window. The Hymns and Bible
   tabs have an Add to program button.
