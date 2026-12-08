@@ -174,4 +174,37 @@ fn start_dir_falls_back_to_the_nearest_parent_and_then_home() {
         (church.clone(), true)
     );
     assert!(start_dir(Some(Path::new("/no/such/disk/x")), &home).1);
+    let file = church.join("hymn.jpg");
+    touch(&church, "hymn.jpg");
+    assert_eq!(start_dir(Some(&file), &home), (church.clone(), true));
+    for rel in ["no_such_lumen_dir/child", "no_such_lumen_dir", ""] {
+        assert_eq!(
+            start_dir(Some(Path::new(rel)), &home),
+            (home.clone(), true),
+            "{rel:?}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn list_dir_follows_good_links_and_skips_broken_ones() {
+    use std::os::unix::fs::symlink;
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    touch(p, "a.jpg");
+    std::fs::create_dir(p.join("sub")).unwrap();
+    symlink(p.join("a.jpg"), p.join("good.jpg")).unwrap();
+    symlink(p.join("nothing.jpg"), p.join("broken.jpg")).unwrap();
+    symlink(p.join("sub"), p.join("link_dir")).unwrap();
+    symlink(p.join("nowhere"), p.join("gone_dir")).unwrap();
+    let l = list_dir(p).unwrap();
+    let names = |v: &[PathBuf]| -> Vec<String> {
+        v.iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect()
+    };
+    assert_eq!(names(&l.files), ["a.jpg", "good.jpg"]);
+    assert_eq!(names(&l.folders), ["link_dir", "sub"]);
+    assert_eq!(l.other, 0);
 }

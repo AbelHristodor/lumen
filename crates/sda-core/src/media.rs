@@ -106,8 +106,11 @@ pub fn list_dir(dir: &Path) -> std::io::Result<Listing> {
             continue;
         }
         let path = entry.path();
+        // Both follow a good link. A broken link is neither and is skipped.
         if path.is_dir() {
             out.folders.push(path);
+        } else if !path.is_file() {
+            continue;
         } else if kind_of(&path).is_some() {
             out.files.push(path);
         } else {
@@ -122,6 +125,8 @@ pub fn list_dir(dir: &Path) -> std::io::Result<Listing> {
 /// The folder the explorer opens at. The saved folder when it is still a
 /// folder, else its nearest parent that is, else `home`. The bool is true
 /// when a saved folder was given and is gone, so the explorer can say so.
+/// A relative path that is not a folder goes to `home`, since the app only
+/// saves absolute folders.
 pub fn start_dir(saved: Option<&Path>, home: &Path) -> (PathBuf, bool) {
     let Some(saved) = saved else {
         return (home.to_path_buf(), false);
