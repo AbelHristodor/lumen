@@ -400,6 +400,7 @@ impl LiveState {
     }
 
     pub fn stop(&mut self) {
+        self.reading = None;
         if !self.present.is_loaded() {
             return;
         }
@@ -411,7 +412,6 @@ impl LiveState {
         self.opening = None;
         self.open_failed = None;
         self.present = Presentation::default();
-        self.reading = None;
         self.clear_cache();
         self.step(prev);
     }
@@ -428,13 +428,20 @@ impl LiveState {
         });
     }
 
-    /// Add a slide at the end and move to it.
+    /// Add a slide at the end and move to it from any live slide.
     pub fn append(&mut self, slide: SlideContent, chapter: u32) {
-        let Some(r) = &mut self.reading else { return };
-        r.chapters.push(chapter);
-        r.stepped = true;
+        if self.reading.is_none() {
+            return;
+        }
+        let prev = self.snapshot();
+        if let Some(r) = &mut self.reading {
+            r.chapters.push(chapter);
+            r.stepped = true;
+        }
         self.present.slides.push(slide);
-        self.next();
+        self.present.index = self.present.slides.len() - 1;
+        self.sync_player();
+        self.step(prev);
     }
 
     /// Add a slide in front and show it.
@@ -638,6 +645,8 @@ mod tests {
             ..Presentation::default()
         });
         live.read(bible(), 0, 1);
+        // Distinct chapters so a test sees their order.
+        live.reading.as_mut().unwrap().chapters = vec![1, 2];
         live
     }
 
@@ -646,27 +655,39 @@ mod tests {
         let mut live = reading_live();
         live.next();
         live.started = None;
-        live.append(verse(5), 1);
+        live.append(verse(5), 3);
         assert_eq!(live.present.slides.len(), 3);
         assert_eq!(live.present.index, 2);
         assert_eq!(live.present.current(), Some(&verse(5)));
         assert_eq!(live.outgoing, Some(verse(4)));
         assert!(live.started.is_some());
-        assert_eq!(live.reading.as_ref().unwrap().chapters, [1, 1, 1]);
+        assert_eq!(live.reading.as_ref().unwrap().chapters, [1, 2, 3]);
+    }
+
+    #[test]
+    fn append_from_the_first_slide_shows_the_new_slide() {
+        let mut live = reading_live();
+        live.started = None;
+        live.append(verse(5), 3);
+        assert_eq!(live.present.index, 2);
+        assert_eq!(live.present.current(), Some(&verse(5)));
+        assert_eq!(live.outgoing, Some(verse(3)));
+        assert!(live.started.is_some());
     }
 
     #[test]
     fn prepend_adds_a_slide_in_front_and_shows_it_with_a_transition() {
         let mut live = reading_live();
         live.started = None;
-        live.prepend(verse(2), 1);
+        live.prepend(verse(2), 7);
         assert_eq!(live.present.index, 0);
         assert_eq!(live.present.current(), Some(&verse(2)));
         assert_eq!(live.present.slides[1], verse(3));
         assert_eq!(live.outgoing, Some(verse(3)));
         assert!(live.started.is_some());
         let r = live.reading.as_ref().unwrap();
-        assert_eq!((r.before, r.chapters.len()), (1, 3));
+        assert_eq!(r.before, 1);
+        assert_eq!(r.chapters, [7, 1, 2]);
     }
 
     #[test]
@@ -682,6 +703,14 @@ mod tests {
         assert!(live.reading.is_none());
         let mut live = reading_live();
         live.replace_slides(vec![verse(9)], 0);
+        assert!(live.reading.is_none());
+    }
+
+    #[test]
+    fn stop_with_nothing_loaded_drops_the_reading() {
+        let mut live = LiveState::new(Theme::default());
+        live.read(bible(), 0, 1);
+        live.stop();
         assert!(live.reading.is_none());
     }
 
