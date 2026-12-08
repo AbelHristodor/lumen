@@ -151,6 +151,18 @@ fn a_file_that_vanished_is_not_added_and_the_folder_is_read_again() {
 }
 
 #[test]
+fn a_file_that_vanished_right_after_its_add_is_noticed_on_a_quick_second_click() {
+    let d = church();
+    let mut app = at(d.path());
+    let _ = app.update(e(ExplorerMsg::Add(d.path().join("a.jpg"))));
+    std::fs::remove_file(d.path().join("a.jpg")).unwrap();
+    let seq = app.explorer.seq;
+    let _ = app.update(e(ExplorerMsg::Add(d.path().join("a.jpg"))));
+    assert_eq!(app.program.deck.len(), 1);
+    assert!(app.explorer.seq > seq, "a new folder read started");
+}
+
+#[test]
 fn up_goes_to_the_parent_and_stops_at_the_root() {
     let d = church();
     let mut app = at(&d.path().join("Videos"));

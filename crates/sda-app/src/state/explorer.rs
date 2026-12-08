@@ -117,15 +117,15 @@ pub fn update(app: &mut App, msg: ExplorerMsg) -> Task<Msg> {
             if media::kind_of(&path).is_none() {
                 return Task::none();
             }
+            if !path.is_file() {
+                return refresh(app);
+            }
             let now = Instant::now();
             if let Some((p, t)) = &app.explorer.last_add
                 && *p == path
                 && now.duration_since(*t) < DOUBLE_CLICK
             {
                 return Task::none();
-            }
-            if !path.is_file() {
-                return refresh(app);
             }
             app.explorer.last_add = Some((path.clone(), now));
             return program::add(app, vec![path]);
