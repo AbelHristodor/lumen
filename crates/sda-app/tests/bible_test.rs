@@ -1374,3 +1374,157 @@ fn the_mark_comes_back_after_a_look_at_another_book() {
     assert!(pane::chapter_is_live(&app));
     assert_eq!(pane::live_verses(&app), [17]);
 }
+
+fn click(app: &mut App, n: u32) {
+    let _ = app.update(m(BibleMsg::Press(n)));
+    let _ = app.update(m(BibleMsg::Release));
+}
+
+/// The number of verses on a verses slide.
+fn count_verses(s: &SlideContent) -> usize {
+    match s {
+        SlideContent::Verses { verses, .. } => verses.len(),
+        _ => 0,
+    }
+}
+
+#[test]
+fn a_click_on_a_verse_of_the_live_chapter_puts_it_live() {
+    let mut app = john3_live(&[16]);
+    let rows = app.core.verse_history.len();
+    click(&mut app, 5);
+    assert_eq!(live_verses(&app), [5]);
+    assert_eq!(app.live.present.slides.len(), 1);
+    assert!(app.live.present.title.ends_with("5"));
+    assert_eq!(app.bible.selected.iter().copied().collect::<Vec<_>>(), [5]);
+    assert_eq!(app.bible.anchor, Some(5));
+    assert_eq!(app.core.verse_history.len(), rows);
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(live_verses(&app), [6]);
+}
+
+#[test]
+fn a_click_selects_while_nothing_of_the_chapter_is_live() {
+    let mut app = app();
+    app.bible.book = 42;
+    app.bible.chapter = 3;
+    click(&mut app, 5);
+    assert!(app.bible.selected.contains(&5));
+    assert!(!app.live.present.is_loaded());
+    let mut app = john3_live(&[16]);
+    let before = app.live.present.clone();
+    app.bible.book = 0;
+    app.bible.chapter = 1;
+    click(&mut app, 1);
+    assert!(app.bible.selected.contains(&1));
+    assert_eq!(app.live.present, before);
+}
+
+#[test]
+fn a_drag_in_the_live_chapter_selects_a_range_and_never_presents() {
+    let mut app = john3_live(&[16]);
+    let before = app.live.present.clone();
+    let _ = app.update(m(BibleMsg::Press(3)));
+    let _ = app.update(m(BibleMsg::Enter(5)));
+    let _ = app.update(m(BibleMsg::Release));
+    assert_eq!(app.live.present, before);
+    for n in [3, 4, 5, 16] {
+        assert!(app.bible.selected.contains(&n), "{n}");
+    }
+    let _ = app.update(m(BibleMsg::Present));
+    assert_eq!(
+        app.live
+            .present
+            .slides
+            .iter()
+            .map(count_verses)
+            .sum::<usize>(),
+        4
+    );
+}
+
+#[test]
+fn a_command_click_in_the_live_chapter_selects_and_never_presents() {
+    let mut app = john3_live(&[16]);
+    let before = app.live.present.clone();
+    let _ = app.update(Msg::Modifiers(Modifiers::COMMAND));
+    click(&mut app, 5);
+    assert_eq!(app.live.present, before);
+    assert!(app.bible.selected.contains(&5));
+    click(&mut app, 5);
+    assert!(!app.bible.selected.contains(&5));
+    assert_eq!(app.live.present, before);
+}
+
+#[test]
+fn the_verses_pane_says_when_a_click_shows_the_verse() {
+    let mut app = john3_live(&[16]);
+    let key = if cfg!(target_os = "macos") {
+        "Cmd"
+    } else {
+        "Ctrl"
+    };
+    let hint = app.core.strings.bible_live_hint_fmt.replace("{}", key);
+    {
+        let mut ui = Simulator::new(app.view_operator());
+        assert!(ui.find(hint.as_str()).is_ok());
+    }
+    app.bible.chapter = 2;
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(hint.as_str()).is_err());
+}
+
+#[test]
+fn a_shift_click_in_the_live_chapter_extends_the_selection_and_never_presents() {
+    let mut app = john3_live(&[16]);
+    let before = app.live.present.clone();
+    let _ = app.update(Msg::Modifiers(Modifiers::SHIFT));
+    click(&mut app, 18);
+    assert_eq!(app.live.present, before);
+    assert!(app.bible.selected.contains(&17));
+}
+
+#[test]
+fn a_click_on_the_verse_that_is_alone_on_screen_does_nothing() {
+    let mut app = john3_live(&[16]);
+    app.live.started = None;
+    click(&mut app, 16);
+    assert!(app.live.started.is_none());
+    assert_eq!(live_verses(&app), [16]);
+}
+
+#[test]
+fn a_press_released_with_no_other_verse_entered_is_a_click() {
+    let mut app = john3_live(&[16]);
+    let _ = app.update(m(BibleMsg::Press(7)));
+    let _ = app.update(m(BibleMsg::Enter(7)));
+    let _ = app.update(m(BibleMsg::Release));
+    assert_eq!(live_verses(&app), [7]);
+}
+
+#[test]
+fn a_click_in_the_live_chapter_while_another_version_loads_presents_nothing() {
+    let mut app = john3_live(&[16]);
+    let before = app.live.present.clone();
+    app.bible.version = Some("en_kjv".into());
+    click(&mut app, 5);
+    assert_eq!(app.live.present, before);
+}
+
+#[test]
+fn escape_after_a_click_that_presented_clears_the_selection_and_keeps_the_verse_live() {
+    let mut app = john3_live(&[16]);
+    click(&mut app, 5);
+    let _ = app.update(Msg::Clear);
+    assert!(app.bible.selected.is_empty());
+    assert_eq!(live_verses(&app), [5]);
+}
+
+#[test]
+fn a_click_under_the_blank_changes_the_verse_and_keeps_the_blank() {
+    let mut app = john3_live(&[16]);
+    let _ = app.update(Msg::LiveBlank);
+    click(&mut app, 5);
+    assert_eq!(live_verses(&app), [5]);
+    assert!(app.live.present.blank);
+}

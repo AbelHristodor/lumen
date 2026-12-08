@@ -600,3 +600,17 @@ fn the_live_title_follows_a_thumbnail_click_while_reading_on() {
     assert_eq!(live_verses(&app), [16]);
     assert_eq!(app.live.present.title, "John 3:16");
 }
+
+#[test]
+fn a_click_while_a_program_bible_point_of_this_chapter_is_live_takes_over() {
+    let mut app = with_john_3_16_and_a_second_point();
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    let _ = app.update(Msg::Tab(Tab::Bible));
+    app.bible.book = 42;
+    app.bible.chapter = 3;
+    press(&mut app, 2);
+    assert_eq!(live_verses(&app), [2]);
+    assert!(app.live.present.point.is_none());
+    let _ = app.update(v(ProgramMsg::NextPoint));
+    assert_eq!(sda_app::state::program::live_item(&app), Some(1));
+}

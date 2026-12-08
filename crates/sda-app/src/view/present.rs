@@ -9,7 +9,7 @@ use crate::state::present::{self as st, MAX_THUMBS};
 use crate::state::program;
 use crate::ui_theme::{self, SPACING};
 use crate::view::hymnals;
-use crate::view::program::live_tag;
+use crate::view::program::{blank_tag, live_tag};
 use crate::view::shell::shorten;
 use crate::view::themes::theme_tile;
 use crate::widgets::card::card;
@@ -266,15 +266,7 @@ fn preview_head(app: &App) -> Element<'_, Msg> {
     if st::live_is_selected(app) {
         let live = &app.live.present;
         head = head.push(if live.blank {
-            container(
-                text(s.blank.to_uppercase())
-                    .size(10)
-                    .font(ui_theme::BOLD)
-                    .wrapping(text::Wrapping::None),
-            )
-            .padding([3, 6])
-            .style(ui_theme::source_tag)
-            .into()
+            blank_tag(s)
         } else {
             live_tag(s)
         });
@@ -399,14 +391,14 @@ fn thumbs(app: &App) -> Element<'_, Msg> {
             .id(THUMBS_ID)
             .padding(iced::Padding::ZERO.bottom(10)),
     )
-        .direction(scrollable::Direction::Horizontal(
-            scrollable::Scrollbar::new()
-                .width(6)
-                .margin(2)
-                .scroller_width(6),
-        ))
-        .width(Fill)
-        .into()
+    .direction(scrollable::Direction::Horizontal(
+        scrollable::Scrollbar::new()
+            .width(6)
+            .margin(2)
+            .scroller_width(6),
+    ))
+    .width(Fill)
+    .into()
 }
 
 fn actions(app: &App) -> Element<'_, Msg> {

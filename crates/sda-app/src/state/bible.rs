@@ -39,6 +39,11 @@ pub struct BibleState {
     /// The selection right after the press that began the drag. Each
     /// `Enter` rebuilds the selection from it plus the drag range.
     pub drag_base: BTreeSet<u32>,
+    /// The verse of a plain press in the live chapter. Its release shows the
+    /// verse, unless the press turned into a drag.
+    pub pressed: Option<u32>,
+    /// The verse row under the cursor.
+    pub hovered: Option<u32>,
     /// Text mode: the bar searches verse text instead of parsing a reference.
     pub text_mode: bool,
     /// Which packed slide the preview pane shows.
@@ -79,6 +84,8 @@ impl Default for BibleState {
             anchor: None,
             dragging: false,
             drag_base: BTreeSet::new(),
+            pressed: None,
+            hovered: None,
             text_mode: false,
             preview_slide: 0,
             results: Vec::new(),
@@ -411,12 +418,21 @@ fn run_search(app: &mut App) {
     };
 }
 
-fn present(app: &mut App) {
+/// Another version loads while the old one stays on screen.
+fn version_loading(app: &App) -> bool {
+    app.bible
+        .bible
+        .as_ref()
+        .is_some_and(|b| app.bible.version.as_ref().is_some_and(|v| *v != b.code))
+}
+
+/// Put the selection live. `record` adds it to the verse history.
+fn present(app: &mut App, record: bool) {
     let Some(b) = app.bible.bible.clone() else {
         return;
     };
     // While another version loads the old text must not go out under it.
-    if app.bible.version.as_ref().is_some_and(|v| *v != b.code) {
+    if version_loading(app) {
         return;
     }
     let slides = preview_slides(app);
@@ -426,7 +442,9 @@ fn present(app: &mut App) {
     let reference = format_reference(&shown_reference(app), app.bible.language());
     let version = app.bible.version.clone().unwrap_or_else(|| b.code.clone());
     let subtitle = subtitle_for(app, &b, &app.bible.reference());
-    record_slides(app, &version, app.bible.book, app.bible.chapter, &slides);
+    if record {
+        record_slides(app, &version, app.bible.book, app.bible.chapter, &slides);
+    }
     app.live.go(Presentation {
         title: reference.clone(),
         subtitle: Some(subtitle),
@@ -435,6 +453,20 @@ fn present(app: &mut App) {
         ..Presentation::default()
     });
     app.live.read(b, app.bible.book, app.bible.chapter);
+}
+
+/// A click in the live chapter shows verse `n` alone and makes it the selection.
+fn show_clicked(app: &mut App, n: u32) {
+    if !chapter_is_live(app) || version_loading(app) || live_verses(app) == [n] {
+        return;
+    }
+    app.bible.selected = BTreeSet::from([n]);
+    app.bible.anchor = Some(n);
+    app.bible.selection_changed();
+    // The click changes the verse under a blank and keeps the blank.
+    let blank = app.live.present.blank;
+    present(app, false);
+    app.live.present.blank = blank;
 }
 
 /// Verse `verse` of chapter `chapter` alone on one slide, with the extras
@@ -812,7 +844,7 @@ pub fn update(app: &mut App, msg: BibleMsg) -> Task<Msg> {
             });
             match first {
                 Some(r) if app.bible.text_mode && !on_hit => app.bible.jump(r),
-                _ => present(app),
+                _ => present(app, true),
             }
         }
         BibleMsg::TextMode(on) => {
@@ -885,6 +917,12 @@ pub fn update(app: &mut App, msg: BibleMsg) -> Task<Msg> {
                 && let Some(a) = app.bible.anchor
             {
                 app.bible.selected.extend(a.min(n)..=a.max(n));
+            } else if !app.modifiers.shift() && !app.modifiers.command() && chapter_is_live(app) {
+                // A press changes nothing here. Its release shows the verse.
+                app.bible.pressed = Some(n);
+                app.bible.anchor = Some(n);
+                app.bible.drag_base = app.bible.selected.clone();
+                app.bible.dragging = true;
             } else {
                 if !app.bible.selected.remove(&n) {
                     app.bible.selected.insert(n);
@@ -896,17 +934,30 @@ pub fn update(app: &mut App, msg: BibleMsg) -> Task<Msg> {
             app.bible.selection_changed();
         }
         BibleMsg::Enter(n) => {
-            if app.bible.dragging {
+            app.bible.hovered = Some(n);
+            if app.bible.dragging && app.bible.pressed != Some(n) {
+                // A move to another verse makes the press a drag that only selects.
+                app.bible.pressed = None;
                 app.bible.drag_to(n);
             }
         }
-        BibleMsg::Release => app.bible.dragging = false,
+        BibleMsg::Exit(n) => {
+            if app.bible.hovered == Some(n) {
+                app.bible.hovered = None;
+            }
+        }
+        BibleMsg::Release => {
+            app.bible.dragging = false;
+            if let Some(n) = app.bible.pressed.take() {
+                show_clicked(app, n);
+            }
+        }
         BibleMsg::ClearSelection => {
             app.bible.selected.clear();
             app.bible.anchor = None;
             app.bible.selection_changed();
         }
-        BibleMsg::Present => present(app),
+        BibleMsg::Present => present(app, true),
         BibleMsg::ManageOpen => {
             app.bible.manage_open = true;
             app.bible.error = None;

@@ -24,11 +24,14 @@ pub enum BibleMsg {
     Book(usize),
     Chapter(u32),
     /// Mouse down on a verse row. Toggles it, or with Shift selects from
-    /// the anchor to it.
+    /// the anchor to it. A plain press in the live chapter waits for its release.
     Press(u32),
     /// The pointer entered a verse row. Extends a drag.
     Enter(u32),
-    /// Mouse up anywhere on the list. Ends a drag.
+    /// The pointer left a verse row.
+    Exit(u32),
+    /// Mouse up anywhere on the list. Ends a drag. Ends a plain press in the
+    /// live chapter by showing its verse.
     Release,
     ClearSelection,
     Present,

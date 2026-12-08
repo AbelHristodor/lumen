@@ -1035,6 +1035,19 @@ pub(crate) fn live_tag<'a>(s: &Strings) -> Element<'a, Msg> {
     .into()
 }
 
+/// The BLANK tag that takes the place of the LIVE tag while the output is blank.
+pub(crate) fn blank_tag<'a>(s: &Strings) -> Element<'a, Msg> {
+    container(
+        text(s.blank.to_uppercase())
+            .size(10)
+            .font(ui_theme::BOLD)
+            .wrapping(text::Wrapping::None),
+    )
+    .padding([3, 6])
+    .style(ui_theme::source_tag)
+    .into()
+}
+
 /// The Locate button of a missing point.
 fn locate_button<'a>(s: &Strings, i: usize) -> Element<'a, Msg> {
     button(
@@ -1430,7 +1443,10 @@ fn thumb_strip<'a>(
                 .width(THUMB.0 + 2.0 * THUMB_PAD)
                 .height(THUMB.1 + 2.0 * THUMB_PAD)
                 .padding(THUMB_PAD)
-                .style(ui_theme::tile(i == app.program.preview_page, live.is_some()))
+                .style(ui_theme::tile(
+                    i == app.program.preview_page,
+                    live.is_some(),
+                ))
                 .on_press(p(ProgramMsg::PreviewPage(i))),
         );
     }

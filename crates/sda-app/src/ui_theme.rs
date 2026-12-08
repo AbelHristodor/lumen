@@ -682,18 +682,27 @@ pub fn live_tag(_theme: &Theme) -> container::Style {
 }
 
 /// A verse row. Selected rows get the accent tint, others are flat.
-pub fn verse_row(selected: bool) -> impl Fn(&Theme) -> container::Style {
+pub fn verse_row(selected: bool, hovered: bool) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
-        background: selected.then(|| palette().selection.into()),
+        background: if selected {
+            Some(palette().selection.into())
+        } else {
+            hovered.then(|| palette().surface_hi.into())
+        },
         border: Border::default().rounded(RADIUS),
         ..container::Style::default()
     }
 }
 
 /// The bar at the left edge of a verse row. Clear unless the verse is live.
-pub fn verse_bar(live: bool) -> impl Fn(&Theme) -> container::Style {
+/// `faint` draws it at 40 percent, the cue that a click would show the verse.
+pub fn verse_bar(live: bool, faint: bool) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
-        background: live.then(|| palette().accent.into()),
+        background: if live {
+            Some(palette().accent.into())
+        } else {
+            faint.then(|| with_alpha(palette().accent, 0.4).into())
+        },
         border: Border::default().rounded(1.5),
         ..container::Style::default()
     }

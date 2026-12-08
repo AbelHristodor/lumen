@@ -371,7 +371,37 @@ fn verses_pane(app: &App) -> Element<'_, Msg> {
         header = header.push(chip(st.abbreviation(code)));
     }
     // Long abbreviations flow to a second line in a narrow window.
-    let header = header.wrap().vertical_spacing(4);
+    let mut header = row![header.wrap().vertical_spacing(4)]
+        .spacing(ui_theme::SPACING)
+        .align_y(Alignment::Start);
+    let live_mode = crate::state::bible::chapter_is_live(app);
+    if live_mode {
+        let tag = if app.live.present.blank {
+            crate::view::program::blank_tag(s)
+        } else {
+            crate::view::program::live_tag(s)
+        };
+        let key = if cfg!(target_os = "macos") {
+            "Cmd"
+        } else {
+            "Ctrl"
+        };
+        let hint = text(s.bible_live_hint_fmt.replace("{}", key))
+            .size(12)
+            .color(ui_theme::palette().muted)
+            .wrapping(text::Wrapping::None);
+        // One line as tall as the title. It clips in a narrow window, so the
+        // header never grows when the chapter goes live.
+        header = header.push(
+            container(row![tag, hint].spacing(8).align_y(Alignment::Center))
+                .width(Fill)
+                .height(21)
+                .center_y(21)
+                .clip(true),
+        );
+    }
+    // Shift and Cmd clicks only select, so they get no cue that a click shows the verse.
+    let plain = !app.modifiers.shift() && !app.modifiers.command();
 
     let verses = st.chapter_verses();
     let empty = verses.is_empty();
@@ -379,6 +409,7 @@ fn verses_pane(app: &App) -> Element<'_, Msg> {
     let rows = Column::with_children(verses.into_iter().map(|(n, verse)| {
         let selected = st.selected.contains(&n);
         let is_live = live.contains(&n);
+        let hovered = st.hovered == Some(n);
         let number = if is_live {
             ui_theme::palette().accent
         } else {
@@ -389,7 +420,7 @@ fn verses_pane(app: &App) -> Element<'_, Msg> {
             container(space())
                 .width(3)
                 .height(Fill)
-                .style(ui_theme::verse_bar(is_live)),
+                .style(ui_theme::verse_bar(is_live, live_mode && plain && hovered)),
             text(n.to_string())
                 .size(12)
                 .font(ui_theme::BOLD)
@@ -403,11 +434,12 @@ fn verses_pane(app: &App) -> Element<'_, Msg> {
             container(line)
                 .padding(iced::Padding::from([4, 8]).left(1))
                 .width(Fill)
-                .style(ui_theme::verse_row(selected)),
+                .style(ui_theme::verse_row(selected, hovered)),
         )
         .interaction(iced::mouse::Interaction::Pointer)
         .on_press(b(BibleMsg::Press(n)))
         .on_enter(b(BibleMsg::Enter(n)))
+        .on_exit(b(BibleMsg::Exit(n)))
         .on_release(b(BibleMsg::Release))
         .into()
     }))
