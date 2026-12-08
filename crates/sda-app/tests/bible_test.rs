@@ -6,6 +6,7 @@ use sda_app::{App, Msg, Tab};
 use sda_core::bible::{self, Bible, Coverage, VersionInfo};
 use sda_core::i18n::Language;
 use sda_core::present::Source;
+use sda_core::resolve::SlideContent;
 use sda_core::theme::Prop;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -1127,4 +1128,167 @@ fn an_old_index_on_disk_gives_no_error_and_the_new_one_is_fetched() {
     assert_eq!(app.bible.error, None);
     assert!(app.bible.installed.contains(&"en_old".to_string()));
     assert!(dir.join("en_old.json").exists());
+}
+
+fn m(msg: BibleMsg) -> Msg {
+    Msg::Bible(msg)
+}
+
+fn live_verses(app: &App) -> Vec<u32> {
+    match app.live.present.current() {
+        Some(SlideContent::Verses { verses, .. }) => verses.iter().map(|(n, _)| *n).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// John 3 with `verses` selected and live.
+fn john3_live(verses: &[u32]) -> App {
+    let mut app = app();
+    app.bible.book = 42;
+    app.bible.chapter = 3;
+    for n in verses {
+        let _ = app.update(m(BibleMsg::Press(*n)));
+        let _ = app.update(m(BibleMsg::Release));
+    }
+    let _ = app.update(m(BibleMsg::Present));
+    app
+}
+
+#[test]
+fn next_on_the_last_live_verse_shows_the_following_verse_alone() {
+    let mut app = john3_live(&[15, 16]);
+    let last = app.live.present.slides.len();
+    let _ = app.update(Msg::LiveJump(last));
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(live_verses(&app), [17]);
+    assert_eq!(app.live.present.slides.len(), last + 1);
+    assert_eq!(app.live.present.index, last);
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(live_verses(&app), [18]);
+}
+
+#[test]
+fn space_reads_on_like_next() {
+    let mut app = john3_live(&[16]);
+    let _ = app.update(Msg::LiveSpace);
+    assert_eq!(live_verses(&app), [17]);
+}
+
+#[test]
+fn next_stops_at_the_last_verse_of_the_book() {
+    let mut app = john3_live(&[18]);
+    let before = app.live.present.clone();
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(app.live.present, before);
+}
+
+#[test]
+fn prev_on_the_first_live_verse_shows_the_verse_before() {
+    let mut app = john3_live(&[16]);
+    let _ = app.update(Msg::LivePrev);
+    assert_eq!(live_verses(&app), [15]);
+    assert_eq!(app.live.present.index, 0);
+    assert_eq!(app.live.present.slides.len(), 2);
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(live_verses(&app), [16]);
+}
+
+#[test]
+fn a_selection_with_a_gap_reads_on_from_its_ends() {
+    let mut app = john3_live(&[14, 16]);
+    let own: Vec<SlideContent> = app.live.present.slides.clone();
+    let _ = app.update(Msg::LivePrev);
+    assert_eq!(live_verses(&app), [13]);
+    let last = app.live.present.slides.len();
+    let _ = app.update(Msg::LiveJump(last));
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(live_verses(&app), [17]);
+    let n = app.live.present.slides.len();
+    assert_eq!(&app.live.present.slides[1..n - 1], &own[..]);
+}
+
+#[test]
+fn the_title_names_the_verse_on_screen_once_reading_on() {
+    let mut app = john3_live(&[16]);
+    let first = app.live.present.title.clone();
+    let _ = app.update(Msg::LiveNext);
+    assert_ne!(app.live.present.title, first);
+    assert!(app.live.present.title.ends_with("17"));
+    let _ = app.update(Msg::LivePrev);
+    assert_eq!(app.live.present.title, first);
+}
+
+#[test]
+fn reading_on_crosses_an_empty_verse_and_an_empty_chapter() {
+    let mut app = nt_app();
+    app.bible.book = 39;
+    app.bible.chapter = 1;
+    let _ = app.update(m(BibleMsg::Press(1)));
+    let _ = app.update(m(BibleMsg::Release));
+    let _ = app.update(m(BibleMsg::Present));
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(live_verses(&app), [3]);
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(live_verses(&app), [1]);
+    assert_eq!(app.live.reading.as_ref().unwrap().chapters.last(), Some(&3));
+    assert!(app.live.present.title.contains("3"));
+    let len = app.live.present.slides.len();
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(app.live.present.slides.len(), len);
+}
+
+#[test]
+fn reading_on_keeps_blank_and_writes_no_history() {
+    let mut app = john3_live(&[16]);
+    let rows = app.core.verse_history.len();
+    let _ = app.update(Msg::LiveBlank);
+    let _ = app.update(Msg::LiveNext);
+    assert!(app.live.present.blank);
+    assert_eq!(live_verses(&app), [17]);
+    assert_eq!(app.core.verse_history.len(), rows);
+}
+
+#[test]
+fn a_version_switch_on_the_tab_does_not_change_what_is_read_next() {
+    let mut app = john3_live(&[16]);
+    app.bible.bible = Some(nt());
+    app.bible.version = Some("sq_x".into());
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(live_verses(&app), [17]);
+}
+
+#[test]
+fn a_hymn_does_not_read_on() {
+    let mut app = app();
+    let _ = app.update(Msg::Search("150".into()));
+    let _ = app.update(Msg::GoLive);
+    assert!(app.live.present.is_loaded());
+    let n = app.live.present.slides.len();
+    let _ = app.update(Msg::LiveJump(n));
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(app.live.present.slides.len(), n);
+    assert!(app.live.reading.is_none());
+}
+
+#[test]
+fn a_step_into_a_chapter_an_extra_lacks_drops_the_extra() {
+    let mut app = nt_app();
+    let mut other = (*nt()).clone();
+    other.code = "sq_y".into();
+    // Matthew 3 of the extra splits its verses another way.
+    other.books[39].chapters[2].push("m3 2".into());
+    add_extra_bible(&mut app, "sq_y", Arc::new(other));
+    app.bible.book = 39;
+    app.bible.chapter = 1;
+    let _ = app.update(m(BibleMsg::Press(3)));
+    let _ = app.update(m(BibleMsg::Release));
+    let _ = app.update(m(BibleMsg::Present));
+    assert_eq!(app.live.present.subtitle.as_deref(), Some("X · Y"));
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(live_verses(&app), [1]);
+    assert!(matches!(
+        app.live.present.current(),
+        Some(SlideContent::Verses { stacked: false, .. })
+    ));
+    assert_eq!(app.live.present.subtitle.as_deref(), Some("X"));
 }

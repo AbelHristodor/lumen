@@ -341,6 +341,7 @@ impl App {
     /// Run after every live slide change. Opens the player a video slide
     /// waits for.
     fn after_live_move(&mut self) -> Task<Msg> {
+        bible::after_live_move(self);
         program::follow_live(self);
         let max = program::projector_size(self);
         workers::live_video(&mut self.live, max)
@@ -472,7 +473,9 @@ impl App {
             }
             Msg::ToggleShortcuts => self.show_shortcuts = !self.show_shortcuts,
             Msg::LiveNext => {
-                self.live.next();
+                if !bible::read_on(self, true) {
+                    self.live.next();
+                }
                 return self.after_live_move();
             }
             Msg::LiveSpace => {
@@ -480,12 +483,18 @@ impl App {
                     Some(p) => p.toggle(),
                     // A video that is still opening is not skipped.
                     None if self.live.on_video() && !self.live.video_failed() => {}
-                    None => self.live.next(),
+                    None => {
+                        if !bible::read_on(self, true) {
+                            self.live.next();
+                        }
+                    }
                 }
                 return self.after_live_move();
             }
             Msg::LivePrev => {
-                self.live.prev();
+                if !bible::read_on(self, false) {
+                    self.live.prev();
+                }
                 return self.after_live_move();
             }
             Msg::LiveBlank => self.live.blank(),

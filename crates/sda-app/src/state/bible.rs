@@ -430,6 +430,96 @@ fn present(app: &mut App) {
         source: Source::Bible { version, reference },
         ..Presentation::default()
     });
+    app.live.read(b, app.bible.book, app.bible.chapter);
+}
+
+/// Verse `verse` of chapter `chapter` alone on one slide, with the extras
+/// that fit that chapter. None when the verse has no text.
+pub fn verse_slide(
+    app: &App,
+    bible: &Bible,
+    book: usize,
+    chapter: u32,
+    verse: u32,
+) -> Option<SlideContent> {
+    let r = Reference {
+        book,
+        chapter,
+        verses: Some((verse, verse)),
+    };
+    slides_for(app, bible, &r, &[verse]).into_iter().next()
+}
+
+/// Add the verse after the last live slide or before the first one and
+/// show it. True when a slide was added. Off the ends it does nothing.
+pub fn read_on(app: &mut App, forward: bool) -> bool {
+    let present = &app.live.present;
+    let Some(r) = &app.live.reading else {
+        return false;
+    };
+    let n = present.slides.len();
+    // A reading that lost track of its slides must not guess a chapter.
+    if r.chapters.len() != n || n == 0 {
+        return false;
+    }
+    let at = if forward { n - 1 } else { 0 };
+    if present.index != at {
+        return false;
+    }
+    let Some(SlideContent::Verses { verses, .. }) = present.slides.get(at) else {
+        return false;
+    };
+    let numbers = verses.iter().map(|(v, _)| *v);
+    let Some(edge) = (if forward {
+        numbers.max()
+    } else {
+        numbers.min()
+    }) else {
+        return false;
+    };
+    let (bible, book, chapter) = (r.bible.clone(), r.book, r.chapters[at]);
+    let step = if forward {
+        bible::next_verse(&bible, book, chapter, edge)
+    } else {
+        bible::prev_verse(&bible, book, chapter, edge)
+    };
+    let Some((chapter, verse)) = step else {
+        return false;
+    };
+    let Some(slide) = verse_slide(app, &bible, book, chapter, verse) else {
+        return false;
+    };
+    if forward {
+        app.live.append(slide, chapter);
+    } else {
+        app.live.prepend(slide, chapter);
+    }
+    true
+}
+
+/// Once a step was taken the title and the subtitle follow the slide on screen.
+pub fn after_live_move(app: &mut App) {
+    let Some(r) = app.live.reading.as_ref().filter(|r| r.stepped) else {
+        return;
+    };
+    let index = app.live.present.index;
+    let (Some(chapter), Some(SlideContent::Verses { reference, .. })) =
+        (r.chapters.get(index), app.live.present.current())
+    else {
+        return;
+    };
+    let (bible, chapter, title) = (r.bible.clone(), *chapter, reference.clone());
+    let at = Reference {
+        book: r.book,
+        chapter,
+        verses: None,
+    };
+    let subtitle = subtitle_for(app, &bible, &at);
+    app.live.present.title = title;
+    app.live.present.subtitle = Some(subtitle);
+    if let Some(r) = &mut app.live.reading {
+        r.seen_chapter = chapter;
+    }
 }
 
 /// Add the verses on `slides` to the verse history and save it.
