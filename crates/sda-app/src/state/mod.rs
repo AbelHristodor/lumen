@@ -1,6 +1,7 @@
 pub mod bible;
 pub mod core;
 pub mod downloads;
+pub mod explorer;
 pub mod hymnals;
 pub mod live;
 pub mod present;

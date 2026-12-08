@@ -5,7 +5,7 @@ use crate::msg::{BgTarget, Handoff, Msg, Tab};
 use crate::state::core::{Core, Paths};
 use crate::state::live::LiveState;
 use crate::state::{
-    self, bible, downloads, hymnals, present, program, projector, settings, themes,
+    self, bible, downloads, explorer, hymnals, present, program, projector, settings, themes,
 };
 use crate::{shortcuts, ui_theme, view, workers};
 use iced::widget::operation;
@@ -82,6 +82,7 @@ pub struct App {
     pub bible: bible::BibleState,
     pub program: program::ProgramState,
     pub downloads: downloads::DownloadsState,
+    pub explorer: explorer::ExplorerState,
     pub themes: themes::ThemesState,
     pub settings: settings::SettingsState,
     pub operator: window::Id,
@@ -127,6 +128,7 @@ impl App {
             bible: bible::BibleState::default(),
             program: program::ProgramState::default(),
             downloads: downloads::DownloadsState::default(),
+            explorer: explorer::ExplorerState::default(),
             themes: themes::ThemesState::default(),
             settings: settings::SettingsState::default(),
             operator,
@@ -367,7 +369,7 @@ impl App {
                     Tab::Themes => themes::opened(self),
                     Tab::Program => {
                         program::refresh_files(self);
-                        program::load_next(self)
+                        Task::batch([program::load_next(self), explorer::opened(self)])
                     }
                     Tab::Settings => {
                         self.core.prune_downloads();
@@ -653,6 +655,7 @@ impl App {
                 return Task::batch([task, workers::live_video(&mut self.live, max)]);
             }
             Msg::Downloads(m) => return state::downloads::update(self, m),
+            Msg::Explorer(m) => return explorer::update(self, m),
             Msg::Themes(m) => return state::themes::update(self, m),
             Msg::Settings(m) => return state::settings::update(self, m),
             Msg::DisplaysListed(list) => {

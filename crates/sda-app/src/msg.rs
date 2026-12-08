@@ -3,6 +3,7 @@
 
 pub mod bible;
 pub mod downloads;
+pub mod explorer;
 pub mod hymnals;
 pub mod present;
 pub mod program;
@@ -11,6 +12,7 @@ pub mod themes;
 
 pub use bible::BibleMsg;
 pub use downloads::DownloadsMsg;
+pub use explorer::ExplorerMsg;
 pub use hymnals::HymnalsMsg;
 pub use present::PresentMsg;
 pub use program::ProgramMsg;
@@ -164,6 +166,7 @@ pub enum Msg {
     Bible(BibleMsg),
     Program(ProgramMsg),
     Downloads(DownloadsMsg),
+    Explorer(ExplorerMsg),
     Themes(ThemesMsg),
     Settings(SettingsMsg),
     DisplaysListed(Vec<Display>),

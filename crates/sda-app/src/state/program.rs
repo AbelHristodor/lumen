@@ -1225,7 +1225,7 @@ fn fail(app: &mut App, id: u64, error: String) {
 }
 
 /// Add files and the media inside folders as file points.
-fn add(app: &mut App, paths: Vec<PathBuf>) -> Task<Msg> {
+pub fn add(app: &mut App, paths: Vec<PathBuf>) -> Task<Msg> {
     let mut files = Vec::new();
     for p in paths {
         if p.is_dir() {

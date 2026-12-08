@@ -1,7 +1,7 @@
 //! Background work. Every function returns a `Task` that runs the blocking
 //! core call on a tokio blocking thread and ends in exactly one `Msg`.
 
-use crate::msg::{BackgroundAsset, BgTarget, Handoff, HymnalsMsg, Msg, SettingsMsg};
+use crate::msg::{BackgroundAsset, BgTarget, ExplorerMsg, Handoff, HymnalsMsg, Msg, SettingsMsg};
 use crate::state::core::Core;
 use crate::state::live::LiveState;
 use iced::Task;
@@ -15,6 +15,14 @@ use sda_core::theme::Background;
 use sda_core::update::{self, UpdateOutcome};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+/// Read one folder for the media explorer.
+pub fn explorer_list(seq: u64, dir: PathBuf) -> Task<Msg> {
+    Task::perform(
+        blocking(move || sda_core::media::list_dir(&dir).map_err(|e| e.to_string())),
+        move |r| Msg::Explorer(ExplorerMsg::Listed(seq, r.and_then(|inner| inner))),
+    )
+}
 
 /// Output size of video backgrounds. The renderer covers the target.
 pub const VIDEO_SIZE: (u32, u32) = (1920, 1080);
