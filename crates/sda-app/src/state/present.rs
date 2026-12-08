@@ -102,6 +102,24 @@ pub fn selected_hymn(app: &App) -> Option<(usize, &Hymn)> {
     Some((idx, app.core.searcher.as_ref()?.entry(idx)?))
 }
 
+/// True when the live hymn is the selected one. Another slide count means
+/// the live slides do not match the thumbnails, so it counts as not live.
+pub fn live_is_selected(app: &App) -> bool {
+    let Source::Hymn(path) = &app.live.present.source else {
+        return false;
+    };
+    selected_hymn(app).is_some_and(|(_, hymn)| {
+        hymn.path == *path && hymn.slides.len() == app.live.present.slides.len()
+    })
+}
+
+/// Point the preview at the live slide while the live hymn is selected.
+pub fn follow_live(app: &mut App) {
+    if live_is_selected(app) {
+        app.present.preview_slide = app.live.present.index;
+    }
+}
+
 pub fn update(app: &mut App, msg: PresentMsg) -> Task<Msg> {
     let pending = pending_load(app);
     let task = match msg {

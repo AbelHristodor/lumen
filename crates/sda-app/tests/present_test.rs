@@ -426,3 +426,73 @@ fn as_is_cannot_be_turned_on_for_a_text_hymn() {
     assert_eq!(app.core.overrides.as_is.get(&path), None);
     assert!(!app.present.as_is_busy);
 }
+
+/// The number of the fixture hymn with the most slides, at least three.
+fn long_hymn(app: &App) -> String {
+    let s = app.core.searcher.as_ref().unwrap();
+    let h = (0..s.len())
+        .filter_map(|i| s.entry(i))
+        .max_by_key(|h| h.slides.len())
+        .unwrap();
+    assert!(h.slides.len() >= 3, "a fixture hymn has three slides or more");
+    h.number.clone().unwrap()
+}
+
+#[test]
+fn the_preview_follows_the_live_slide_of_the_selected_hymn() {
+    let mut app = app();
+    let _ = app.update(Msg::Search(long_hymn(&app)));
+    let _ = app.update(Msg::GoLive);
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(app.live.present.index, 1);
+    assert_eq!(app.present.preview_slide, 1);
+    let _ = app.update(Msg::LiveJump(3));
+    assert_eq!(app.present.preview_slide, 2);
+    let _ = app.update(Msg::LivePrev);
+    assert_eq!(app.present.preview_slide, 1);
+}
+
+#[test]
+fn a_live_move_leaves_the_preview_of_another_hymn_alone() {
+    let mut app = app();
+    let _ = app.update(Msg::Search(long_hymn(&app)));
+    let _ = app.update(Msg::GoLive);
+    let _ = app.update(Msg::Search("356".into()));
+    let _ = app.update(Msg::PreviewSlide(1));
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(app.live.present.index, 1);
+    assert_eq!(app.present.preview_slide, 1);
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(app.live.present.index, 2);
+    assert_eq!(app.present.preview_slide, 1);
+}
+
+#[test]
+fn selecting_the_live_hymn_lands_on_its_live_slide() {
+    let mut app = app();
+    let _ = app.update(Msg::Search(long_hymn(&app)));
+    let _ = app.update(Msg::GoLive);
+    let _ = app.update(Msg::LiveJump(3));
+    let _ = app.update(Msg::Search("356".into()));
+    assert_eq!(app.present.preview_slide, 0);
+    let _ = app.update(Msg::Search(long_hymn(&app)));
+    assert_eq!(app.present.preview_slide, 2);
+}
+
+#[test]
+fn a_hymn_with_another_live_slide_count_is_not_live_on_the_tab() {
+    let mut app = app();
+    let _ = app.update(Msg::Search(long_hymn(&app)));
+    let _ = app.update(Msg::GoLive);
+    let mut slides = app.live.present.slides.clone();
+    slides.extend(slides.clone());
+    let last = slides.len();
+    let index = app.live.present.index;
+    app.live.replace_slides(slides, index);
+    let _ = app.update(Msg::LiveJump(last));
+    assert_eq!(app.live.present.index, last - 1);
+    assert_eq!(app.present.preview_slide, 0);
+    let _ = app.update(Msg::PreviewSlide(1));
+    assert_eq!(app.live.present.index, last - 1);
+    let _ = Simulator::new(app.view_operator());
+}

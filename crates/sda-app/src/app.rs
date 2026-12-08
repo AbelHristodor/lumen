@@ -348,6 +348,7 @@ impl App {
 
     pub fn update(&mut self, msg: Msg) -> Task<Msg> {
         let task = self.update_inner(msg);
+        present::follow_live(self);
         // After every message, so a video that starts on any path pauses the music.
         program::one_sound(self);
         task
