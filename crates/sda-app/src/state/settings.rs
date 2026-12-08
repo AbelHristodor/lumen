@@ -4,7 +4,7 @@ use crate::app::App;
 use crate::displays;
 use crate::msg::settings::Section;
 use crate::msg::{Msg, SettingsMsg};
-use crate::state::projector;
+use crate::state::{program, projector};
 use crate::workers;
 use iced::Task;
 use sda_core::library::{self, OutputPreset};
@@ -154,7 +154,11 @@ pub fn update(app: &mut App, msg: SettingsMsg) -> Task<Msg> {
         }
         SettingsMsg::Identify => return Task::done(Msg::Identify),
         SettingsMsg::DetectConverter => return workers::converter_detect(),
-        SettingsMsg::Detected(converter) => app.core.converter = converter,
+        SettingsMsg::Detected(converter) => {
+            app.core.converter = converter;
+            app.core.converter_checked = true;
+            return program::converter_changed(app);
+        }
         SettingsMsg::BibleDefault(code) => {
             app.core.cfg.bible_version = Some(code);
             app.core.save_cfg();

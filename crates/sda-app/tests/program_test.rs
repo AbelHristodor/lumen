@@ -929,3 +929,232 @@ fn the_clear_button_of_the_dialog_shows_the_enter_pill() {
     let mut ui = Simulator::new(app.view_operator());
     assert!(ui.find("↵").is_ok());
 }
+
+use sda_app::msg::SettingsMsg;
+use sda_app::state::program;
+use sda_core::asis::Converter;
+
+fn detected(app: &mut App, found: bool) {
+    let conv = found.then(|| Converter::LibreOffice("/nonexistent/soffice".into()));
+    let _ = app.update(Msg::Settings(SettingsMsg::Detected(conv)));
+}
+
+fn add_ppt(app: &mut App) -> u64 {
+    let _ = app.update(v(ProgramMsg::FilesChosen(vec![PathBuf::from(
+        "/x/old.ppt",
+    )])));
+    app.program.deck.items().last().unwrap().id
+}
+
+#[test]
+fn a_ppt_is_added_and_not_skipped() {
+    let mut app = app();
+    detected(&mut app, true);
+    add_ppt(&mut app);
+    assert_eq!(app.program.deck.len(), 1);
+    assert_eq!(app.program.skipped, 0);
+}
+
+#[test]
+fn a_ppt_with_a_converter_goes_straight_to_the_render() {
+    let mut app = app();
+    detected(&mut app, true);
+    add_ppt(&mut app);
+    assert!(
+        program::renders(&app).0,
+        "the render runs with no text parse"
+    );
+    assert!(app.program.deck.items()[0].error.is_none());
+}
+
+#[test]
+fn a_ppt_with_no_converter_says_so_and_cannot_go_live() {
+    let mut app = app();
+    detected(&mut app, false);
+    add_ppt(&mut app);
+    let item = &app.program.deck.items()[0];
+    assert_eq!(
+        item.error.as_deref(),
+        Some(app.core.strings.program_needs_converter.as_str())
+    );
+    assert!(item.slides.is_empty());
+    assert!(!program::ready(&app.program.deck, 0));
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    assert!(!app.live.present.is_loaded());
+}
+
+#[test]
+fn a_ppt_added_before_the_converter_check_ends_waits_without_a_warning() {
+    let mut app = app();
+    add_ppt(&mut app);
+    assert!(app.program.deck.items()[0].error.is_none());
+    assert!(!program::ready(&app.program.deck, 0));
+    {
+        let mut ui = Simulator::new(app.view_operator());
+        assert!(
+            ui.find(app.core.strings.program_needs_converter.as_str())
+                .is_err()
+        );
+        assert!(ui.find(app.core.strings.detect_again.as_str()).is_err());
+    }
+    detected(&mut app, true);
+    assert!(program::renders(&app).0);
+    assert!(app.program.deck.items()[0].error.is_none());
+}
+
+#[test]
+fn a_ppt_that_waited_gets_the_warning_once_the_check_finds_nothing() {
+    let mut app = app();
+    add_ppt(&mut app);
+    detected(&mut app, false);
+    assert_eq!(
+        app.program.deck.items()[0].error.as_deref(),
+        Some(app.core.strings.program_needs_converter.as_str())
+    );
+}
+
+#[test]
+fn a_converter_found_later_loads_the_ppt_that_failed() {
+    let mut app = app();
+    detected(&mut app, false);
+    add_ppt(&mut app);
+    detected(&mut app, true);
+    assert!(app.program.deck.items()[0].error.is_none());
+    assert!(program::renders(&app).0);
+}
+
+#[test]
+fn a_rendered_ppt_has_its_pages_and_can_go_live() {
+    let mut app = app();
+    detected(&mut app, true);
+    let id = add_ppt(&mut app);
+    let _ = app.update(v(ProgramMsg::PptxRendered(id, Ok(rendered(3)))));
+    assert_eq!(app.program.deck.items()[0].slides.len(), 3);
+    assert!(program::ready(&app.program.deck, 0));
+}
+
+#[test]
+fn a_rendered_ppt_keeps_its_pages_when_the_converter_goes_away() {
+    let mut app = app();
+    detected(&mut app, true);
+    let id = add_ppt(&mut app);
+    let _ = app.update(v(ProgramMsg::PptxRendered(id, Ok(rendered(3)))));
+    detected(&mut app, false);
+    let item = &app.program.deck.items()[0];
+    assert_eq!(item.slides.len(), 3);
+    assert!(item.error.is_none());
+    assert!(program::ready(&app.program.deck, 0));
+}
+
+#[test]
+fn two_ppt_points_render_one_at_a_time() {
+    let mut app = app();
+    detected(&mut app, true);
+    let a = add_ppt(&mut app);
+    let b = add_ppt(&mut app);
+    assert_eq!(program::renders(&app), (true, 1), "the second file waits");
+    let _ = app.update(v(ProgramMsg::PptxRendered(a, Ok(rendered(2)))));
+    assert_eq!(
+        program::renders(&app),
+        (true, 0),
+        "the second file runs now"
+    );
+    let _ = app.update(v(ProgramMsg::PptxRendered(b, Ok(rendered(2)))));
+    assert_eq!(program::renders(&app), (false, 0));
+}
+
+#[test]
+fn a_ppt_the_converter_cannot_open_shows_a_plain_reason() {
+    let mut app = app();
+    detected(&mut app, true);
+    let id = add_ppt(&mut app);
+    let _ = app.update(v(ProgramMsg::PptxRendered(
+        id,
+        Err("soffice failed: x".into()),
+    )));
+    let item = &app.program.deck.items()[0];
+    assert_eq!(
+        item.error.as_deref(),
+        Some(app.core.strings.program_convert_failed.as_str())
+    );
+    assert!(!program::ready(&app.program.deck, 0));
+}
+
+#[test]
+fn a_ppsx_parses_like_a_pptx_with_no_converter() {
+    let mut app = app();
+    detected(&mut app, false);
+    let dir = tempfile::tempdir().unwrap();
+    let show = dir.path().join("show.ppsx");
+    std::fs::copy(pptx(), &show).unwrap();
+    let _ = app.update(v(ProgramMsg::FilesChosen(vec![show.clone()])));
+    let id = app.program.deck.items()[0].id;
+    let slides = sda_core::pptx::extract(&show).unwrap().slides;
+    let _ = app.update(v(ProgramMsg::PptxParsed(id, Ok(slides))));
+    assert!(app.program.deck.items()[0].error.is_none());
+    assert!(program::ready(&app.program.deck, 0));
+}
+
+#[test]
+fn a_ppt_row_with_no_converter_offers_detect_again_and_explains() {
+    let mut app = app();
+    detected(&mut app, false);
+    add_ppt(&mut app);
+    let _ = app.update(v(ProgramMsg::Select(0)));
+    let s = app.core.strings.clone();
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(s.program_needs_converter.as_str()).is_ok());
+    assert!(ui.find(s.program_needs_long.as_str()).is_ok());
+    assert!(ui.find(s.program_install_hint.as_str()).is_ok());
+    ui.click(s.detect_again.as_str()).unwrap();
+    let msgs: Vec<Msg> = ui.into_messages().collect();
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Settings(SettingsMsg::DetectConverter)))
+    );
+}
+
+#[test]
+fn the_needs_converter_text_fits_its_row_in_every_language() {
+    use sda_core::i18n::Language;
+    for lang in [Language::En, Language::It, Language::Ro] {
+        let mut app = app();
+        let _ = app.update(Msg::Settings(SettingsMsg::Language(lang)));
+        detected(&mut app, false);
+        add_ppt(&mut app);
+        let text = app.core.strings.program_needs_converter.clone();
+        let mut ui = Simulator::new(app.view_operator());
+        assert!(ui.find(text.as_str()).is_ok(), "{lang:?} is cut");
+    }
+}
+
+#[test]
+fn the_warning_row_survives_a_language_switch() {
+    use sda_core::i18n::Language;
+    let mut app = app();
+    detected(&mut app, false);
+    add_ppt(&mut app);
+    let _ = app.update(v(ProgramMsg::Select(0)));
+    let _ = app.update(Msg::Settings(SettingsMsg::Language(Language::It)));
+    let s = app.core.strings.clone();
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(s.program_needs_converter.as_str()).is_ok());
+    assert!(ui.find(s.detect_again.as_str()).is_ok());
+}
+
+#[test]
+fn a_detect_during_a_ppt_render_does_not_queue_it_again() {
+    let mut app = app();
+    detected(&mut app, true);
+    add_ppt(&mut app);
+    assert_eq!(program::renders(&app), (true, 0));
+    detected(&mut app, true);
+    assert_eq!(program::renders(&app), (true, 0));
+}
+
+#[test]
+fn a_ready_row_has_no_detect_again_button() {
+    let (app, _, _) = with_pptx();
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(app.core.strings.detect_again.as_str()).is_err());
+}

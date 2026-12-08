@@ -87,6 +87,9 @@ pub struct Core {
     pub overrides: Overrides,
     pub downloads: Vec<DownloadRecord>,
     pub converter: Option<Converter>,
+    /// True once the first converter check ended. Before that no row says
+    /// a converter is missing.
+    pub converter_checked: bool,
     /// Bumped every time an index worker starts. A result that carries an
     /// older value lost to a newer start and is dropped.
     pub index_gen: u64,
@@ -131,6 +134,7 @@ impl Core {
             themes: Vec::new(),
             active_theme: Theme::default(),
             converter: None,
+            converter_checked: false,
             index_gen: 0,
         };
         theme::bundled::seed(&core.paths.themes_dir);

@@ -167,8 +167,8 @@ pub struct ProgramState {
     loading: bool,
     /// Pptx item ids waiting for their render.
     render_queue: VecDeque<u64>,
-    /// True while one pptx render runs.
-    rendering: bool,
+    /// The pptx item whose render runs now. One runs at a time.
+    rendering: Option<u64>,
     /// Files of the last add that are not media.
     pub skipped: usize,
     /// Clear was pressed once and waits for the second press.
@@ -225,7 +225,7 @@ impl Default for ProgramState {
             queue: VecDeque::new(),
             loading: false,
             render_queue: VecDeque::new(),
-            rendering: false,
+            rendering: None,
             skipped: 0,
             confirm_clear: false,
             drag: None,
@@ -323,7 +323,10 @@ pub fn tick(app: &App) {
 
 /// Whether a pptx render runs and how many wait behind it.
 pub fn renders(app: &App) -> (bool, usize) {
-    (app.program.rendering, app.program.render_queue.len())
+    (
+        app.program.rendering.is_some(),
+        app.program.render_queue.len(),
+    )
 }
 
 /// The deck index of the item that is live.
@@ -1250,9 +1253,9 @@ pub fn load_next(app: &mut App) -> Task<Msg> {
         return Task::none();
     }
     let max = projector_size(app);
-    let v = &mut app.program;
-    while let Some(id) = v.queue.pop_front() {
-        let Some(item) = v.deck.items().iter().find(|i| i.id == id) else {
+    let mut renders = Task::none();
+    while let Some(id) = app.program.queue.pop_front() {
+        let Some(item) = app.program.deck.items().iter().find(|i| i.id == id) else {
             continue;
         };
         // A gone file would only replace the warning with a decode error.
@@ -1263,23 +1266,100 @@ pub fn load_next(app: &mut App) -> Task<Msg> {
         let (Some(path), Some(kind)) = (item.path().map(Path::to_path_buf), item.kind()) else {
             continue;
         };
+        // The pptx reader cannot open these. Only the converter shows them,
+        // and converter_changed queues them again once the check ends.
+        if kind == Kind::Pptx && media::needs_converter(&path) {
+            if app.core.converter.is_some() {
+                if !render_pending(&app.program, id) {
+                    app.program.render_queue.push_back(id);
+                }
+                renders = Task::batch([renders, render_next(app)]);
+            } else if app.core.converter_checked {
+                let e = app.core.strings.program_needs_converter.clone();
+                fail(app, id, e);
+            }
+            continue;
+        }
         let task = match kind {
             Kind::Image => crate::workers::load_image(id, path, max),
             Kind::Video => crate::workers::video_meta(id, path),
             Kind::Audio => crate::workers::audio_meta(id, path),
             Kind::Pptx => crate::workers::deck_pptx(id, path),
         };
-        v.loading = true;
-        return task;
+        app.program.loading = true;
+        return Task::batch([renders, task]);
     }
-    Task::none()
+    renders
+}
+
+/// Load the rows that wait on the converter again after a check ended.
+/// render_next drops its queue while no converter exists, so the parsed
+/// pptx rows go back on it too.
+pub fn converter_changed(app: &mut App) -> Task<Msg> {
+    let found = app.core.converter.is_some();
+    let v = &mut app.program;
+    let mut load = Vec::new();
+    let mut render = Vec::new();
+    for item in v.deck.items() {
+        if item.kind() != Some(Kind::Pptx) || render_pending(v, item.id) {
+            continue;
+        }
+        if unconverted(item) {
+            if !item.missing {
+                load.push(item.id);
+            }
+        } else if found
+            && item.path().is_some_and(|p| !media::needs_converter(p))
+            && item.error.is_none()
+            && !item.slides.is_empty()
+            && !item
+                .slides
+                .iter()
+                .any(|s| matches!(s, SlideContent::Bitmap(_)))
+        {
+            render.push(item.id);
+        }
+    }
+    for id in &load {
+        if let Some(item) = v.deck.item_mut(*id) {
+            item.error = None;
+        }
+    }
+    v.queue.extend(load);
+    v.render_queue.extend(render);
+    let rendered = render_next(app);
+    Task::batch([rendered, load_next(app)])
+}
+
+/// True when item `id` waits for its render or renders now.
+fn render_pending(v: &ProgramState, id: u64) -> bool {
+    v.rendering == Some(id) || v.render_queue.contains(&id)
+}
+
+/// True for a slide file that only the converter can show and that has
+/// no pages yet.
+fn unconverted(item: &Item) -> bool {
+    item.kind() == Some(Kind::Pptx)
+        && item.slides.is_empty()
+        && item.path().is_some_and(media::needs_converter)
+}
+
+/// True when the row of `item` warns that it needs a converter. It reads
+/// the state and not the error text, so a language switch keeps it.
+pub fn waits_on_converter(app: &App, item: &Item) -> bool {
+    unconverted(item) && app.core.converter_checked && app.core.converter.is_none()
+}
+
+/// True while the converter renders the first pages of `item`.
+pub fn converting(app: &App, item: &Item) -> bool {
+    unconverted(item) && app.core.converter.is_some()
 }
 
 /// Start the render of the next queued pptx. One render runs at a time,
 /// so two copies of one file never write the same cache folder together.
 /// The second copy then finds the finished cache and only decodes it.
 fn render_next(app: &mut App) -> Task<Msg> {
-    if app.program.rendering {
+    if app.program.rendering.is_some() {
         return Task::none();
     }
     let Some(conv) = app.core.converter.clone() else {
@@ -1298,7 +1378,7 @@ fn render_next(app: &mut App) -> Task<Msg> {
         else {
             continue;
         };
-        v.rendering = true;
+        v.rendering = Some(id);
         return crate::workers::deck_pptx_render(id, conv, path, cache);
     }
     Task::none()
@@ -1990,7 +2070,7 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             return Task::batch([render, load_next(app)]);
         }
         ProgramMsg::PptxRendered(id, result) => {
-            v.rendering = false;
+            v.rendering = None;
             match result {
                 Ok(pages) if v.deck.index_of(id).is_some() => {
                     if let Some((_, first)) = pages.first() {
@@ -2008,8 +2088,11 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
                 Ok(_) => {}
                 Err(e) => {
                     log::warn!("pptx render failed: {e}");
-                    if let Some(item) = v.deck.item_mut(id) {
-                        item.note = Some(e);
+                    let failed = app.core.strings.program_convert_failed.clone();
+                    match v.deck.item_mut(id) {
+                        Some(item) if item.slides.is_empty() => item.error = Some(failed),
+                        Some(item) => item.note = Some(e),
+                        None => {}
                     }
                 }
             }

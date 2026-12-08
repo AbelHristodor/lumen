@@ -2,7 +2,7 @@
 //! selected point or of the highlighted search result on the right.
 
 use crate::app::App;
-use crate::msg::{Msg, ProgramMsg};
+use crate::msg::{Msg, ProgramMsg, SettingsMsg};
 use crate::shortcuts::{self, Action};
 use crate::state::present::{self, MAX_THUMBS};
 use crate::state::program::{self, AddHit, Group};
@@ -19,7 +19,7 @@ use iced::widget::{
 use iced::{Alignment, ContentFit, Element, Fill, Length};
 use sda_core::deck::Item;
 use sda_core::i18n::Strings;
-use sda_core::media::{Kind, format_time};
+use sda_core::media::{self, Kind, format_time};
 use sda_core::program::{Point, Screen};
 use sda_media::State;
 
@@ -947,6 +947,7 @@ fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item, live: Option<usize>) -> 
         .center_x(TILE)
         .center_y(TILE)
         .style(ui_theme::icon_tile);
+    let needs = program::waits_on_converter(app, item);
     let trailing = if is_live {
         LIVE_TAG_W
     } else if item.missing {
@@ -964,6 +965,8 @@ fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item, live: Option<usize>) -> 
     .wrapping(text::Wrapping::None);
     let (sub, sub_color) = if item.missing {
         (missing_why(s, &item.point).to_string(), pal.warning)
+    } else if needs {
+        (s.program_needs_converter.clone(), pal.warning)
     } else if let Some(e) = item.error.as_ref().or(item.note.as_ref()) {
         (e.clone(), pal.danger)
     } else {
@@ -1080,6 +1083,13 @@ fn second_line(app: &App, item: &Item) -> String {
         Point::File { kind, .. } => match kind {
             Kind::Image => vec![],
             Kind::Video | Kind::Audio => vec![length],
+            Kind::Pptx if program::converting(app, item) => vec![Some(s.status_rendering.clone())],
+            // Before the check ends the kind word stands alone.
+            Kind::Pptx
+                if item.slides.is_empty() && item.path().is_some_and(media::needs_converter) =>
+            {
+                vec![]
+            }
             Kind::Pptx => vec![pages_label(s, item.slides.len())],
         },
     };
@@ -1323,6 +1333,7 @@ fn item_frame<'a>(
             .center()
             .into(),
         (None, _) => match (failed, item) {
+            (_, Some(i)) if program::waits_on_converter(app, i) => converter_frame(app, i),
             (Some(e), _) => text(e).size(13).color(pal.danger).center().into(),
             (None, Some(i)) if i.missing => missing_frame(app, i),
             // A sound has no picture, so its name fills the frame.
@@ -1344,6 +1355,32 @@ fn missing_frame<'a>(app: &'a App, item: &'a Item) -> Element<'a, Msg> {
                 .size(13)
                 .color(pal.warning)
                 .center(),
+        ]
+        .spacing(ui_theme::SPACING / 2.0)
+        .align_x(Alignment::Center),
+    )
+    .padding(ui_theme::SPACING)
+    .into()
+}
+
+/// The frame of a point that waits on a converter: the file, why and what to do.
+fn converter_frame<'a>(app: &'a App, item: &'a Item) -> Element<'a, Msg> {
+    let s = &app.core.strings;
+    let pal = ui_theme::palette();
+    container(
+        column![
+            icon(Icon::Presentation, 28.0).color(pal.warning),
+            line(&program::title(app, item), 60, 15.0).color(iced::Color::WHITE),
+            text(&s.program_needs_long).size(13).center(),
+            text(&s.program_install_hint)
+                .size(13)
+                .color(pal.muted)
+                .center(),
+            button(body(None, &s.detect_again, 14.0, false, None))
+                .height(CTRL_H)
+                .padding([0, 14])
+                .style(ui_theme::outline_button)
+                .on_press(Msg::Settings(SettingsMsg::DetectConverter)),
         ]
         .spacing(ui_theme::SPACING / 2.0)
         .align_x(Alignment::Center),
