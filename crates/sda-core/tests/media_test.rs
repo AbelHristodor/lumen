@@ -1,5 +1,5 @@
 use sda_core::media::*;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[test]
@@ -119,4 +119,59 @@ fn only_the_types_the_reader_cannot_open_need_a_converter() {
     for name in ["a.pptx", "a.ppsx", "a.mp4", "a.jpg", "a"] {
         assert!(!needs_converter(Path::new(name)), "{name}");
     }
+}
+
+fn touch(dir: &Path, name: &str) {
+    std::fs::write(dir.join(name), b"x").unwrap();
+}
+
+#[test]
+fn list_dir_gives_folders_first_then_media_and_counts_the_rest() {
+    let d = tempfile::tempdir().unwrap();
+    for n in [
+        "b.MP4",
+        "a.jpg",
+        "notes.docx",
+        "c.pptx",
+        ".hidden.jpg",
+        "._a.jpg",
+        "~$c.pptx",
+    ] {
+        touch(d.path(), n);
+    }
+    for n in ["Videos", "audio", ".git"] {
+        std::fs::create_dir(d.path().join(n)).unwrap();
+    }
+    let l = list_dir(d.path()).unwrap();
+    let names = |v: &[PathBuf]| -> Vec<String> {
+        v.iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect()
+    };
+    assert_eq!(names(&l.folders), ["audio", "Videos"]);
+    assert_eq!(names(&l.files), ["a.jpg", "b.MP4", "c.pptx"]);
+    assert_eq!(l.other, 1);
+}
+
+#[test]
+fn list_dir_tells_an_unreadable_folder_from_an_empty_one() {
+    let d = tempfile::tempdir().unwrap();
+    assert_eq!(list_dir(d.path()).unwrap(), Listing::default());
+    assert!(list_dir(&d.path().join("gone")).is_err());
+}
+
+#[test]
+fn start_dir_falls_back_to_the_nearest_parent_and_then_home() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("home");
+    let church = d.path().join("church");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&church).unwrap();
+    assert_eq!(start_dir(None, &home), (home.clone(), false));
+    assert_eq!(start_dir(Some(&church), &home), (church.clone(), false));
+    assert_eq!(
+        start_dir(Some(&church.join("sabbath/am")), &home),
+        (church.clone(), true)
+    );
+    assert!(start_dir(Some(Path::new("/no/such/disk/x")), &home).1);
 }

@@ -123,6 +123,9 @@ pub struct Config {
     /// Id of the open program. `None` => no program open.
     #[serde(default)]
     pub program: Option<String>,
+    /// Last folder of the media explorer. `None` => the home folder.
+    #[serde(default)]
+    pub media_dir: Option<String>,
 }
 
 impl Default for Config {
@@ -146,6 +149,7 @@ impl Default for Config {
             video_volume: 1.0,
             app_theme: None,
             program: None,
+            media_dir: None,
         }
     }
 }
@@ -255,6 +259,13 @@ pub fn asis_cache_dir() -> Option<PathBuf> {
 /// Rotating application log files. Local data, so Windows does not roam it.
 pub fn log_dir() -> Option<PathBuf> {
     dirs().map(|d| d.data_local_dir().join("logs"))
+}
+
+/// The home folder of the user, else the current folder.
+pub fn home_dir() -> PathBuf {
+    directories::UserDirs::new()
+        .map(|u| u.home_dir().to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 /// The configured download directory, else the OS Downloads folder, else home.

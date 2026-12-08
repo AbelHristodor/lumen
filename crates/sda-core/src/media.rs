@@ -77,6 +77,62 @@ pub fn list_media(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// One folder as the media explorer shows it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Listing {
+    /// Sub folders, sorted by name without case.
+    pub folders: Vec<PathBuf>,
+    /// Files `kind_of` accepts, sorted by name without case.
+    pub files: Vec<PathBuf>,
+    /// Count of visible files `kind_of` does not accept.
+    pub other: usize,
+}
+
+fn name_key(p: &Path) -> String {
+    p.file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
+}
+
+/// The folders and media files directly in `dir`. Names that start with a
+/// dot or `~$` are hidden, the same as the crawl. A folder it cannot read
+/// gives `Err`, so the explorer can tell it from an empty one.
+pub fn list_dir(dir: &Path) -> std::io::Result<Listing> {
+    let mut out = Listing::default();
+    for entry in std::fs::read_dir(dir)?.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with('.') || name.starts_with("~$") {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            out.folders.push(path);
+        } else if kind_of(&path).is_some() {
+            out.files.push(path);
+        } else {
+            out.other += 1;
+        }
+    }
+    out.folders.sort_by_key(|p| name_key(p));
+    out.files.sort_by_key(|p| name_key(p));
+    Ok(out)
+}
+
+/// The folder the explorer opens at. The saved folder when it is still a
+/// folder, else its nearest parent that is, else `home`. The bool is true
+/// when a saved folder was given and is gone, so the explorer can say so.
+pub fn start_dir(saved: Option<&Path>, home: &Path) -> (PathBuf, bool) {
+    let Some(saved) = saved else {
+        return (home.to_path_buf(), false);
+    };
+    if saved.is_dir() {
+        return (saved.to_path_buf(), false);
+    }
+    let parent = saved.ancestors().skip(1).find(|p| p.is_dir());
+    (parent.unwrap_or(home).to_path_buf(), true)
+}
+
 /// `m:ss`, or `h:mm:ss` from one hour. Whole seconds, rounded down.
 pub fn format_time(d: Duration) -> String {
     let s = d.as_secs();

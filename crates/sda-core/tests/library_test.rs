@@ -18,3 +18,19 @@ fn config_video_fields_default_and_round_trip() {
     let old: Config = toml::from_str("hymns_url = \"x\"\nlibraries = []\n").unwrap();
     assert_eq!(old.video_volume, 1.0);
 }
+
+#[test]
+fn config_media_dir_survives_a_save_and_an_old_file_loads_without_it() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("config.toml");
+    Config {
+        media_dir: Some("/church/sabbath".into()),
+        ..Config::default()
+    }
+    .save(&path)
+    .unwrap();
+    let back = Config::load(&path).unwrap();
+    assert_eq!(back.media_dir.as_deref(), Some("/church/sabbath"));
+    std::fs::write(&path, "libraries = []\n").unwrap();
+    assert_eq!(Config::load(&path).unwrap().media_dir, None);
+}
