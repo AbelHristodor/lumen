@@ -137,6 +137,33 @@ pub fn verses(bible: &Bible, r: &Reference) -> Vec<(u32, String)> {
         .collect()
 }
 
+/// Every chapter and verse number of a book with text in reading order.
+fn verses_with_text(
+    bible: &Bible,
+    book: usize,
+) -> impl DoubleEndedIterator<Item = (u32, u32)> + '_ {
+    let chapters = bible.books.get(book).map_or(&[][..], |b| &b.chapters[..]);
+    chapters.iter().enumerate().flat_map(|(c, chapter)| {
+        chapter
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| !t.trim().is_empty())
+            .map(move |(v, _)| (c as u32 + 1, v as u32 + 1))
+    })
+}
+
+/// The nearest verse with text after this one in the same book.
+pub fn next_verse(bible: &Bible, book: usize, chapter: u32, verse: u32) -> Option<(u32, u32)> {
+    verses_with_text(bible, book).find(|&p| p > (chapter, verse))
+}
+
+/// The nearest verse with text before this one in the same book.
+pub fn prev_verse(bible: &Bible, book: usize, chapter: u32, verse: u32) -> Option<(u32, u32)> {
+    verses_with_text(bible, book)
+        .rev()
+        .find(|&p| p < (chapter, verse))
+}
+
 /// Case and accent insensitive substring search over every verse.
 /// Stops after `limit` hits. Each hit is a single verse reference.
 pub fn search(bible: &Bible, query: &str, limit: usize) -> Vec<(Reference, String)> {

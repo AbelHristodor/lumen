@@ -423,3 +423,33 @@ fn an_extra_that_lacks_the_book_is_out_and_one_that_lacks_a_verse_is_out_for_tha
         vec![(1, "a\nm1".into()), (2, "b".into()), (3, "c\nm3".into())]
     );
 }
+
+#[test]
+fn next_verse_skips_empty_verses_and_empty_chapters() {
+    let b = nt();
+    assert_eq!(next_verse(&b, 39, 1, 1), Some((1, 3)));
+    assert_eq!(next_verse(&b, 39, 1, 3), Some((3, 1)));
+}
+
+#[test]
+fn next_verse_stops_at_the_end_of_the_book() {
+    let b = nt();
+    assert_eq!(next_verse(&b, 39, 3, 1), None);
+    assert_eq!(next_verse(&b, 65, 1, 1), None);
+    assert_eq!(next_verse(&b, 99, 1, 1), None);
+}
+
+#[test]
+fn prev_verse_mirrors_next_verse() {
+    let b = nt();
+    assert_eq!(prev_verse(&b, 39, 3, 1), Some((1, 3)));
+    assert_eq!(prev_verse(&b, 39, 1, 3), Some((1, 1)));
+    assert_eq!(prev_verse(&b, 39, 1, 1), None);
+}
+
+#[test]
+fn a_verse_number_past_the_chapter_still_finds_the_next_chapter() {
+    let b = nt();
+    assert_eq!(next_verse(&b, 39, 1, 50), Some((3, 1)));
+    assert_eq!(prev_verse(&b, 39, 3, 0), Some((1, 3)));
+}
