@@ -1138,14 +1138,7 @@ pub fn follow_live(app: &mut App) {
         return;
     };
     let path = app.program.deck.items()[i].path().map(Path::to_path_buf);
-    let index = app.live.present.index;
-    // Slides read past the point are not in the item. The preview stays on its slides.
-    let page = match &app.live.reading {
-        Some(r) => index
-            .saturating_sub(r.before)
-            .min(app.program.deck.items()[i].slides.len().saturating_sub(1)),
-        None => index,
-    };
+    let page = page_of_live(app, i);
     let v = &mut app.program;
     v.selected = Some(i);
     v.preview_page = page;
@@ -1157,6 +1150,25 @@ pub fn follow_live(app: &mut App) {
         .player
         .clone()
         .filter(|p| Some(p.file()) == path.as_deref());
+}
+
+// A reading adds slides around the point. These two map between a page of
+// the point and a live slide index, so they must change together.
+
+/// The page of live item `i` the live slide stands on.
+fn page_of_live(app: &App, i: usize) -> usize {
+    let index = app.live.present.index;
+    match &app.live.reading {
+        Some(r) => index
+            .saturating_sub(r.before)
+            .min(app.program.deck.items()[i].slides.len().saturating_sub(1)),
+        None => index,
+    }
+}
+
+/// The live slide index of page `page` of the live point.
+fn live_of_page(app: &App, page: usize) -> usize {
+    page + app.live.reading.as_ref().map_or(0, |r| r.before)
 }
 
 /// Show `error` on the row of the live item.
@@ -1807,7 +1819,7 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             v.preview_page = page;
             let selected = v.selected;
             if selected.is_some() && selected == live_item(app) {
-                app.live.jump(page + 1);
+                app.live.jump(live_of_page(app, page) + 1);
                 follow_live(app);
             }
         }

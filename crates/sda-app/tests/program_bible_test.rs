@@ -575,3 +575,17 @@ fn a_point_of_another_version_reads_on_in_that_version() {
     }
     assert_eq!(app.live.present.subtitle.as_deref(), Some("TWO"));
 }
+
+#[test]
+fn a_thumbnail_click_after_prev_shows_that_page_of_the_point() {
+    let mut app = app();
+    change_theme(&mut app);
+    let _ = open_with(&mut app, vec![john_3(vec![16, 17, 18])]);
+    assert_eq!(app.program.deck.items()[0].slides.len(), 3);
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    let _ = app.update(Msg::LivePrev);
+    assert_eq!(live_verses(&app), [15]);
+    let _ = app.update(v(ProgramMsg::PreviewPage(1)));
+    assert_eq!(live_verses(&app), [17]);
+    assert_eq!(app.program.preview_page, 1);
+}
