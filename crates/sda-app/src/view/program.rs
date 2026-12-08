@@ -60,6 +60,39 @@ const TOAST_CHARS: usize = 11;
 const TOAST_W: f32 = 272.0;
 /// Height of the area under the stage: thumbnails, transport or the sound switch.
 const UNDER_H: f32 = 84.0;
+/// Width of the right column: two tiles, a gap, the scroll gutter and the card padding.
+const RIGHT_W: f32 = 300.0;
+const RIGHT_W_NARROW: f32 = 240.0;
+/// The page width from which the right column is wide and the Live pane fits.
+const WIDE_FROM: f32 = 1128.0;
+/// The explorer never gets shorter than this. The Live pane hides first.
+const EXPLORER_MIN_H: f32 = 180.0;
+/// The head, the spacing and the card padding of the Live pane.
+const LIVE_CHROME_H: f32 = 56.0;
+
+/// The sizes of the right column for one page size.
+pub struct Columns {
+    /// Width of the right column.
+    pub right: f32,
+    /// The Live pane fits.
+    pub live: bool,
+    /// Height of the picture of the Live pane. 0 when `live` is false.
+    pub picture_h: f32,
+}
+
+pub fn columns(avail: iced::Size) -> Columns {
+    let wide = avail.width >= WIDE_FROM;
+    let right = if wide { RIGHT_W } else { RIGHT_W_NARROW };
+    let picture_h = ((right - 24.0) * 9.0 / 16.0).min(0.45 * avail.height);
+    let left = avail.height - picture_h - LIVE_CHROME_H - ui_theme::SPACING;
+    let live = wide && left >= EXPLORER_MIN_H;
+    Columns {
+        right,
+        live,
+        picture_h: if live { picture_h } else { 0.0 },
+    }
+}
+
 /// Container id of the Add files button. Its label is only in the tooltip.
 pub const ADD_FILES_ID: &str = "program-add-files";
 /// Container id of the Clear button.
@@ -1583,6 +1616,42 @@ fn transport<'a>(app: &'a App, pl: &'a sda_media::Player) -> Element<'a, Msg> {
 
 #[cfg(test)]
 mod tests {
+    use super::columns;
+
+    #[test]
+    fn the_right_column_is_narrower_below_1128_and_drops_the_live_pane() {
+        let c = columns(iced::Size::new(1280.0, 600.0));
+        assert_eq!((c.right, c.live), (300.0, true));
+        let c = columns(iced::Size::new(1128.0, 600.0));
+        assert_eq!((c.right, c.live), (300.0, true));
+        let c = columns(iced::Size::new(1127.0, 600.0));
+        assert_eq!((c.right, c.live, c.picture_h), (240.0, false, 0.0));
+        let c = columns(iced::Size::new(960.0, 500.0));
+        assert_eq!((c.right, c.live), (240.0, false));
+    }
+
+    #[test]
+    fn the_live_pane_gives_way_when_the_explorer_would_be_too_short() {
+        let c = columns(iced::Size::new(1280.0, 430.0));
+        assert!(c.live);
+        assert_eq!(c.picture_h, 155.25);
+        assert!(!columns(iced::Size::new(1280.0, 400.0)).live);
+        assert!(!columns(iced::Size::new(1280.0, 300.0)).live);
+    }
+
+    #[test]
+    fn the_picture_never_takes_more_than_45_percent_of_the_height() {
+        let c = columns(iced::Size::new(1280.0, 330.0));
+        assert!(c.picture_h <= 0.45 * 330.0 + 0.01);
+    }
+
+    #[test]
+    fn the_smallest_window_gets_the_narrow_column_and_no_live_pane() {
+        // 424 is the page height of a 960 by 640 window, per the UX spec.
+        let c = columns(iced::Size::new(960.0, 424.0));
+        assert_eq!((c.right, c.live, c.picture_h), (240.0, false, 0.0));
+    }
+
     #[test]
     fn short_name_cuts_the_middle_and_keeps_the_extension() {
         use super::short_name;
