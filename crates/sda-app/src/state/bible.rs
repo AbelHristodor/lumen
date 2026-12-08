@@ -571,7 +571,7 @@ fn follow_reading(app: &mut App) {
         verses: None,
     };
     let subtitle = subtitle_for(app, &bible, &at);
-    app.live.present.title = title;
+    app.live.set_title(title);
     app.live.present.subtitle = Some(subtitle);
     let shown = app
         .bible
@@ -962,6 +962,10 @@ pub fn update(app: &mut App, msg: BibleMsg) -> Task<Msg> {
         BibleMsg::Exit(n) => {
             if app.bible.hovered == Some(n) {
                 app.bible.hovered = None;
+            }
+            // Sliding off the pressed verse cancels the click.
+            if app.bible.pressed == Some(n) {
+                app.bible.pressed = None;
             }
         }
         BibleMsg::Release => {

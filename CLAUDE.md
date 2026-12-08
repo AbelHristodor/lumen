@@ -312,7 +312,8 @@ cost nothing.
   and a Bible point `Source::Bible`. Right on the last slide stays on the
   point. A Bible point reads on past its verses instead. The Program
   preview stays on the pages of the point and `live_of_page` maps a page
-  to the live slide. `place` is the last point that went live. `NextPoint` and
+  to the live slide. A page the live slides no longer show, as after a
+  theme change, only previews. `live_page` places the LIVE tag. `place` is the last point that went live. `NextPoint` and
   `PrevPoint` walk from it, skip a point that is not ready and work on
   every tab. A point that went live before is in `done` and its row is
   dimmed. An edit never changes what the projector shows, and the live
@@ -616,7 +617,9 @@ dragging selects a range. A press that is canceled never presents. `shortcuts::f
   cross chapters and stop at the ends of the book. A step keeps the blank
   and writes no history. A hymn never reads on.
 - `state::bible::after_live_move` runs after every live move. Once a step
-  was taken the title and subtitle name the slide on screen. An extra
+  was taken the title and subtitle name the slide on screen.
+  `LiveState::set_title` clears the resolve cache since the footer draws
+  the title. An extra
   version that does not fit the new chapter drops out. When the tab shows
   the chapter the reading left, the pane moves to the new one. It snaps to
   the live verse by relative offset.
@@ -626,7 +629,7 @@ dragging selects a range. A press that is canceled never presents. `shortcuts::f
   `bible_live_hint_fmt`, so the rows never move.
 - A plain press in the live chapter sets `pressed`. Its release shows the
   verse alone through `verse_slide`. A move to another verse turns it into
-  a drag that only selects. `LiveState.shown` counts every output change.
+  a drag that only selects. Leaving the pressed verse cancels the click. `LiveState.shown` counts every output change.
   A release after a change, on another tab or after `end_press` shows
   nothing. Every path that cancels a gesture calls `end_press`.
 

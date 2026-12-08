@@ -23,6 +23,8 @@ use sda_core::media::{Kind, format_time};
 use sda_core::program::{Point, Screen};
 use sda_media::State;
 
+/// The LIVE tag on a page tile.
+pub const THUMB_LIVE_ID: &str = "program-thumb-live";
 /// Width of the left column.
 const DECK_W: f32 = 380.0;
 /// Width of the header, the menu and the results: the column without its padding.
@@ -1183,7 +1185,9 @@ fn under_stage<'a>(
     if searching {
         return None;
     }
-    let live_slide = is_live.then_some(app.live.present.index);
+    let live_slide = is_live
+        .then(|| program::live_item(app).and_then(|i| program::live_page(app, i)))
+        .flatten();
     if let Some(strip) = item
         .and_then(|i| hymn_thumbs(app, i, live_slide).or_else(|| bible_thumbs(app, i, live_slide)))
     {
@@ -1435,7 +1439,7 @@ fn thumb_strip<'a>(
             .style(ui_theme::tile_label);
         let mut corner = row![number, space::horizontal()];
         if live == Some(i) {
-            corner = corner.push(live_tag(s));
+            corner = corner.push(container(live_tag(s)).id(THUMB_LIVE_ID));
         }
         let tile = stack![inner, container(corner).width(Fill).height(Fill).padding(3)];
         strip = strip.push(

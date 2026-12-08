@@ -583,11 +583,85 @@ fn a_thumbnail_click_after_prev_shows_that_page_of_the_point() {
     let _ = open_with(&mut app, vec![john_3(vec![16, 17, 18])]);
     assert_eq!(app.program.deck.items()[0].slides.len(), 3);
     let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    let _ = app.update(Msg::Tab(Tab::Program));
     let _ = app.update(Msg::LivePrev);
     assert_eq!(live_verses(&app), [15]);
+    assert_eq!(live_tag_tile(&app), None, "3:15 is on no tile");
     let _ = app.update(v(ProgramMsg::PreviewPage(1)));
     assert_eq!(live_verses(&app), [17]);
     assert_eq!(app.program.preview_page, 1);
+    assert_eq!(live_tag_tile(&app), Some(1));
+}
+
+/// The tile that carries the LIVE tag, found by where the tag sits
+/// between the tile numbers.
+fn live_tag_tile(app: &App) -> Option<usize> {
+    use iced_test::selector;
+    let mut ui = iced_test::Simulator::new(app.view_operator());
+    let tag = ui
+        .find(selector::id(iced::widget::Id::new(
+            sda_app::view::program::THUMB_LIVE_ID,
+        )))
+        .ok()?
+        .bounds()
+        .x;
+    let starts: Vec<f32> = (1..=3)
+        .map(|n| {
+            ui.find(n.to_string().as_str())
+                .expect("tile number")
+                .bounds()
+                .x
+        })
+        .collect();
+    starts.iter().rposition(|x| *x < tag)
+}
+
+#[test]
+fn a_thumbnail_click_after_a_repack_only_previews() {
+    let mut app = app();
+    let _ = open_with(&mut app, vec![john_3(vec![15, 16])]);
+    assert_eq!(app.program.deck.items()[0].slides.len(), 1);
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    let _ = app.update(Msg::LiveNext);
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(live_verses(&app), [18]);
+    change_theme(&mut app);
+    assert_eq!(
+        app.program.deck.items()[0].slides.len(),
+        2,
+        "the deck repacks"
+    );
+    let _ = app.update(v(ProgramMsg::PreviewPage(1)));
+    assert_eq!(live_verses(&app), [18], "the projector keeps its verse");
+    assert_eq!(app.program.preview_page, 1);
+}
+
+#[test]
+fn walking_back_after_a_step_draws_the_footer_of_the_slide_on_screen() {
+    let mut app = app();
+    change_theme(&mut app);
+    app.live.theme.footer = true;
+    let _ = open_with(&mut app, vec![john_3(vec![15, 16, 17])]);
+    assert_eq!(app.program.deck.items()[0].slides.len(), 3);
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    let footer = |app: &App| match &app
+        .live
+        .scene((320, 180), std::time::Instant::now())
+        .current
+    {
+        Some(sda_render::Layer::Text(slide)) => slide.footer.clone(),
+        _ => panic!("text layer"),
+    };
+    assert_eq!(footer(&app).as_deref(), Some("John 3:15-17"));
+    for _ in 0..3 {
+        let _ = app.update(Msg::LiveNext);
+    }
+    assert_eq!(live_verses(&app), [18]);
+    for _ in 0..3 {
+        let _ = app.update(Msg::LivePrev);
+    }
+    assert_eq!(live_verses(&app), [15]);
+    assert_eq!(footer(&app).as_deref(), Some("John 3:15"));
 }
 
 #[test]

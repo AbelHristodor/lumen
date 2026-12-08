@@ -190,6 +190,14 @@ impl LiveState {
         }
     }
 
+    /// Set the live title. The footer draws it, so cached slides go stale.
+    pub fn set_title(&mut self, title: String) {
+        if self.present.title != title {
+            self.present.title = title;
+            self.clear_cache();
+        }
+    }
+
     fn clear_cache(&self) {
         if let Ok(mut c) = self.resolved.lock() {
             c.clear();

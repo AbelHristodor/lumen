@@ -1659,3 +1659,24 @@ fn the_verse_rows_stay_put_when_the_chapter_goes_live() {
     let blank: Vec<f32> = widths.iter().map(|w| first_row_y(&app, *w)).collect();
     assert_eq!(before, blank);
 }
+
+#[test]
+fn a_press_that_slides_off_its_verse_presents_nothing() {
+    let mut app = john3_live(&[16]);
+    let before = app.live.present.clone();
+    let _ = app.update(m(BibleMsg::Press(5)));
+    let _ = app.update(m(BibleMsg::Exit(5)));
+    let _ = app.update(m(BibleMsg::Release));
+    assert_eq!(app.live.present, before);
+}
+
+#[test]
+fn a_press_that_slides_off_and_back_stays_canceled() {
+    let mut app = john3_live(&[16]);
+    let before = app.live.present.clone();
+    let _ = app.update(m(BibleMsg::Press(5)));
+    let _ = app.update(m(BibleMsg::Exit(5)));
+    let _ = app.update(m(BibleMsg::Enter(5)));
+    let _ = app.update(m(BibleMsg::Release));
+    assert_eq!(app.live.present, before);
+}

@@ -1166,9 +1166,22 @@ fn page_of_live(app: &App, i: usize) -> usize {
     }
 }
 
-/// The live slide index of page `page` of the live point.
-fn live_of_page(app: &App, page: usize) -> usize {
-    page + app.live.reading.as_ref().map_or(0, |r| r.before)
+/// The live slide index of page `page` of live item `i`. `None` when that
+/// slide no longer shows the page, as after a theme change repacked the point.
+fn live_of_page(app: &App, i: usize, page: usize) -> Option<usize> {
+    let Some(r) = &app.live.reading else {
+        return Some(page);
+    };
+    let index = page + r.before;
+    let slide = app.program.deck.items()[i].slides.get(page)?;
+    (app.live.present.slides.get(index) == Some(slide)).then_some(index)
+}
+
+/// The page of live item `i` that the live slide shows, for the LIVE tag.
+pub fn live_page(app: &App, i: usize) -> Option<usize> {
+    let index = app.live.present.index;
+    let page = index.checked_sub(app.live.reading.as_ref().map_or(0, |r| r.before))?;
+    (live_of_page(app, i, page) == Some(index)).then_some(page)
 }
 
 /// Show `error` on the row of the live item.
@@ -1817,9 +1830,10 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
         }
         ProgramMsg::PreviewPage(page) => {
             v.preview_page = page;
-            let selected = v.selected;
-            if selected.is_some() && selected == live_item(app) {
-                app.live.jump(live_of_page(app, page) + 1);
+            if let Some(i) = v.selected.filter(|i| Some(*i) == live_item(app))
+                && let Some(index) = live_of_page(app, i, page)
+            {
+                app.live.jump(index + 1);
                 let scroll = super::bible::after_live_move(app);
                 follow_live(app);
                 return scroll;

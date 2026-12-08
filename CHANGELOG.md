@@ -12,7 +12,7 @@
 - Reading on crosses into the next chapter and stops at the end of the book.
 - A Bible point of a program reads on too. Next point still moves to the next point.
 - The verses pane marks the live verse and follows the reading into the next chapter.
-- A click on a verse of the live chapter puts it live. Cmd/Ctrl click selects it instead.
+- A click on a verse of the live chapter puts it live. Cmd/Ctrl click selects it instead. Sliding off the verse before the release cancels the click.
 
 ## v2.5.0
 
