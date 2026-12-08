@@ -1607,3 +1607,55 @@ fn a_press_on_a_verse_the_chapter_lacks_changes_nothing() {
     assert_eq!(app.live.present, before);
     assert_eq!(app.bible.selected, selected);
 }
+
+#[test]
+fn new_live_slides_during_a_press_drop_it() {
+    press_then_release_after(|app| {
+        let (slides, index) = (app.live.present.slides.clone(), app.live.present.index);
+        app.live.replace_slides(slides, index);
+        // replace_slides drops the reading. Put it back so only the press check stands.
+        app.live.read(mini(), 42, 3);
+        assert!(pane::chapter_is_live(app));
+    });
+}
+
+#[test]
+fn a_new_live_theme_during_a_press_drops_it() {
+    press_then_release_after(|app| {
+        let theme = app.live.theme.clone();
+        app.live.set_theme(theme);
+    });
+}
+
+/// The top of the verses list, where the first row sits.
+fn first_row_y(app: &App, width: f32) -> f32 {
+    let mut ui = Simulator::with_size(
+        Settings::default(),
+        Size::new(width, 900.0),
+        app.view_operator(),
+    );
+    ui.find(selector::id(app.bible.scroll.clone()))
+        .expect("verses list")
+        .bounds()
+        .y
+}
+
+#[test]
+fn the_verse_rows_stay_put_when_the_chapter_goes_live() {
+    let mut app = app();
+    add_extra(&mut app, "en_two");
+    add_extra(&mut app, "en_three");
+    app.bible.book = 42;
+    app.bible.chapter = 3;
+    let widths: Vec<f32> = (0..=40).map(|i| 700.0 + 20.0 * i as f32).collect();
+    let before: Vec<f32> = widths.iter().map(|w| first_row_y(&app, *w)).collect();
+    let _ = app.update(m(BibleMsg::Present));
+    assert!(pane::chapter_is_live(&app));
+    let after: Vec<f32> = widths.iter().map(|w| first_row_y(&app, *w)).collect();
+    for ((w, b), a) in widths.iter().zip(&before).zip(&after) {
+        assert_eq!(b, a, "first row moved at width {w}");
+    }
+    let _ = app.update(Msg::LiveBlank);
+    let blank: Vec<f32> = widths.iter().map(|w| first_row_y(&app, *w)).collect();
+    assert_eq!(before, blank);
+}

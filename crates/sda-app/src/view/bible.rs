@@ -349,6 +349,13 @@ fn chapter_grid(st: &BibleState) -> Element<'_, Msg> {
     .into()
 }
 
+/// Room for the wider of the LIVE and BLANK tags in every language. SCHERMO
+/// NERO is the widest.
+// shortcut: average glyph widths, not measured ones. The slot clips, so a longer word is cut at worst. Measure with cosmic-text if a language needs more.
+const TAG_SLOT_W: f32 = 96.0;
+/// The slot is as tall as the title line, so a line that wraps onto it keeps its height.
+const TAG_SLOT_H: f32 = 21.0;
+
 fn verses_pane(app: &App) -> Element<'_, Msg> {
     let s = &app.core.strings;
     let st = &app.bible;
@@ -368,14 +375,19 @@ fn verses_pane(app: &App) -> Element<'_, Msg> {
     let mut header = row![text(title).size(16).font(ui_theme::BOLD)]
         .spacing(ui_theme::SPACING)
         .align_y(Alignment::Center);
-    // The tag comes right after the title so a narrow pane never cuts it.
-    if live_mode {
-        header = header.push(if app.live.present.blank {
-            crate::view::program::blank_tag(s)
-        } else {
-            crate::view::program::live_tag(s)
-        });
-    }
+    // The slot is always there, so the chips wrap the same live or not and the rows never move.
+    let tag: Element<'_, Msg> = match (live_mode, app.live.present.blank) {
+        (false, _) => space().into(),
+        (true, false) => crate::view::program::live_tag(s),
+        (true, true) => crate::view::program::blank_tag(s),
+    };
+    header = header.push(
+        container(tag)
+            .width(TAG_SLOT_W)
+            .height(TAG_SLOT_H)
+            .center_y(TAG_SLOT_H)
+            .clip(true),
+    );
     header = header.push(chip(abbr));
     for (code, _) in crate::state::bible::shown_extras(app) {
         header = header.push(chip(st.abbreviation(code)));
@@ -384,25 +396,29 @@ fn verses_pane(app: &App) -> Element<'_, Msg> {
     let mut header = row![header.wrap().vertical_spacing(4)]
         .spacing(ui_theme::SPACING)
         .align_y(Alignment::Start);
-    if live_mode {
-        let key = if cfg!(target_os = "macos") {
-            "Cmd"
-        } else {
-            "Ctrl"
-        };
-        let hint = text(s.bible_live_hint_fmt.replace("{}", key))
+    let key = if cfg!(target_os = "macos") {
+        "Cmd"
+    } else {
+        "Ctrl"
+    };
+    let hint: Element<'_, Msg> = if live_mode {
+        text(s.bible_live_hint_fmt.replace("{}", key))
             .size(12)
             .color(ui_theme::palette().muted)
-            .wrapping(text::Wrapping::None);
-        // The hint never wraps, so the rows below never move. A narrow pane cuts its end.
-        header = header.push(
-            container(hint)
-                .width(Fill)
-                .height(21)
-                .center_y(21)
-                .clip(true),
-        );
-    }
+            .wrapping(text::Wrapping::None)
+            .into()
+    } else {
+        space().into()
+    };
+    // The hint never wraps, so the rows below never move. A narrow pane cuts
+    // its end. Its box is always there, so the chips get the same width.
+    header = header.push(
+        container(hint)
+            .width(Fill)
+            .height(TAG_SLOT_H)
+            .center_y(TAG_SLOT_H)
+            .clip(true),
+    );
     // Shift and Cmd clicks only select, so they get no cue that a click shows the verse.
     let plain = !app.modifiers.shift() && !app.modifiers.command();
 

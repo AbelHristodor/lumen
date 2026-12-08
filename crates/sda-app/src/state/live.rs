@@ -35,7 +35,8 @@ pub struct LiveState {
     pub theme: Theme,
     /// When the last slide change happened. Drives the transition.
     pub started: Option<Instant>,
-    /// Counts every change of what the output shows.
+    /// Counts every change of what the output shows: each slide step, each
+    /// swap of the live slides and each theme change. A pending click checks it.
     pub shown: u64,
     /// The slide on its way out.
     pub outgoing: Option<SlideContent>,
@@ -103,6 +104,7 @@ impl LiveState {
         self.theme = theme;
         self.clear_cache();
         self.prune_bitmaps();
+        self.changed();
     }
 
     /// Drop every decoded image the current presentation and theme do not
@@ -208,6 +210,11 @@ impl LiveState {
         self.outgoing = prev.0;
         self.outgoing_layer = prev.1;
         self.started = Some(Instant::now());
+        self.changed();
+    }
+
+    /// The output changed. No transition starts here.
+    fn changed(&mut self) {
         self.shown += 1;
     }
 
@@ -336,6 +343,7 @@ impl LiveState {
         self.clear_cache();
         self.prune_bitmaps();
         self.sync_player();
+        self.changed();
     }
 
     /// True while the live video plays. The frame clock must run then.
