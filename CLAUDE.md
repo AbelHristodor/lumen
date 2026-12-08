@@ -161,14 +161,14 @@ main.rs          calls sda_app::run
 lib.rs           run: flexi_logger file logs, panic hook, iced::daemon, bundled fonts
 app.rs           App, boot, update, view(window_id), subscription, theme
 msg.rs           Msg, Tab, Handoff, BgTarget, BackgroundAsset
-msg/             bible.rs, downloads.rs, hymnals.rs, present.rs, program.rs,
-                 settings.rs, themes.rs
+msg/             bible.rs, downloads.rs, explorer.rs, hymnals.rs, present.rs,
+                 program.rs, settings.rs, themes.rs
 state/           core.rs, live.rs, present.rs, bible.rs, hymnals.rs,
-                 program.rs, downloads.rs, themes.rs, settings.rs,
-                 projector.rs
+                 program.rs, downloads.rs, explorer.rs, themes.rs,
+                 settings.rs, projector.rs
 view/            shell.rs, live_strip.rs, present.rs, bible.rs, hymnals.rs,
-                 program.rs, downloads.rs, themes.rs, theme_form.rs,
-                 settings.rs,
+                 program.rs, downloads.rs, explorer.rs, themes.rs,
+                 theme_form.rs, settings.rs,
                  screen_picker.rs, projector.rs, placeholder.rs
 widgets/         scene_view.rs, card.rs, segmented.rs, color_picker.rs
 ui_theme.rs      palette, container and button styles
@@ -177,7 +177,8 @@ displays.rs      display-info wrapper and `resolve` for saved screens
 workers.rs       Task builders for boot, sync, reindex, update, gpu probe,
                  backgrounds, converter detect, fonts list, open_video,
                  live_video, deck loaders load_image, video_meta,
-                 audio_meta, deck_pptx, deck_pptx_render
+                 audio_meta, deck_pptx, deck_pptx_render, explorer_list,
+                 explorer_picture
 ```
 
 `Core` in `state/core.rs` holds config, strings, searcher, themes, history,
@@ -344,7 +345,9 @@ cost nothing.
   `workers::live_video` opens it, the same pattern as `background_pending`.
   Files load one at a time through `load_next`. Pptx renders run one at a
   time through `render_next`. Two rows of one file then never write the
-  same cache folder together.
+  same cache folder together. A tile render of the explorer holds the
+  same converter gate. `render_next` waits while `explorer.converting`
+  is set and runs again when the tile ends.
 - A slide point is a `.pptx`, `.ppsx`, `.ppt`, `.pps` or `.odp` file, all
   `Kind::Pptx`. `media::needs_converter` is true for ppt, pps and odp.
   `load_next` sends those to the render queue and never to the pptx
@@ -382,6 +385,41 @@ cost nothing.
   top bar. `Toast.kind` tells the two apart.
 - The YouTube downloader lives in Settings under Downloads:
   `state/downloads.rs`, `msg/downloads.rs` and `view/downloads.rs`.
+- The Program tab has three columns: the list, the Preview and a right
+  column. `view::program::columns` turns the page size into `Columns`.
+  The right column is 300 wide from a page width of 1128 and 240 below
+  it. It holds the Live pane on top and the explorer below. The Live
+  pane shows only on a wide page that leaves the explorer 180 of height.
+  It draws the live scene under the key `program_live` and takes no
+  input. It says when nothing is live, shows the Blank chip while blank,
+  tags Projector off and shows the title and counter with no GPU.
+- The media explorer lists one folder in the right column.
+  `state/explorer.rs` holds `ExplorerState` and `view/explorer.rs` draws
+  it. `workers::explorer_list` runs `media::list_dir`, which gives a
+  `Listing` of folders, media files, a count of other files and the
+  modification times. Hidden names are skipped as in the crawl. A folder
+  it cannot read shows a text and never shows as empty. The first open
+  takes `media::start_dir` of `Config.media_dir`, else
+  `library::home_dir`. A saved folder that is gone opens its nearest
+  parent with a notice. Every open saves the folder. The folder is read
+  again when the Program tab opens and on Refresh.
+- Each folder request bumps `ExplorerState.seq` and a listing with an
+  older number is dropped. A click on a file tile adds it through
+  `program::add` after the selected point. A second click on the same
+  file within `DOUBLE_CLICK`, 400 ms, adds nothing. A file that vanished
+  is not added and the folder is read again. At most `MAX_TILES`, 200,
+  tiles are drawn and a count line tells the total. A file of the open
+  program carries a check badge.
+- Tile pictures load one at a time through `workers::explorer_picture`,
+  in list order and only for the drawn tiles. Only pictures of the open
+  folder are kept and a late one of another folder is dropped. A file
+  whose modification time changed loads again. A sound gets no picture.
+  A video tile needs an ffmpeg already on disk and never downloads one.
+  A slide tile reads the as-is cache first, then renders with the
+  converter, then falls back to its parsed first page. A converter run
+  starts only when no deck render runs or waits, no other tile converts
+  and no live video plays. `explorer::resume` runs after every message
+  and starts a waiting tile once that holds.
 - The Live strip is one row: the thumbnail, the live info, a divider and a
   fixed control deck 420 wide. The deck holds Prev, Next and Next point,
   then Blank and Stop, then the display picker and the Projector button.
@@ -542,8 +580,8 @@ dragging selects a range. A press that is canceled never presents. `shortcuts::f
   `Config` has `hymnals_url`, `bibles_url`, `hymnal`, `hymnal_only`, `libraries`,
   `download_dir`, `language`, `active_theme`, `output_display`,
   `output_presets`, `output_preset`, `bible_version`, `bible_extra`,
-  `bible_separator`, and `program`. `program` is the id of the open
-  program. `output_display` stays the single display choice.
+  `bible_separator`, `program` and `media_dir`. `program` is the id of
+  the open program. `media_dir` is the last folder of the explorer. `output_display` stays the single display choice.
   `output_presets` is the list of presets. `output_preset` is the index of
   the active one. A pick of a single display clears `output_preset`.
 - `i18n.rs` has a `Strings` struct per language, En, It, and Ro. A new UI
@@ -656,6 +694,8 @@ dragging selects a range. A press that is canceled never presents. `shortcuts::f
   `asis` cache dir under a content hash. The toggle is per hymn and lives in
   `overrides.json`. A converter run is killed after `asis::TIMEOUT`, 120
   seconds, since a PowerPoint dialog can keep it waiting forever.
+- One converter run goes at a time across the deck renders and the
+  explorer tiles. A tile never starts one while a live video plays.
 - Without a converter the toggle is off and the parser based rendering is
   used.
 - A ppt, pps or odp point of the program has no parser. Only the
@@ -719,7 +759,10 @@ dragging selects a range. A press that is canceled never presents. `shortcuts::f
   press. `program_add_test.rs` covers the add box,
   `program_missing_test.rs` missing points and Locate,
   `program_undo_test.rs` Undo and the toasts, and `downloads_test.rs` the
-  downloader in Settings. `music_test.rs`
+  downloader in Settings. `explorer_test.rs` covers the media explorer:
+  stale listings, the click that adds, the double click guard, the tile
+  cap, the tile pictures and the converter gate. `views_test.rs` covers
+  the Live pane and the narrow Program layout. `music_test.rs`
   covers the music slot, the one sound rule and the strip player.
   `projector_test.rs` covers the windows of a preset, the pick list and the
   fallback. `settings_test.rs` covers the Presets group and its edits.

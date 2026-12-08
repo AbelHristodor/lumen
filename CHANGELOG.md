@@ -15,6 +15,11 @@
 - A click on a verse of the live chapter puts it live. Cmd/Ctrl click selects it instead. Sliding off the verse before the release cancels the click.
 - A program takes `.ppsx`, `.ppt`, `.pps` and `.odp` slide files next to `.pptx`.
 - A slide file that needs LibreOffice or PowerPoint says so. It loads once Detect again finds a converter, or at the next start.
+- The Program tab has three columns. A Live pane on the right shows what the projector shows.
+- A media explorer under the Live pane lists the photos, videos, sounds and slide files of a folder.
+- A click on a file in the explorer adds it to the program after the selected point.
+- The explorer tiles show a picture of each photo, video and slide file.
+- The explorer opens the last folder again at the next start.
 
 ## v2.5.0
 

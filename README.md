@@ -72,6 +72,13 @@ search box. Type `plecati`, press Enter, and *Plecaţi-vă* is on the wall.
   tabs have an Add to program button.
 - Programs are saved. Keep one for each service and switch between them.
 - Next point puts the following point live from any tab.
+- The Program tab shows the list, the Preview and a right column. On a
+  wide window the right column shows what the projector shows. Below it
+  a media explorer lists the photos, videos, sounds and slide files of a
+  folder. Click a file to add it to the program. Lumen opens the same
+  folder next time.
+- The first time Lumen opens Desktop, Documents or Downloads, macOS asks
+  for access.
 - A sound point plays when it goes live. The screen goes black, stays as it
   is or shows the theme background. Its player sits in the Live strip on
   every tab.
