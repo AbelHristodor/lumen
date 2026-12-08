@@ -234,6 +234,10 @@ cost nothing.
 ### UI conventions
 
 - Search runs only when the query changed.
+- While the selected hymn is the live hymn the Hymns preview follows the
+  live slide through `present::follow_live` and a thumbnail click jumps the
+  live slide. A hymn live from a program point counts. A click on a hymn
+  that is not live only previews. Go Live on the live slide does nothing.
 - The Hymnals dialog follows the Bibles dialog and reuses its Download,
   Remove and license strings.
 - `scene_view` is the only widget that draws a slide. The Hymns preview, the Program preview,

@@ -496,3 +496,48 @@ fn a_hymn_with_another_live_slide_count_is_not_live_on_the_tab() {
     assert_eq!(app.live.present.index, last - 1);
     let _ = Simulator::new(app.view_operator());
 }
+
+#[test]
+fn a_click_on_a_slide_of_the_live_hymn_moves_the_projector() {
+    let mut app = app();
+    let _ = app.update(Msg::Search(long_hymn(&app)));
+    let _ = app.update(Msg::GoLive);
+    let _ = app.update(Msg::PreviewSlide(2));
+    assert_eq!(app.live.present.index, 2);
+    assert_eq!(app.present.preview_slide, 2);
+}
+
+#[test]
+fn a_click_on_a_slide_of_a_hymn_that_is_not_live_only_previews() {
+    let mut app = app();
+    let _ = app.update(Msg::Search("150".into()));
+    let _ = app.update(Msg::GoLive);
+    let before = app.live.present.clone();
+    let _ = app.update(Msg::Search("356".into()));
+    let _ = app.update(Msg::PreviewSlide(1));
+    assert_eq!(app.present.preview_slide, 1);
+    assert_eq!(app.live.present, before);
+}
+
+#[test]
+fn a_click_on_a_slide_with_nothing_live_only_previews() {
+    let mut app = app();
+    let _ = app.update(Msg::Search("150".into()));
+    let _ = app.update(Msg::PreviewSlide(1));
+    assert_eq!(app.present.preview_slide, 1);
+    assert!(!app.live.present.is_loaded());
+}
+
+#[test]
+fn enter_on_the_live_hymn_keeps_its_slide() {
+    let mut app = app();
+    let _ = app.update(Msg::Search(long_hymn(&app)));
+    let _ = app.update(Msg::GoLive);
+    let _ = app.update(Msg::LiveJump(3));
+    app.live.started = None;
+    let _ = app.update(Msg::GoLive);
+    assert_eq!(app.live.present.index, 2);
+    assert!(app.live.started.is_none(), "no transition runs again");
+    let _ = app.update(Msg::GoLiveAt(0));
+    assert_eq!(app.live.present.index, 0, "another slide still goes live");
+}

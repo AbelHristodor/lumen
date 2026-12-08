@@ -387,12 +387,22 @@ impl App {
                     return present::snap_to_selection(self);
                 }
             }
-            Msg::PreviewSlide(i) => self.present.preview_slide = i,
-            Msg::GoLive => {
-                present::go_live(self, self.present.preview_slide);
-                return present::pending_load(self);
+            Msg::PreviewSlide(i) => {
+                self.present.preview_slide = i;
+                if present::live_is_selected(self) {
+                    self.live.jump(i + 1);
+                    return self.after_live_move();
+                }
             }
-            Msg::GoLiveAt(i) => {
+            Msg::GoLive | Msg::GoLiveAt(_) => {
+                let i = match msg {
+                    Msg::GoLiveAt(i) => i,
+                    _ => self.present.preview_slide,
+                };
+                // The hall already sees this slide, so no transition runs again.
+                if present::live_is_selected(self) && i == self.live.present.index {
+                    return Task::none();
+                }
                 present::go_live(self, i);
                 return present::pending_load(self);
             }

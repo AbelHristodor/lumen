@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- The Hymns preview follows the live slide while the live hymn is selected.
+- A click on a slide of the live hymn puts that slide live. A click on another hymn only previews it.
+
 ## v2.5.0
 
 ### Program

@@ -415,3 +415,17 @@ fn the_preview_of_a_live_pptx_point_follows_the_live_page() {
     assert_ne!(page, &app.program.deck.items()[0].slides[0]);
     assert_eq!(sda_app::state::program::preview_slide(&app), Some(page));
 }
+
+#[test]
+fn a_hymn_live_from_a_point_is_live_on_the_hymns_tab_too() {
+    let mut app = App::for_test();
+    let h = long_hymn(&app);
+    open_with(&mut app, vec![point_of(&h)]);
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    let _ = app.update(Msg::Search(h.number.clone().unwrap()));
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(app.present.preview_slide, 1);
+    let _ = app.update(Msg::PreviewSlide(2));
+    assert_eq!(app.live.present.index, 2);
+    assert!(app.live.present.point.is_some());
+}

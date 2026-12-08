@@ -410,3 +410,15 @@ fn the_main_bible_load_fills_its_points() {
     )));
     assert_eq!(slide_verses(&app, 0), vec![16]);
 }
+
+#[test]
+fn a_thumbnail_click_with_a_bible_point_live_only_previews() {
+    let mut app = app();
+    let _ = open_with(&mut app, vec![john_3(vec![16, 17])]);
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    let before = app.live.present.clone();
+    let _ = app.update(Msg::Search("150".into()));
+    let _ = app.update(Msg::PreviewSlide(1));
+    assert_eq!(app.present.preview_slide, 1);
+    assert_eq!(app.live.present, before);
+}
