@@ -2,7 +2,6 @@
 //! update, so a fix never goes into the hymn file. It is a text song under
 //! the edits folder that wins over its source.
 
-use crate::fold::fold;
 use crate::hymnal::safe_code;
 use crate::library::Library;
 use crate::model::Hymn;
@@ -254,13 +253,22 @@ pub fn overlay(hymns: &mut [Hymn], libraries: &[Library], edits: &Path) -> HashS
         let taken: HashSet<usize> = direct.iter().map(|f| by_fix[f]).collect();
         let mut links: HashMap<usize, Vec<_>> = HashMap::new();
         for fix in loose {
-            let Some(song) = read_fix(&fix) else { continue };
-            let title = fold(&song.title);
+            // `extract` guesses a missing title from the file name or the
+            // first line, so the relink reads the headers as written.
+            let Ok(bytes) = std::fs::read(&fix) else {
+                continue;
+            };
+            let head = songtxt::parse(&songtxt::decode(&bytes));
+            if head.title.is_empty() {
+                log::debug!("fix {} has no title to link by", fix.display());
+                continue;
+            }
             let found: Vec<usize> = mine
                 .iter()
                 .copied()
-                .filter(|&i| hymns[i].number == song.number && fold(&hymns[i].title) == title)
+                .filter(|&i| hymns[i].number == head.number && hymns[i].title == head.title)
                 .collect();
+            let Some(song) = read_fix(&fix) else { continue };
             match found[..] {
                 [i] if !taken.contains(&i) => links.entry(i).or_default().push((fix, song)),
                 _ => log::debug!("fix {} links to no single hymn", fix.display()),

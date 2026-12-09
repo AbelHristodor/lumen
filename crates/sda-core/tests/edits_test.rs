@@ -397,6 +397,41 @@ fn a_fix_follows_a_renamed_file_by_number_and_title() {
     assert!(edited.contains(&moved));
 }
 
+/// `extract` takes a missing title from the file name or the first line.
+/// A relink must trust only what the fix itself says.
+#[test]
+fn a_fix_with_no_title_header_never_follows_a_moved_hymn() {
+    let lyrics =
+        "[Strofa 1]\nCerul spune\nSlava Ta\n\n[Refren]\nAleluia\n\n[Strofa 2]\nPamantul tot\n";
+    let cases = [
+        ("150 Cerul.txt", format!("Number: 150\n\n{lyrics}")),
+        ("150.txt", format!("Number: 150\n\nCerul\n\n{lyrics}")),
+    ];
+    for (name, text) in cases {
+        let (d, l, h) = song_lib();
+        let (edits_dir, cache) = (d.path().join("edits"), d.path().join("index.bin"));
+        let fix = edits_dir.join(edits::key(&l)).join(name);
+        std::fs::create_dir_all(fix.parent().unwrap()).unwrap();
+        std::fs::write(&fix, &text).unwrap();
+        let guessed = songtxt::extract(&fix).unwrap();
+        assert_eq!(
+            (guessed.title.as_str(), guessed.slides.len()),
+            ("Cerul", h.slides.len()),
+            "{name}"
+        );
+        let moved = h.path.with_file_name("150 Cerul, pamantul.txt");
+        std::fs::rename(&h.path, &moved).unwrap();
+        let (hymns, edited) = indexed(&l, &edits_dir, &cache);
+        assert_eq!(
+            hymns[0].slides[1].plain_text(),
+            "Ceurl spune\nSlava Ta",
+            "{name}"
+        );
+        assert!(edited.is_empty(), "{name}");
+        assert_eq!(std::fs::read_to_string(&fix).unwrap(), text, "{name}");
+    }
+}
+
 #[test]
 fn two_fixes_of_one_moved_hymn_leave_it_alone() {
     let (d, l, h) = song_lib();
