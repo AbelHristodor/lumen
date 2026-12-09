@@ -167,6 +167,54 @@ fn the_key_of_a_user_folder_is_stable_and_differs_per_folder() {
 }
 
 #[test]
+fn a_windows_folder_gives_one_id_in_every_path_form() {
+    let forms = [
+        r"C:\Users\Ana\Imnuri",
+        r"c:\users\ana\imnuri\",
+        "C:/Users/Ana/Imnuri/",
+        r"C:\Users/ANA\Imnuri",
+    ];
+    for f in forms {
+        assert_eq!(
+            edits::folder_id(f, true),
+            edits::folder_id(forms[0], true),
+            "{f}"
+        );
+    }
+    assert_ne!(
+        edits::folder_id(r"C:\Users\Ana\Imnuri", true),
+        edits::folder_id(r"C:\Users\Ana\Alte", true)
+    );
+}
+
+#[test]
+fn a_unix_folder_keeps_its_case_and_drops_a_trailing_slash() {
+    assert_eq!(
+        edits::folder_id("/x/Imnuri/", false),
+        edits::folder_id("/x/Imnuri", false)
+    );
+    assert_ne!(
+        edits::folder_id("/x/Imnuri", false),
+        edits::folder_id("/x/imnuri", false)
+    );
+    assert_ne!(
+        edits::folder_id(r"/x/a\b", false),
+        edits::folder_id("/x/a/b", false)
+    );
+    if !cfg!(windows) {
+        // The key made before the id rules existed must not move.
+        assert_eq!(
+            edits::key(&lib(Path::new("/x/a"), None)),
+            "folder-2437957ed49af25d"
+        );
+        assert_eq!(
+            edits::key(&lib(Path::new("/x/a/"), None)),
+            "folder-2437957ed49af25d"
+        );
+    }
+}
+
+#[test]
 fn reset_deletes_the_fix_and_says_if_there_was_one() {
     let (d, l, h) = song_lib();
     let edits = d.path().join("edits");
@@ -255,6 +303,43 @@ fn fix_first_box(edits_dir: &Path, l: &Library, h: &Hymn, text: &str) {
     texts[0] = text.into();
     edits::apply(&mut draft, &texts).unwrap();
     edits::save(edits_dir, l, h, &draft).unwrap();
+}
+
+#[test]
+fn a_fix_with_another_slide_count_is_not_loaded() {
+    let (d, l, h) = song_lib();
+    let edits_dir = d.path().join("edits");
+    fix_first_box(&edits_dir, &l, &h, "Cerul spune");
+    let mut src = std::fs::read_to_string(&h.path).unwrap();
+    src += "\n[Strofa 3]\nCerul nou\n";
+    std::fs::write(&h.path, src).unwrap();
+    let (hymns, edited) = indexed(&l, &edits_dir, &d.path().join("fresh.bin"));
+    assert!(edited.is_empty(), "the overlay skips the stale fix");
+    let draft = edits::load(&edits_dir, &l, &hymns[0]).unwrap();
+    let texts: Vec<String> = edits::boxes(&draft).into_iter().map(|b| b.text).collect();
+    assert_eq!(
+        texts,
+        [
+            "Ceurl spune\nSlava Ta",
+            "Aleluia",
+            "Pamantul tot",
+            "Cerul nou"
+        ]
+    );
+    assert_eq!(draft.box_of.len(), hymns[0].slides.len());
+}
+
+#[test]
+fn a_changed_title_or_number_in_the_draft_never_reaches_the_fix() {
+    let (d, l, h) = song_lib();
+    let edits_dir = d.path().join("edits");
+    let mut draft = edits::load(&edits_dir, &l, &h).unwrap();
+    draft.song.number = Some("999".into());
+    draft.song.title = "Altul".into();
+    edits::save(&edits_dir, &l, &h, &draft).unwrap();
+    let back = songtxt::extract(&edits::fix_path(&edits_dir, &l, &h.path).unwrap()).unwrap();
+    assert_eq!(back.number, h.number);
+    assert_eq!(back.title, h.title);
 }
 
 #[test]

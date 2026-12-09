@@ -58,10 +58,22 @@ pub fn key(lib: &Library) -> String {
         Some(code) if safe_code(code) => code.clone(),
         // Sha256 gives the same name on every run and every platform.
         _ => {
-            let hash = Sha256::digest(lib.path.as_bytes());
+            let hash = Sha256::digest(folder_id(&lib.path, cfg!(windows)).as_bytes());
             let hex: String = hash[..8].iter().map(|b| format!("{b:02x}")).collect();
             format!("folder-{hex}")
         }
+    }
+}
+
+/// The text a user folder key hashes, so one folder gives one key. Windows
+/// rules treat both slashes as one and ignore case. A trailing separator
+/// is dropped under both rules.
+pub fn folder_id(path: &str, windows: bool) -> String {
+    if windows {
+        let path = path.replace('/', "\\").to_lowercase();
+        path.trim_end_matches('\\').to_string()
+    } else {
+        path.trim_end_matches('/').to_string()
     }
 }
 
@@ -75,9 +87,12 @@ pub fn fix_path(edits: &Path, lib: &Library, hymn: &Path) -> Option<PathBuf> {
     Some(edits.join(key(lib)).join(rel).with_extension("txt"))
 }
 
-/// The draft of `hymn`: from its fix when one exists, else from its source.
+/// The draft of `hymn`: from its fix when one exists and fits the hymn,
+/// else from its source.
 pub fn load(edits: &Path, lib: &Library, hymn: &Hymn) -> anyhow::Result<Draft> {
-    let fix = fix_path(edits, lib, &hymn.path).filter(|p| p.exists());
+    let fix = fix_path(edits, lib, &hymn.path)
+        .filter(|p| p.exists())
+        .filter(|p| read_fix(p).is_some_and(|song| fits(p, &song, hymn)));
     let text_source = fix.as_deref().or(is_txt(&hymn.path).then_some(&*hymn.path));
     let mut song = match text_source {
         Some(path) => {
@@ -156,12 +171,19 @@ pub fn save(edits: &Path, lib: &Library, hymn: &Hymn, draft: &Draft) -> Result<(
     {
         return Err(SaveError::Structure(slide_of(draft, b)));
     }
-    let text = songtxt::write(&draft.song);
+    let song = Song {
+        title: hymn.title.clone(),
+        number: hymn.number.clone(),
+        ..draft.song.clone()
+    };
+    let text = songtxt::write(&song);
     let stem = path
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or_default();
-    let back = songtxt::extract_text(&text, stem).ok_or(SaveError::Structure(0))?;
+    let back = songtxt::extract_text(&text, stem)
+        .filter(|b| b.title == hymn.title && b.number == hymn.number)
+        .ok_or(SaveError::Structure(0))?;
     // A slide with no box must read back as the hymn shows it now.
     let want: Vec<_> = (0..hymn.slides.len())
         .map(|i| match draft.box_of.get(i) {
@@ -263,17 +285,26 @@ fn read_fix(fix: &Path) -> Option<crate::model::ParsedSong> {
 }
 
 fn put(hymn: &mut Hymn, fix: &Path, song: crate::model::ParsedSong, edited: &mut HashSet<PathBuf>) {
-    if song.slides.len() != hymn.slides.len() {
+    if !fits(fix, &song, hymn) {
+        return;
+    }
+    hymn.slides = song.slides;
+    edited.insert(hymn.path.clone());
+}
+
+/// True when the fix has as many slides as the hymn. The overlay and the
+/// editor both use it, so they never disagree on whether a fix counts.
+fn fits(fix: &Path, song: &crate::model::ParsedSong, hymn: &Hymn) -> bool {
+    let fits = song.slides.len() == hymn.slides.len();
+    if !fits {
         log::warn!(
             "skip fix {}: {} slides, the hymn has {}",
             fix.display(),
             song.slides.len(),
             hymn.slides.len()
         );
-        return;
     }
-    hymn.slides = song.slides;
-    edited.insert(hymn.path.clone());
+    fits
 }
 
 /// True when editing would lose something of the source. A text song
