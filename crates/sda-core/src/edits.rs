@@ -2,12 +2,15 @@
 //! update, so a fix never goes into the hymn file. It is a text song under
 //! the edits folder that wins over its source.
 
+use crate::fold::fold;
 use crate::hymnal::safe_code;
 use crate::library::Library;
 use crate::model::Hymn;
 use crate::songtxt::{self, Section, Song};
 use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
+use walkdir::WalkDir;
 
 /// The editable text of one hymn. One box per lyric slide.
 #[derive(Debug, Clone, PartialEq)]
@@ -188,6 +191,89 @@ pub fn reset(edits: &Path, lib: &Library, hymn: &Path) -> std::io::Result<bool> 
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(e),
     }
+}
+
+/// Put the fixes over the slides of `hymns` and give the source paths of
+/// the hymns that got one. Run it after the index cache is written, so a
+/// Reset brings the hymnal text back.
+pub fn overlay(hymns: &mut [Hymn], libraries: &[Library], edits: &Path) -> HashSet<PathBuf> {
+    let mut edited = HashSet::new();
+    if !edits.is_dir() {
+        return edited;
+    }
+    for lib in libraries.iter().filter(|l| l.enabled) {
+        let mut fixes: Vec<PathBuf> = WalkDir::new(edits.join(key(lib)))
+            .into_iter()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_type().is_file() && is_txt(e.path()))
+            .map(walkdir::DirEntry::into_path)
+            .collect();
+        if fixes.is_empty() {
+            continue;
+        }
+        fixes.sort();
+        let mine: Vec<usize> = (0..hymns.len())
+            .filter(|&i| hymns[i].library == lib.name)
+            .collect();
+        let by_fix: HashMap<PathBuf, usize> = mine
+            .iter()
+            .filter_map(|&i| Some((fix_path(edits, lib, &hymns[i].path)?, i)))
+            .collect();
+        let (direct, loose): (Vec<_>, Vec<_>) =
+            fixes.into_iter().partition(|f| by_fix.contains_key(f));
+        for fix in &direct {
+            if let Some(song) = read_fix(fix) {
+                put(&mut hymns[by_fix[fix]], fix, song, &mut edited);
+            }
+        }
+        // A fix whose hymn moved links by number and title, never to a hymn
+        // that has its own fix. Several fixes for one hymn are as unclear as
+        // several hymns for one fix, so both cases leave it alone.
+        let taken: HashSet<usize> = direct.iter().map(|f| by_fix[f]).collect();
+        let mut links: HashMap<usize, Vec<_>> = HashMap::new();
+        for fix in loose {
+            let Some(song) = read_fix(&fix) else { continue };
+            let title = fold(&song.title);
+            let found: Vec<usize> = mine
+                .iter()
+                .copied()
+                .filter(|&i| hymns[i].number == song.number && fold(&hymns[i].title) == title)
+                .collect();
+            match found[..] {
+                [i] if !taken.contains(&i) => links.entry(i).or_default().push((fix, song)),
+                _ => log::debug!("fix {} links to no single hymn", fix.display()),
+            }
+        }
+        for (i, mut found) in links {
+            if found.len() == 1 {
+                let (fix, song) = found.remove(0);
+                put(&mut hymns[i], &fix, song, &mut edited);
+            } else {
+                log::warn!("{} fixes link to {}", found.len(), hymns[i].path.display());
+            }
+        }
+    }
+    edited
+}
+
+fn read_fix(fix: &Path) -> Option<crate::model::ParsedSong> {
+    songtxt::extract(fix)
+        .inspect_err(|e| log::warn!("skip fix {}: {e:#}", fix.display()))
+        .ok()
+}
+
+fn put(hymn: &mut Hymn, fix: &Path, song: crate::model::ParsedSong, edited: &mut HashSet<PathBuf>) {
+    if song.slides.len() != hymn.slides.len() {
+        log::warn!(
+            "skip fix {}: {} slides, the hymn has {}",
+            fix.display(),
+            song.slides.len(),
+            hymn.slides.len()
+        );
+        return;
+    }
+    hymn.slides = song.slides;
+    edited.insert(hymn.path.clone());
 }
 
 /// True when editing would lose something of the source. A text song

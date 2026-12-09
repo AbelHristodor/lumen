@@ -2,6 +2,8 @@ use crate::fold::fold;
 use crate::model::{Hymn, MatchField, SearchHit};
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32String};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 /// One searchable field: the folded text plus its UTF-32 encoding, so a
 /// query never re-encodes or re-folds a haystack.
@@ -35,6 +37,8 @@ struct Indexed {
 pub struct Searcher {
     items: Vec<Indexed>,
     matcher: Matcher,
+    /// Source paths of the hymns whose slides come from a local fix.
+    edited: HashSet<PathBuf>,
 }
 
 /// Sort key for a hymn number that orders numerically with a letter suffix as
@@ -102,7 +106,17 @@ impl Searcher {
         Searcher {
             items,
             matcher: Matcher::new(Config::DEFAULT),
+            edited: HashSet::new(),
         }
+    }
+
+    pub fn with_edited(self, edited: HashSet<PathBuf>) -> Self {
+        Searcher { edited, ..self }
+    }
+
+    /// True when the hymn at `path` shows a local fix.
+    pub fn is_edited(&self, path: &Path) -> bool {
+        self.edited.contains(path)
     }
 
     /// Number of indexed hymns.
