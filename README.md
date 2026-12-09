@@ -76,7 +76,8 @@ search box. Type `plecati`, press Enter, and *Plecaţi-vă* is on the wall.
   wide window the right column shows what the projector shows. Below it
   a media explorer lists the photos, videos, sounds and slide files of a
   folder. Click a file to add it to the program. Lumen opens the same
-  folder next time.
+  folder next time. On Windows the explorer stays on one drive. Use Add
+  files to reach a file on another drive.
 - The first time Lumen opens Desktop, Documents or Downloads, macOS asks
   for access.
 - A sound point plays when it goes live. The screen goes black, stays as it

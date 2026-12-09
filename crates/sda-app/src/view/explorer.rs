@@ -3,7 +3,7 @@
 
 use crate::app::App;
 use crate::msg::{ExplorerMsg, Msg};
-use crate::state::explorer::{self, Body, MAX_TILES, Tile};
+use crate::state::explorer::{self, Body, Tile};
 use crate::ui_theme;
 use crate::view::program::{file_icon, short_name, tip};
 use crate::widgets::card::card;
@@ -13,7 +13,6 @@ use iced::widget::{
     Column, button, column, container, hover, image, row, scrollable, stack, text, tooltip,
 };
 use iced::{Alignment, ContentFit, Element, Fill};
-use sda_core::library;
 use sda_core::media;
 use std::path::Path;
 
@@ -73,7 +72,7 @@ fn path_row(app: &App, inner: f32) -> Element<'_, Msg> {
         None,
     );
     let max = ((inner - BTN - GAP) / CHAR_W_13).max(4.0) as usize;
-    let (parent, name) = explorer::path_label(dir, &library::home_dir(), &s.media_home, max);
+    let (parent, name) = explorer::path_label(dir, &app.explorer.home, &s.media_home, max);
     let mut label = row![].align_y(Alignment::Center);
     if !parent.is_empty() {
         label = label.push(
@@ -146,16 +145,14 @@ fn body(app: &App, inner: f32) -> Element<'_, Msg> {
             )
         }
         Body::Listed(l) => {
+            let (nf, nt) = explorer::shown(l);
             let mut folders = column![].spacing(2);
-            for f in &l.folders {
+            for f in &l.folders[..nf] {
                 folders = folders.push(folder_row(f, list_w));
             }
             let tile_w = (list_w - GAP) / 2.0;
             let mut grid = column![].spacing(GAP);
-            for (n, pair) in l.files[..l.files.len().min(MAX_TILES)]
-                .chunks(2)
-                .enumerate()
-            {
+            for (n, pair) in l.files[..nt].chunks(2).enumerate() {
                 let mut r = row![].spacing(GAP);
                 for (j, f) in pair.iter().enumerate() {
                     r = r.push(file_tile(app, 2 * n + j, f, tile_w));

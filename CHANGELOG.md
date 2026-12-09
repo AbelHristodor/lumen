@@ -19,6 +19,7 @@
 - A media explorer under the Live pane lists the photos, videos, sounds and slide files of a folder.
 - A click on a file in the explorer adds it to the program after the selected point.
 - The explorer tiles show a picture of each photo, video and slide file.
+- Only LibreOffice draws the first page of a slide file in the explorer. Browsing never opens PowerPoint.
 - The explorer opens the last folder again at the next start.
 
 ## v2.5.0

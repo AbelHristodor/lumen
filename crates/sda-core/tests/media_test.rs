@@ -151,6 +151,7 @@ fn list_dir_gives_folders_first_then_media_and_counts_the_rest() {
     assert_eq!(names(&l.folders), ["audio", "Videos"]);
     assert_eq!(names(&l.files), ["a.jpg", "b.MP4", "c.pptx"]);
     assert_eq!(l.other, 1);
+    assert_eq!(l.modified.len(), l.files.len());
 }
 
 #[test]

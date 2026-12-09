@@ -177,8 +177,8 @@ displays.rs      display-info wrapper and `resolve` for saved screens
 workers.rs       Task builders for boot, sync, reindex, update, gpu probe,
                  backgrounds, converter detect, fonts list, open_video,
                  live_video, deck loaders load_image, video_meta,
-                 audio_meta, deck_pptx, deck_pptx_render, explorer_list,
-                 explorer_picture
+                 audio_meta, deck_pptx, deck_pptx_render, explorer_start,
+                 explorer_list, explorer_picture
 ```
 
 `Core` in `state/core.rs` holds config, strings, searcher, themes, history,
@@ -201,8 +201,8 @@ Top level messages in `msg.rs` include `Indexed`, `Synced`, `Reindexed`,
 `DisplaysListed`, `FontsListed`, `Tick`, `ProjectorClosed`, `WindowMoved`,
 `WindowResized`, `SaveWindow`, `LiveVideoOpened`, `FileDropped`, and
 `FilesHover`. Tab messages live in sub enums:
-`PresentMsg`, `HymnalsMsg`, `BibleMsg`, `ProgramMsg`, `DownloadsMsg`,
-`ThemesMsg`,
+`PresentMsg`, `HymnalsMsg`, `BibleMsg`, `ProgramMsg`, `ExplorerMsg`,
+`DownloadsMsg`, `ThemesMsg`,
 `SettingsMsg`.
 
 - Boot, `workers::boot`: index from disk, then sync every downloaded hymnal
@@ -399,26 +399,37 @@ cost nothing.
   `Listing` of folders, media files, a count of other files and the
   modification times. Hidden names are skipped as in the crawl. A folder
   it cannot read shows a text and never shows as empty. The first open
-  takes `media::start_dir` of `Config.media_dir`, else
-  `library::home_dir`. A saved folder that is gone opens its nearest
-  parent with a notice. Every open saves the folder. The folder is read
-  again when the Program tab opens and on Refresh.
+  runs `workers::explorer_start`. It takes `media::start_dir` of
+  `Config.media_dir`, else `library::home_dir`, lists that folder and
+  ends in `ExplorerMsg::Started` with the folder, the home folder and the
+  listing. Until then the explorer shows the opening state with no path,
+  so a saved folder on a share that went offline never blocks the UI
+  thread. A saved folder that is gone opens its nearest parent with a
+  notice and is not saved. A click on a folder row, Up and every other
+  move save the folder. The folder is read again when the Program tab
+  opens and on Refresh.
 - Each folder request bumps `ExplorerState.seq` and a listing with an
   older number is dropped. A click on a file tile adds it through
   `program::add` after the selected point. A second click on the same
   file within `DOUBLE_CLICK`, 400 ms, adds nothing. A file that vanished
   is not added and the folder is read again. At most `MAX_TILES`, 200,
-  tiles are drawn and a count line tells the total. A file of the open
-  program carries a check badge.
+  entries are built. `explorer::shown` gives the folder rows first and
+  the file tiles in the room left. A count line tells how many entries
+  are shown and how many the folder has. A file of the open program
+  carries a check badge.
 - Tile pictures load one at a time through `workers::explorer_picture`,
   in list order and only for the drawn tiles. Only pictures of the open
   folder are kept and a late one of another folder is dropped. A file
   whose modification time changed loads again. A sound gets no picture.
   A video tile needs an ffmpeg already on disk and never downloads one.
+  The picture worker looks for it and with none the tile keeps its icon.
   A slide tile reads the as-is cache first, then renders with the
-  converter, then falls back to its parsed first page. A converter run
-  starts only when no deck render runs or waits, no other tile converts
-  and no live video plays. `explorer::resume` runs after every message
+  converter, then falls back to its parsed first page. Only LibreOffice
+  renders a tile, since PowerPoint opens each deck in its window on the
+  operator's screen. With PowerPoint or no converter a pptx tile keeps
+  its parsed first page and a ppt, pps or odp tile keeps its icon. A
+  converter run starts only when no deck render runs or waits, no other
+  tile converts and no live video plays. `explorer::resume` runs after every message
   and starts a waiting tile once that holds.
 - The Live strip is one row: the thumbnail, the live info, a divider and a
   fixed control deck 420 wide. The deck holds Prev, Next and Next point,
@@ -696,6 +707,8 @@ dragging selects a range. A press that is canceled never presents. `shortcuts::f
   seconds, since a PowerPoint dialog can keep it waiting forever.
 - One converter run goes at a time across the deck renders and the
   explorer tiles. A tile never starts one while a live video plays.
+  The Original toggle of the Hymns tab runs its conversion outside that
+  gate. The exception is older than the explorer.
 - Without a converter the toggle is off and the parser based rendering is
   used.
 - A ppt, pps or odp point of the program has no parser. Only the

@@ -13,6 +13,19 @@ pub enum Picture {
     Image(Arc<RgbaImage>),
     /// The parsed first page of a slide file. Drawn as a scene.
     Slide(Box<Slide>),
+    /// No picture. The tile keeps its kind icon.
+    Icon,
+}
+
+/// The first opening as its worker found it.
+#[derive(Debug, Clone)]
+pub struct Start {
+    /// The saved folder, else its nearest parent, else home.
+    pub dir: PathBuf,
+    pub home: PathBuf,
+    /// The saved folder is gone.
+    pub gone: bool,
+    pub listing: Result<Listing, String>,
 }
 
 #[derive(Debug, Clone)]
@@ -21,6 +34,8 @@ pub enum ExplorerMsg {
     Open(PathBuf),
     Up,
     Refresh,
+    /// The start folder and its listing for the folder request `seq`.
+    Started(u64, Start),
     /// The listing of the folder request `seq`.
     Listed(u64, Result<Listing, String>),
     /// A click on a file tile.

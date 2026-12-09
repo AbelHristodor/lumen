@@ -8,8 +8,8 @@ use crate::state::program;
 use crate::workers;
 use iced::Task;
 use iced::widget;
+use sda_core::asis::Converter;
 use sda_core::i18n::Strings;
-use sda_core::library;
 use sda_core::media::{self, Kind, Listing};
 use sda_core::model::Slide;
 use sda_core::resolve::{ResolvedSlide, SlideContent, resolve};
@@ -42,8 +42,10 @@ pub enum Body {
 }
 
 pub struct ExplorerState {
-    /// Empty until the Program tab first opens.
+    /// Empty until the first folder read lands.
     pub dir: PathBuf,
+    /// The home folder as the first folder read found it.
+    pub home: PathBuf,
     pub body: Body,
     /// Name of the folder shown in place of a saved folder that is gone.
     pub gone: Option<String>,
@@ -70,6 +72,7 @@ impl Default for ExplorerState {
     fn default() -> Self {
         ExplorerState {
             dir: PathBuf::new(),
+            home: PathBuf::new(),
             body: Body::default(),
             gone: None,
             seq: 0,
@@ -85,19 +88,14 @@ impl Default for ExplorerState {
     }
 }
 
-/// Runs when the Program tab opens. The first time it picks the start folder.
+/// Runs when the Program tab opens. Until a folder is known the worker
+/// picks the start folder, since a saved folder may sit on a dead share.
 pub fn opened(app: &mut App) -> Task<Msg> {
     let v = &mut app.explorer;
     if v.dir.as_os_str().is_empty() {
-        let saved = app.core.cfg.media_dir.as_deref().map(Path::new);
-        let (dir, gone) = media::start_dir(saved, &library::home_dir());
-        v.gone = gone.then(|| {
-            dir.file_name()
-                .unwrap_or(dir.as_os_str())
-                .to_string_lossy()
-                .into_owned()
-        });
-        v.dir = dir;
+        v.seq += 1;
+        let saved = app.core.cfg.media_dir.clone().map(PathBuf::from);
+        return workers::explorer_start(v.seq, saved);
     }
     refresh(app)
 }
@@ -110,11 +108,6 @@ fn refresh(app: &mut App) -> Task<Msg> {
 }
 
 fn open(app: &mut App, dir: PathBuf) -> Task<Msg> {
-    // A dropped or typed path may name a file.
-    let dir = match dir.parent() {
-        Some(p) if dir.is_file() => p.to_path_buf(),
-        _ => dir,
-    };
     app.core.cfg.media_dir = Some(dir.to_string_lossy().into_owned());
     app.core.save_cfg();
     let v = &mut app.explorer;
@@ -139,47 +132,29 @@ pub fn update(app: &mut App, msg: ExplorerMsg) -> Task<Msg> {
                 return open(app, p);
             }
         }
-        ExplorerMsg::Refresh => return refresh(app),
+        ExplorerMsg::Refresh => return opened(app),
+        ExplorerMsg::Started(seq, start) => {
+            let v = &mut app.explorer;
+            v.home = start.home;
+            if seq != v.seq {
+                return Task::none();
+            }
+            v.gone = start.gone.then(|| {
+                start
+                    .dir
+                    .file_name()
+                    .unwrap_or(start.dir.as_os_str())
+                    .to_string_lossy()
+                    .into_owned()
+            });
+            v.dir = start.dir;
+            return listed(app, start.listing);
+        }
         ExplorerMsg::Listed(seq, r) => {
             if seq != app.explorer.seq {
                 return Task::none();
             }
-            let v = &mut app.explorer;
-            v.body = match r {
-                Ok(l) => {
-                    let files = &l.files[..l.files.len().min(MAX_TILES)];
-                    let stamps: HashMap<PathBuf, i64> = files
-                        .iter()
-                        .cloned()
-                        .zip(l.modified.iter().copied())
-                        .collect();
-                    // A file replaced since its picture loaded loads again.
-                    let changed = |f: &PathBuf| v.stamps.get(f) != stamps.get(f);
-                    v.pictures
-                        .retain(|p, _| stamps.contains_key(p) && v.stamps.get(p) == stamps.get(p));
-                    let waiting: HashSet<PathBuf> = v.queue.drain(..).collect();
-                    v.queue = files
-                        .iter()
-                        .filter(|f| {
-                            media::kind_of(f) != Some(Kind::Audio)
-                                && (waiting.contains(*f)
-                                    || (!v.pictures.contains_key(*f)
-                                        && (v.loading.as_ref() != Some(*f) || changed(f))))
-                        })
-                        .cloned()
-                        .collect();
-                    v.stamps = stamps;
-                    Body::Listed(l)
-                }
-                Err(e) => {
-                    log::warn!("reading {} failed: {e}", v.dir.display());
-                    v.pictures.clear();
-                    v.stamps.clear();
-                    v.queue.clear();
-                    Body::Unreadable
-                }
-            };
-            return picture_next(app);
+            return listed(app, r);
         }
         ExplorerMsg::Add(path) => {
             if media::kind_of(&path).is_none() {
@@ -203,8 +178,49 @@ pub fn update(app: &mut App, msg: ExplorerMsg) -> Task<Msg> {
     Task::none()
 }
 
+/// Take the listing of the open folder. Pictures of files that are still
+/// listed and unchanged stay.
+fn listed(app: &mut App, r: Result<Listing, String>) -> Task<Msg> {
+    let v = &mut app.explorer;
+    v.body = match r {
+        Ok(l) => {
+            let files = &l.files[..shown(&l).1];
+            let stamps: HashMap<PathBuf, i64> = files
+                .iter()
+                .cloned()
+                .zip(l.modified.iter().copied())
+                .collect();
+            // A file replaced since its picture loaded loads again.
+            let changed = |f: &PathBuf| v.stamps.get(f) != stamps.get(f);
+            v.pictures
+                .retain(|p, _| stamps.contains_key(p) && v.stamps.get(p) == stamps.get(p));
+            let waiting: HashSet<PathBuf> = v.queue.drain(..).collect();
+            v.queue = files
+                .iter()
+                .filter(|f| {
+                    media::kind_of(f) != Some(Kind::Audio)
+                        && (waiting.contains(*f)
+                            || (!v.pictures.contains_key(*f)
+                                && (v.loading.as_ref() != Some(*f) || changed(f))))
+                })
+                .cloned()
+                .collect();
+            v.stamps = stamps;
+            Body::Listed(l)
+        }
+        Err(e) => {
+            log::warn!("reading {} failed: {e}", v.dir.display());
+            v.pictures.clear();
+            v.stamps.clear();
+            v.queue.clear();
+            Body::Unreadable
+        }
+    };
+    picture_next(app)
+}
+
 fn pictured(app: &mut App, path: PathBuf, r: Result<Picture, String>) -> Task<Msg> {
-    let conv_waits = app.core.converter.is_some() || !app.core.converter_checked;
+    let conv_waits = tile_converter(app).is_some() || !app.core.converter_checked;
     let v = &mut app.explorer;
     v.loading = None;
     let converted = std::mem::take(&mut v.converting);
@@ -216,18 +232,21 @@ fn pictured(app: &mut App, path: PathBuf, r: Result<Picture, String>) -> Task<Ms
             && media::kind_of(&path) == Some(Kind::Pptx)
             && !matches!(r, Ok(Picture::Image(_)));
         let tile = match r {
-            Ok(Picture::Image(img)) => Tile::Image(widget::image::Handle::from_rgba(
+            Ok(Picture::Image(img)) => Some(Tile::Image(widget::image::Handle::from_rgba(
                 img.width(),
                 img.height(),
                 img.as_raw().clone(),
-            )),
-            Ok(Picture::Slide(s)) => Tile::Slide(s),
+            ))),
+            Ok(Picture::Slide(s)) => Some(Tile::Slide(s)),
+            Ok(Picture::Icon) => None,
             Err(e) => {
                 log::warn!("tile picture of {} failed: {e}", path.display());
-                Tile::Failed
+                Some(Tile::Failed)
             }
         };
-        v.pictures.insert(path.clone(), tile);
+        if let Some(tile) = tile {
+            v.pictures.insert(path.clone(), tile);
+        }
         if again {
             v.queue.push_back(path);
         }
@@ -247,10 +266,19 @@ fn gated(pictures: &HashMap<PathBuf, Tile>, path: &Path) -> bool {
         && (media::needs_converter(path) || pictures.contains_key(path))
 }
 
+/// The converter a tile may run. PowerPoint opens a window on the
+/// operator's screen for each deck, so browsing never drives it.
+fn tile_converter(app: &App) -> Option<Converter> {
+    app.core
+        .converter
+        .clone()
+        .filter(|c| matches!(c, Converter::LibreOffice(_)))
+}
+
 /// A tile may run the converter. No deck render runs or waits, no other
 /// tile converts and no live video plays.
 fn gate_open(app: &App) -> bool {
-    app.core.converter.is_some()
+    tile_converter(app).is_some()
         && program::renders(app) == (false, 0)
         && !app.explorer.converting
         && !app.live.video_playing()
@@ -259,9 +287,10 @@ fn gate_open(app: &App) -> bool {
 /// Start the next tile picture in list order. A slide file that needs
 /// the converter waits for the gate and the files behind it go first.
 pub fn picture_next(app: &mut App) -> Task<Msg> {
+    let settled = app.core.converter_checked && tile_converter(app).is_none();
     let v = &mut app.explorer;
-    // With no converter found a waiting slide tile keeps what it shows.
-    if app.core.converter_checked && app.core.converter.is_none() {
+    // With no converter a tile may run, a waiting slide tile keeps what it shows.
+    if settled {
         v.queue.retain(|p| !gated(&v.pictures, p));
     }
     if v.loading.is_some() {
@@ -270,30 +299,20 @@ pub fn picture_next(app: &mut App) -> Task<Msg> {
     let open = gate_open(app);
     let cache = app.core.paths.asis_cache.clone();
     let v = &mut app.explorer;
-    loop {
-        let Some(i) = v.queue.iter().position(|p| open || !gated(&v.pictures, p)) else {
-            return Task::none();
-        };
-        let Some(path) = v.queue.remove(i) else {
-            return Task::none();
-        };
-        let ffmpeg = match media::kind_of(&path) {
-            // Never download ffmpeg for a tile. The tile keeps its icon.
-            Some(Kind::Video) => match sda_core::downloader::find_existing("ffmpeg") {
-                Some(f) => Some(f),
-                None => continue,
-            },
-            _ => None,
-        };
-        let conv = if gated(&v.pictures, &path) {
-            v.converting = true;
-            app.core.converter.clone()
-        } else {
-            None
-        };
-        v.loading = Some(path.clone());
-        return workers::explorer_picture(path, conv, cache, ffmpeg);
-    }
+    let Some(i) = v.queue.iter().position(|p| open || !gated(&v.pictures, p)) else {
+        return Task::none();
+    };
+    let Some(path) = v.queue.remove(i) else {
+        return Task::none();
+    };
+    let conv = if gated(&v.pictures, &path) {
+        v.converting = true;
+        tile_converter(app)
+    } else {
+        None
+    };
+    app.explorer.loading = Some(path.clone());
+    workers::explorer_picture(path, conv, cache)
 }
 
 /// Runs after every message. A tile that waited for the gate starts once
@@ -367,12 +386,21 @@ pub fn hidden_line(s: &Strings, l: &Listing) -> Option<String> {
     }
 }
 
-/// The count line under the tiles when some are not drawn.
+/// How many folder rows and file tiles are built. Folders take the cap
+/// first, so a folder of many folders never builds them all.
+pub fn shown(l: &Listing) -> (usize, usize) {
+    let folders = l.folders.len().min(MAX_TILES);
+    (folders, l.files.len().min(MAX_TILES - folders))
+}
+
+/// The count line under the tiles when some entries are not drawn.
 pub fn more_line(s: &Strings, l: &Listing) -> Option<String> {
-    (l.files.len() > MAX_TILES).then(|| {
+    let (folders, files) = shown(l);
+    let total = l.folders.len() + l.files.len();
+    (total > folders + files).then(|| {
         s.media_more_fmt
-            .replacen("{}", &MAX_TILES.to_string(), 1)
-            .replacen("{}", &l.files.len().to_string(), 1)
+            .replacen("{}", &(folders + files).to_string(), 1)
+            .replacen("{}", &total.to_string(), 1)
     })
 }
 
@@ -445,6 +473,16 @@ mod tests {
         );
         assert_eq!(hidden_line(&s, &listing(1, 0, 3)), None, "only sub folders");
         assert_eq!(hidden_line(&s, &listing(0, 1, 3)), None);
+    }
+
+    #[test]
+    fn folders_take_the_cap_before_files() {
+        assert_eq!(shown(&listing(0, 230, 0)), (0, 200));
+        assert_eq!(shown(&listing(150, 100, 0)), (150, 50));
+        assert_eq!(shown(&listing(230, 10, 0)), (200, 0));
+        let s = Strings::for_language(sda_core::i18n::Language::En);
+        let l = more_line(&s, &listing(150, 100, 0)).unwrap();
+        assert!(l.contains("200") && l.contains("250"), "{l}");
     }
 
     #[test]

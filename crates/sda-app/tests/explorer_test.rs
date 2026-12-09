@@ -33,6 +33,13 @@ fn church() -> tempfile::TempDir {
     d
 }
 
+/// Feed the result of the first opening as its worker gives it.
+fn started(app: &mut App) {
+    let seq = app.explorer.seq;
+    let saved = app.core.cfg.media_dir.clone().map(PathBuf::from);
+    let _ = app.update(e(ExplorerMsg::Started(seq, workers::start_folder(saved))));
+}
+
 /// An app on the Program tab whose explorer shows `dir`, listed.
 fn at(dir: &Path) -> App {
     let mut app = App::for_test();
@@ -51,16 +58,6 @@ fn opening_a_folder_shows_its_path_at_once_and_saves_it() {
     let _ = app.update(e(ExplorerMsg::Open(d.path().to_path_buf())));
     assert_eq!(app.explorer.dir, d.path());
     assert!(matches!(app.explorer.body, Body::Opening));
-    assert_eq!(app.core.cfg.media_dir.as_deref(), d.path().to_str());
-}
-
-#[test]
-fn opening_a_file_opens_the_folder_that_holds_it() {
-    let d = church();
-    let mut app = App::for_test();
-    let _ = app.update(Msg::Tab(Tab::Program));
-    let _ = app.update(e(ExplorerMsg::Open(d.path().join("a.jpg"))));
-    assert_eq!(app.explorer.dir, d.path());
     assert_eq!(app.core.cfg.media_dir.as_deref(), d.path().to_str());
 }
 
@@ -193,6 +190,7 @@ fn a_saved_folder_that_is_gone_opens_its_nearest_parent_with_a_notice() {
     let mut app = App::for_test();
     app.core.cfg.media_dir = Some(d.path().join("sabbath").to_string_lossy().into_owned());
     let _ = app.update(Msg::Tab(Tab::Program));
+    started(&mut app);
     assert_eq!(app.explorer.dir, d.path());
     assert!(app.explorer.gone.is_some());
     let _ = app.update(e(ExplorerMsg::Open(d.path().join("Videos"))));
@@ -325,8 +323,7 @@ fn the_gone_notice_names_the_folder_shown() {
     let mut app = App::for_test();
     app.core.cfg.media_dir = Some(d.path().join("sabbath").to_string_lossy().into_owned());
     let _ = app.update(Msg::Tab(Tab::Program));
-    let seq = app.explorer.seq;
-    let _ = app.update(listed(seq, d.path()));
+    started(&mut app);
     let name = d.path().file_name().unwrap().to_string_lossy().into_owned();
     let line = app.core.strings.media_gone_fmt.replace("{}", &name);
     assert!(ui(&app).find(line.as_str()).is_ok());
@@ -396,6 +393,7 @@ fn a_ppt_tile_warns_only_when_no_converter_was_found() {
 fn the_first_opening_shows_the_home_folder_by_its_word() {
     let mut app = App::for_test();
     let _ = app.update(Msg::Tab(Tab::Program));
+    started(&mut app);
     assert_eq!(app.explorer.dir, sda_core::library::home_dir());
     let word = app.core.strings.media_home.clone();
     assert!(ui(&app).find(word.as_str()).is_ok());
@@ -455,12 +453,12 @@ fn a_picture_that_does_not_decode_fails_its_tile_and_the_next_one_loads() {
     image::RgbaImage::new(1000, 1000).save(&good).unwrap();
     let mut app = at(d.path());
     let cache = d.path().join("cache");
-    let r = workers::tile_picture(&bad, None, &cache, None);
+    let r = workers::tile_picture(&bad, None, &cache);
     assert!(r.is_err());
     let _ = app.update(e(ExplorerMsg::Pictured(bad.clone(), r)));
     assert!(matches!(app.explorer.pictures[&bad], Tile::Failed));
     assert_eq!(explorer::loads(&app), (true, 0), "b.png loads now");
-    let r = workers::tile_picture(&good, None, &cache, None);
+    let r = workers::tile_picture(&good, None, &cache);
     assert!(
         matches!(&r, Ok(Picture::Image(i)) if i.width() <= explorer::TILE_PX.0 && i.height() <= explorer::TILE_PX.1)
     );
@@ -663,6 +661,83 @@ fn with_no_converter_found_no_slide_tile_stays_queued() {
         "both wait for the converter check"
     );
     detected(&mut app, false);
+    assert!(matches!(app.explorer.pictures[&song], Tile::Slide(_)));
+    assert!(
+        !app.explorer
+            .pictures
+            .contains_key(&d.path().join("old.ppt"))
+    );
+    assert_eq!(explorer::loads(&app), (false, 0));
+}
+
+#[test]
+fn the_first_opening_waits_for_its_worker_before_it_shows_a_folder() {
+    let mut app = App::for_test();
+    app.core.cfg.media_dir = Some("/no/such/share/sabbath".into());
+    let _ = app.update(Msg::Tab(Tab::Program));
+    assert!(matches!(app.explorer.body, Body::Opening));
+    assert!(
+        app.explorer.dir.as_os_str().is_empty(),
+        "no folder was picked"
+    );
+    assert!(app.explorer.gone.is_none());
+    started(&mut app);
+    assert!(app.explorer.gone.is_some());
+    assert!(!matches!(app.explorer.body, Body::Opening));
+}
+
+#[test]
+fn the_path_row_names_the_home_folder_the_worker_gave() {
+    let d = church();
+    let mut app = at(d.path());
+    app.explorer.home = d.path().to_path_buf();
+    let word = app.core.strings.media_home.clone();
+    assert!(ui(&app).find(word.as_str()).is_ok());
+}
+
+#[test]
+fn a_folder_with_many_sub_folders_draws_200_rows_and_tells_the_total() {
+    let d = tempfile::tempdir().unwrap();
+    for i in 0..230 {
+        std::fs::create_dir(d.path().join(format!("f{i:03}"))).unwrap();
+    }
+    std::fs::write(d.path().join("a.jpg"), b"x").unwrap();
+    let app = at(d.path());
+    let mut ui = ui(&app);
+    assert!(ui.find("f199").is_ok());
+    assert!(ui.find("f200").is_err());
+    assert!(ui.find("a.jpg").is_err(), "the folders fill the cap");
+    let line = app
+        .core
+        .strings
+        .media_more_fmt
+        .replacen("{}", "200", 1)
+        .replacen("{}", "231", 1);
+    assert!(ui.find(line.as_str()).is_ok());
+    assert_eq!(explorer::loads(&app), (false, 0), "no hidden tile loads");
+}
+
+#[test]
+fn with_powerpoint_a_tile_never_runs_the_converter() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("old.ppt"), b"x").unwrap();
+    let song = d.path().join("song.pptx");
+    std::fs::copy(pptx(), &song).unwrap();
+    let mut app = App::for_test();
+    let _ = app.update(Msg::Settings(SettingsMsg::Detected(Some(
+        Converter::PowerPoint("/Applications/Microsoft PowerPoint.app".into()),
+    ))));
+    let _ = app.update(Msg::Tab(Tab::Program));
+    let _ = app.update(e(ExplorerMsg::Open(d.path().to_path_buf())));
+    let seq = app.explorer.seq;
+    let _ = app.update(listed(seq, d.path()));
+    assert!(!explorer::converts(&app));
+    let page = sda_core::pptx::extract(&song).unwrap().slides.remove(0);
+    let _ = app.update(e(ExplorerMsg::Pictured(
+        song.clone(),
+        Ok(Picture::Slide(Box::new(page))),
+    )));
+    assert!(!explorer::converts(&app));
     assert!(matches!(app.explorer.pictures[&song], Tile::Slide(_)));
     assert!(
         !app.explorer

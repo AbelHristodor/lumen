@@ -25,17 +25,34 @@ pub fn explorer_list(seq: u64, dir: PathBuf) -> Task<Msg> {
     )
 }
 
+/// Pick the start folder of the explorer and list it.
+pub fn explorer_start(seq: u64, saved: Option<PathBuf>) -> Task<Msg> {
+    Task::perform(blocking(move || start_folder(saved)), move |r| match r {
+        Ok(start) => Msg::Explorer(ExplorerMsg::Started(seq, start)),
+        Err(e) => Msg::Explorer(ExplorerMsg::Listed(seq, Err(e))),
+    })
+}
+
+/// The blocking part of `explorer_start`. A saved folder on a share that
+/// went offline can hang here, so it never runs on the UI thread.
+pub fn start_folder(saved: Option<PathBuf>) -> crate::msg::explorer::Start {
+    let home = sda_core::library::home_dir();
+    let (dir, gone) = sda_core::media::start_dir(saved.as_deref(), &home);
+    let listing = sda_core::media::list_dir(&dir).map_err(|e| e.to_string());
+    crate::msg::explorer::Start {
+        dir,
+        home,
+        gone,
+        listing,
+    }
+}
+
 /// Load the picture of one explorer tile. `conv` is given only while the
 /// tile holds the converter gate.
-pub fn explorer_picture(
-    path: PathBuf,
-    conv: Option<asis::Converter>,
-    cache: PathBuf,
-    ffmpeg: Option<PathBuf>,
-) -> Task<Msg> {
+pub fn explorer_picture(path: PathBuf, conv: Option<asis::Converter>, cache: PathBuf) -> Task<Msg> {
     let file = path.clone();
     Task::perform(
-        blocking(move || tile_picture(&file, conv.as_ref(), &cache, ffmpeg.as_deref())),
+        blocking(move || tile_picture(&file, conv.as_ref(), &cache)),
         move |r| Msg::Explorer(ExplorerMsg::Pictured(path, r.and_then(|inner| inner))),
     )
 }
@@ -47,15 +64,17 @@ pub fn tile_picture(
     path: &Path,
     conv: Option<&asis::Converter>,
     cache: &Path,
-    ffmpeg: Option<&Path>,
 ) -> Result<Picture, String> {
     use sda_core::media::Kind;
     let max = crate::state::explorer::TILE_PX;
     match sda_core::media::kind_of(path) {
         Some(Kind::Image) => decode_image(path, max).map(|l| Picture::Image(l.full)),
         Some(Kind::Video) => {
-            let ffmpeg = ffmpeg.ok_or("no ffmpeg")?;
-            sda_media::thumb(ffmpeg, path, max)
+            // Never download ffmpeg for a tile. The tile keeps its icon.
+            let Some(ffmpeg) = downloader::find_existing("ffmpeg") else {
+                return Ok(Picture::Icon);
+            };
+            sda_media::thumb(&ffmpeg, path, max)
                 .map(|(_, frame)| Picture::Image(Arc::new(frame)))
                 .map_err(|e| e.to_string())
         }
