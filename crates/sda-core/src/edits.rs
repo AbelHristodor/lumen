@@ -180,20 +180,26 @@ pub fn save(edits: &Path, lib: &Library, hymn: &Hymn, draft: &Draft) -> Result<(
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or_default();
+    // The reader collapses spaces and takes a missing number from the file
+    // name. The fix has the stem of its source, so both infer the same.
+    let norm = |t: Option<&str>| t.map(songtxt::normalize);
     let back = songtxt::extract_text(&text, stem)
-        .filter(|b| b.title == hymn.title && b.number == hymn.number)
+        .filter(|b| songtxt::normalize(&b.title) == songtxt::normalize(&hymn.title))
+        .filter(|b| {
+            hymn.number.is_none() || norm(b.number.as_deref()) == norm(hymn.number.as_deref())
+        })
         .ok_or(SaveError::Structure(0))?;
     // A slide with no box must read back as the hymn shows it now.
     let want: Vec<_> = (0..hymn.slides.len())
         .map(|i| match draft.box_of.get(i) {
             Some(Some(b)) => boxes.get(*b).map(|b| (b.label.clone(), b.text.clone())),
-            _ => Some((hymn.slides[i].label.clone(), hymn.slides[i].plain_text())),
+            _ => Some((hymn.slides[i].label.clone(), plain(&hymn.slides[i]))),
         })
         .collect();
     let got: Vec<_> = back
         .slides
         .iter()
-        .map(|s| Some((s.label.clone(), s.plain_text())))
+        .map(|s| Some((s.label.clone(), plain(s))))
         .collect();
     let count = want.len().max(got.len());
     if let Some(i) = (0..count).find(|&i| want.get(i) != got.get(i)) {
@@ -332,9 +338,14 @@ fn is_txt(path: &Path) -> bool {
 /// empty line.
 fn lines(text: &str) -> Vec<String> {
     text.lines()
-        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+        .map(songtxt::normalize)
         .filter(|l| !l.is_empty())
         .collect()
+}
+
+/// The text of a slide with its lines as the reader keeps them.
+fn plain(slide: &crate::model::Slide) -> String {
+    lines(&slide.plain_text()).join("\n")
 }
 
 /// The slide index of box `b`.

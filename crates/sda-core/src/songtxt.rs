@@ -91,7 +91,7 @@ pub fn parse(text: &str) -> Song {
     let mut blocks: Vec<Vec<String>> = Vec::new();
     let mut block: Vec<String> = Vec::new();
     for raw in text.lines() {
-        let line = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+        let line = normalize(raw);
         if line.is_empty() {
             if !block.is_empty() {
                 blocks.push(std::mem::take(&mut block));
@@ -185,8 +185,13 @@ pub fn is_mark(line: &str) -> bool {
 
 /// True when a line of `text` holds a chord that the reader drops.
 pub fn has_chords(text: &str) -> bool {
-    text.lines()
-        .any(|l| strip_chords(l) != l.split_whitespace().collect::<Vec<_>>().join(" "))
+    text.lines().any(|l| strip_chords(l) != normalize(l))
+}
+
+/// A line as the reader keeps it: no space at the ends and every run of
+/// white space, tabs and no break spaces too, made one space.
+pub fn normalize(line: &str) -> String {
+    line.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Write a song in the strict form: header, bracket labels, one blank line
@@ -387,7 +392,7 @@ fn strip_chords(line: &str) -> String {
         rest = &rest[open + len + 1..];
     }
     out.push_str(rest);
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
+    normalize(&out)
 }
 
 /// True for a chord name such as `G`, `Am7`, `F#sus4` or `D/F#`.

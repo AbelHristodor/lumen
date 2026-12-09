@@ -342,6 +342,39 @@ fn a_changed_title_or_number_in_the_draft_never_reaches_the_fix() {
     assert_eq!(back.title, h.title);
 }
 
+/// Save `h` with its first box changed, then load it again.
+fn save_and_load(d: &tempfile::TempDir, l: &Library, h: &Hymn) -> Vec<String> {
+    let edits_dir = d.path().join("edits");
+    fix_first_box(&edits_dir, l, h, "Cerul spune");
+    let draft = edits::load(&edits_dir, l, h).unwrap();
+    edits::boxes(&draft).into_iter().map(|b| b.text).collect()
+}
+
+#[test]
+fn a_title_with_spaces_the_reader_collapses_saves_and_loads() {
+    // A file name with no number becomes the title as it is. A tab is not
+    // allowed in a Windows file name.
+    let mut names = vec!["  Har  mare.txt", "Har\u{a0}mare.txt"];
+    if !cfg!(windows) {
+        names.push("Har\tmare.txt");
+    }
+    for name in names {
+        let (d, l, h) = text_lib(name, "a\nb\n\nc\n");
+        assert_eq!(h.number, None, "{name:?}");
+        assert_eq!(save_and_load(&d, &l, &h), ["Cerul spune", "c"], "{name:?}");
+    }
+}
+
+#[test]
+fn a_hymn_with_no_number_and_a_number_as_its_file_name_saves_and_loads() {
+    let (d, l, mut h) = text_lib("150.txt", "Title: Cerul\n\na\n\nb\n");
+    h.number = None;
+    assert_eq!(save_and_load(&d, &l, &h), ["Cerul spune", "b"]);
+    let fix = edits::fix_path(&d.path().join("edits"), &l, &h.path).unwrap();
+    let text = std::fs::read_to_string(fix).unwrap();
+    assert!(!text.contains("Number:"), "{text}");
+}
+
 #[test]
 fn a_fix_replaces_the_slides_and_keeps_the_source_path() {
     let (d, l, h) = song_lib();
