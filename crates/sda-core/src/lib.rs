@@ -2,6 +2,7 @@ pub mod asis;
 pub mod bible;
 pub mod deck;
 pub mod downloader;
+pub mod edits;
 pub mod fit;
 pub mod fold;
 pub mod history;

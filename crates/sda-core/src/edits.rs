@@ -1,0 +1,222 @@
+//! Local fixes of hymn texts. A downloaded hymnal is replaced on every
+//! update, so a fix never goes into the hymn file. It is a text song under
+//! the edits folder that wins over its source.
+
+use crate::hymnal::safe_code;
+use crate::library::Library;
+use crate::model::Hymn;
+use crate::songtxt::{self, Section, Song};
+use sha2::{Digest, Sha256};
+use std::path::{Component, Path, PathBuf};
+
+/// The editable text of one hymn. One box per lyric slide.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Draft {
+    /// The song the boxes are cut from. Title, number and labels stay.
+    pub song: Song,
+    /// For each slide of `Hymn.slides` the box that edits it. `None` for
+    /// a title slide the reader made.
+    pub box_of: Vec<Option<usize>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct EditBox {
+    pub label: Option<String>,
+    pub text: String,
+}
+
+/// Why a save was refused. The number is the index of the slide in
+/// `Hymn.slides`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SaveError {
+    Empty(usize),
+    /// A typed line reads back as a label, a header or a repeat mark.
+    Structure(usize),
+    Io(String),
+}
+
+impl std::fmt::Display for SaveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SaveError::Empty(i) => write!(f, "slide {i} is empty"),
+            SaveError::Structure(i) => {
+                write!(f, "slide {i} has a line the song format reads as a mark")
+            }
+            SaveError::Io(e) => f.write_str(e),
+        }
+    }
+}
+
+impl std::error::Error for SaveError {}
+
+/// Folder name of a library under the edits folder.
+pub fn key(lib: &Library) -> String {
+    match &lib.code {
+        Some(code) if safe_code(code) => code.clone(),
+        // Sha256 gives the same name on every run and every platform.
+        _ => {
+            let hash = Sha256::digest(lib.path.as_bytes());
+            let hex: String = hash[..8].iter().map(|b| format!("{b:02x}")).collect();
+            format!("folder-{hex}")
+        }
+    }
+}
+
+/// The fix file of `hymn`. `None` when the hymn is not under its library.
+pub fn fix_path(edits: &Path, lib: &Library, hymn: &Path) -> Option<PathBuf> {
+    let rel = hymn.strip_prefix(&lib.path).ok()?;
+    let plain = rel.components().all(|c| matches!(c, Component::Normal(_)));
+    if !plain || rel.as_os_str().is_empty() {
+        return None;
+    }
+    Some(edits.join(key(lib)).join(rel).with_extension("txt"))
+}
+
+/// The draft of `hymn`: from its fix when one exists, else from its source.
+pub fn load(edits: &Path, lib: &Library, hymn: &Hymn) -> anyhow::Result<Draft> {
+    let fix = fix_path(edits, lib, &hymn.path).filter(|p| p.exists());
+    let text_source = fix.as_deref().or(is_txt(&hymn.path).then_some(&*hymn.path));
+    let mut song = match text_source {
+        Some(path) => {
+            let mut song = songtxt::parse(&songtxt::decode(&std::fs::read(path)?));
+            // The reader shows a slide that repeats the title as the title slide.
+            if songtxt::repeats_title(&song, &hymn.title) {
+                song.sections[0].slides.remove(0);
+                song.sections.retain(|s| !s.slides.is_empty());
+            }
+            song
+        }
+        // A pptx: its first slide is the title slide.
+        None => Song {
+            sections: vec![Section {
+                label: None,
+                slides: hymn
+                    .slides
+                    .iter()
+                    .skip(1)
+                    .map(|s| lines(&s.plain_text()))
+                    .collect(),
+            }],
+            ..Song::default()
+        },
+    };
+    song.title = hymn.title.clone();
+    song.number = hymn.number.clone();
+    let count: usize = song.sections.iter().map(|s| s.slides.len()).sum();
+    let box_of = std::iter::once(None).chain((0..count).map(Some)).collect();
+    Ok(Draft { song, box_of })
+}
+
+pub fn boxes(draft: &Draft) -> Vec<EditBox> {
+    draft
+        .song
+        .sections
+        .iter()
+        .flat_map(|s| {
+            s.slides.iter().map(|lines| EditBox {
+                label: s.label.clone(),
+                text: lines.join("\n"),
+            })
+        })
+        .collect()
+}
+
+/// Put the texts of the boxes into the draft. Drops empty lines.
+pub fn apply(draft: &mut Draft, texts: &[String]) -> Result<(), SaveError> {
+    let new: Vec<Vec<String>> = (0..boxes(draft).len())
+        .map(|b| lines(texts.get(b).map_or("", String::as_str)))
+        .collect();
+    if let Some(b) = new.iter().position(Vec::is_empty) {
+        return Err(SaveError::Empty(slide_of(draft, b)));
+    }
+    let slides = draft
+        .song
+        .sections
+        .iter_mut()
+        .flat_map(|s| s.slides.iter_mut());
+    for (slide, lines) in slides.zip(new) {
+        *slide = lines;
+    }
+    Ok(())
+}
+
+/// Check by reading back, then write through a temp file and a rename.
+pub fn save(edits: &Path, lib: &Library, hymn: &Hymn, draft: &Draft) -> Result<(), SaveError> {
+    let path = fix_path(edits, lib, &hymn.path)
+        .ok_or_else(|| SaveError::Io(format!("{} is not in its library", hymn.path.display())))?;
+    let boxes = boxes(draft);
+    // A mark in the middle of a box reads as text today but turns into
+    // structure once an edit moves it to the top.
+    if let Some(b) = boxes
+        .iter()
+        .position(|b| b.text.lines().any(songtxt::is_mark))
+    {
+        return Err(SaveError::Structure(slide_of(draft, b)));
+    }
+    let text = songtxt::write(&draft.song);
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    let back = songtxt::extract_text(&text, stem).ok_or(SaveError::Structure(0))?;
+    // A slide with no box must read back as the hymn shows it now.
+    let want: Vec<_> = (0..hymn.slides.len())
+        .map(|i| match draft.box_of.get(i) {
+            Some(Some(b)) => boxes.get(*b).map(|b| (b.label.clone(), b.text.clone())),
+            _ => Some((hymn.slides[i].label.clone(), hymn.slides[i].plain_text())),
+        })
+        .collect();
+    let got: Vec<_> = back
+        .slides
+        .iter()
+        .map(|s| Some((s.label.clone(), s.plain_text())))
+        .collect();
+    let count = want.len().max(got.len());
+    if let Some(i) = (0..count).find(|&i| want.get(i) != got.get(i)) {
+        return Err(SaveError::Structure(i.min(want.len().saturating_sub(1))));
+    }
+    crate::store::text_save(&path, &text).map_err(|e| SaveError::Io(format!("{e:#}")))
+}
+
+/// Delete the fix. True when one existed.
+pub fn reset(edits: &Path, lib: &Library, hymn: &Path) -> std::io::Result<bool> {
+    let Some(path) = fix_path(edits, lib, hymn) else {
+        return Ok(false);
+    };
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// True when editing would lose something of the source. A text song
+/// with chords loses them, since the reader drops chords and the fix is
+/// written from what it read.
+pub fn lossy(hymn: &Hymn) -> bool {
+    is_txt(&hymn.path)
+        && std::fs::read(&hymn.path).is_ok_and(|b| songtxt::has_chords(&songtxt::decode(&b)))
+}
+
+fn is_txt(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("txt"))
+}
+
+/// The lines of a box as the reader stores them: spaces collapsed and no
+/// empty line.
+fn lines(text: &str) -> Vec<String> {
+    text.lines()
+        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|l| !l.is_empty())
+        .collect()
+}
+
+/// The slide index of box `b`.
+fn slide_of(draft: &Draft, b: usize) -> usize {
+    draft
+        .box_of
+        .iter()
+        .position(|x| *x == Some(b))
+        .unwrap_or(b + 1)
+}

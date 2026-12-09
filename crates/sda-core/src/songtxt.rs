@@ -160,17 +160,33 @@ pub fn parse(text: &str) -> Song {
     song.sections.retain(|s| !s.slides.is_empty());
 
     // A first slide that only repeats the title is a title slide.
-    let slides: usize = song.sections.iter().map(|s| s.slides.len()).sum();
-    let repeats_title = song.sections.first().is_some_and(|s| {
-        s.slides[0].len() == 1
-            && !song.title.is_empty()
-            && fold(&s.slides[0][0]) == fold(&song.title)
-    });
-    if repeats_title && slides > 1 {
+    if repeats_title(&song, &song.title) {
         song.sections[0].slides.remove(0);
         song.sections.retain(|s| !s.slides.is_empty());
     }
     song
+}
+
+/// True when the first slide only repeats `title` and another slide
+/// follows. The reader then makes it the title slide.
+pub fn repeats_title(song: &Song, title: &str) -> bool {
+    let total: usize = song.sections.iter().map(|s| s.slides.len()).sum();
+    let first = song.sections.first().and_then(|s| s.slides.first());
+    first.is_some_and(|f| f.len() == 1 && !title.is_empty() && fold(&f[0]) == fold(title))
+        && total > 1
+}
+
+/// True when `line` reads as a label at the top of a block, as a header
+/// line or as a repeat mark.
+pub fn is_mark(line: &str) -> bool {
+    let meta = |sep| key_value(line, sep).is_some_and(|(k, _)| META_KEYS.contains(&k.as_str()));
+    label(line, true).is_some() || meta(':') || meta('=') || repeat(line).is_some()
+}
+
+/// True when a line of `text` holds a chord that the reader drops.
+pub fn has_chords(text: &str) -> bool {
+    text.lines()
+        .any(|l| strip_chords(l) != l.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 /// Write a song in the strict form: header, bracket labels, one blank line
@@ -205,30 +221,29 @@ pub fn write(song: &Song) -> String {
 /// error.
 pub fn extract(path: &Path) -> anyhow::Result<ParsedSong> {
     let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
-    let song = parse(&decode(&bytes));
     let stem = path
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or_default();
-    let (stem_number, name) = split_stem(stem);
-    let first = song
-        .sections
-        .first()
-        .and_then(|s| s.slides.first())
-        .and_then(|lines| lines.first());
-    let Some(first) = first else {
+    let Some(parsed) = extract_text(&decode(&bytes), stem) else {
         anyhow::bail!("no lyrics in {}", path.display());
     };
+    Ok(parsed)
+}
+
+/// `extract` on text in memory. `stem` is the file name with no extension.
+/// `None` when the text has no lyric line.
+pub fn extract_text(text: &str, stem: &str) -> Option<ParsedSong> {
+    let song = parse(text);
+    let (stem_number, name) = split_stem(stem);
+    let first = song.sections.first()?.slides.first()?.first()?;
     let title = [song.title.as_str(), name, first.as_str()]
         .into_iter()
         .find(|t| !t.is_empty())
         .unwrap_or_default()
         .to_string();
     // A first slide that only repeats the title is the title slide.
-    let total: usize = song.sections.iter().map(|s| s.slides.len()).sum();
-    let first_slide = &song.sections[0].slides[0];
-    let repeats = first_slide.len() == 1 && fold(&first_slide[0]) == fold(&title);
-    let skip = usize::from(repeats && total > 1);
+    let skip = usize::from(repeats_title(&song, &title));
     let mut slides = vec![slide(std::slice::from_ref(&title), None)];
     let lyrics = song
         .sections
@@ -237,7 +252,7 @@ pub fn extract(path: &Path) -> anyhow::Result<ParsedSong> {
     for (lines, label) in lyrics.skip(skip) {
         slides.push(slide(lines, label.clone()));
     }
-    Ok(ParsedSong {
+    Some(ParsedSong {
         number: song.number.or(stem_number),
         title,
         slides,
@@ -332,11 +347,7 @@ fn label(line: &str, top: bool) -> Option<String> {
 /// `x2` to `x9` repeats the slide that many times.
 fn push_slide(sections: &mut Vec<Section>, slide: &mut Vec<String>) {
     let mut lines = std::mem::take(slide);
-    let times = lines
-        .last()
-        .and_then(|l| l.strip_prefix(['x', 'X']))
-        .and_then(|n| n.parse::<usize>().ok())
-        .filter(|n| (2..=9).contains(n));
+    let times = lines.last().and_then(|l| repeat(l));
     if times.is_some() {
         lines.pop();
     }
@@ -351,6 +362,13 @@ fn push_slide(sections: &mut Vec<Section>, slide: &mut Vec<String>) {
             section.slides.push(lines.clone());
         }
     }
+}
+
+/// The count of a repeat mark `x2` to `x9`.
+fn repeat(line: &str) -> Option<usize> {
+    line.strip_prefix(['x', 'X'])
+        .and_then(|n| n.parse::<usize>().ok())
+        .filter(|n| (2..=9).contains(n))
 }
 
 /// Remove chords in brackets such as `[G]` and `[D/F#]`. Other brackets
