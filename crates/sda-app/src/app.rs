@@ -297,6 +297,14 @@ impl App {
         view::shell::show(self)
     }
 
+    /// The editor window content. Tests render this.
+    pub fn view_editor(&self) -> Element<'_, Msg> {
+        match &self.editor {
+            Some(e) => view::editor::show(self, e),
+            None => iced::widget::Space::new().into(),
+        }
+    }
+
     pub fn subscription(&self) -> Subscription<Msg> {
         // The projector has no decorations, so a close request only comes
         // from the OS. The default `exit_on_close_request` lets Iced close

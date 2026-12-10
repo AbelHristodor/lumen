@@ -3,7 +3,7 @@
 
 use crate::app::App;
 use crate::msg::{EditorMsg, Msg};
-use iced::widget::text_editor;
+use iced::widget::{self, operation, text_editor};
 use iced::{Point, Size, Task, window};
 use sda_core::edits::{self, Draft};
 use std::path::{Path, PathBuf};
@@ -34,6 +34,33 @@ pub struct EditorState {
     pub ask: Option<Ask>,
     /// "Save or cancel the open edit first." until this instant.
     pub busy_until: Option<Instant>,
+}
+
+/// The letter keys for a language code. English and unknown codes get none.
+pub fn letters(lang: &str) -> &'static [char] {
+    match lang {
+        // Comma below forms. The cedilla forms are wrong for Romanian.
+        "ro" => &['ă', 'â', 'î', 'ș', 'ț', 'Ă', 'Â', 'Î', 'Ș', 'Ț', '’'],
+        "it" => &['à', 'è', 'é', 'ì', 'ò', 'ù', 'À', 'È', 'É', 'Ì', 'Ò', 'Ù'],
+        _ => &[],
+    }
+}
+
+/// The language of the hymnal: its code before `_`, else the app language.
+pub fn language(app: &App, e: &EditorState) -> String {
+    let hymn = app.core.searcher.as_ref().and_then(|s| s.hymn_at(&e.hymn));
+    let code = hymn
+        .and_then(|h| app.core.cfg.libraries.iter().find(|l| l.name == h.library))
+        .and_then(|l| l.code.as_deref());
+    match code {
+        Some(c) => c.split('_').next().unwrap_or(c).to_string(),
+        None => app.core.language.code().to_string(),
+    }
+}
+
+/// The widget id of box `i`.
+pub fn box_id(i: usize) -> widget::Id {
+    widget::Id::from(format!("editor_box_{i}"))
 }
 
 pub fn dirty(e: &EditorState) -> bool {
@@ -110,10 +137,30 @@ pub fn update(app: &mut App, msg: EditorMsg) -> Task<Msg> {
         // The question stays so a worked save closes through `close` and
         // quits after `Ask::Quit`. A failed save keeps the editor open.
         EditorMsg::SaveAndClose => return update(app, EditorMsg::Save),
+        // A press outside a focused `text_editor` unfocuses it and leaves
+        // its cursor in the content. So the letter goes in at that cursor
+        // and a focus operation gives the box its focus back.
+        EditorMsg::Letter(c) => {
+            if let Some(e) = &mut app.editor
+                && let Some(b) = e.boxes.get_mut(e.focus)
+            {
+                b.perform(text_editor::Action::Edit(text_editor::Edit::Insert(c)));
+                return operation::focus(box_id(e.focus));
+            }
+        }
+        // `text_editor` types no tab, a tab is a control character.
+        EditorMsg::Focus(forward) => {
+            if let Some(e) = &mut app.editor
+                && !e.boxes.is_empty()
+            {
+                let n = e.boxes.len();
+                let step = if forward { 1 } else { n - 1 };
+                e.focus = (e.focus + step) % n;
+                return operation::focus(box_id(e.focus));
+            }
+        }
         // Later tasks own these.
-        EditorMsg::Letter(_)
-        | EditorMsg::Focus(_)
-        | EditorMsg::Save
+        EditorMsg::Save
         | EditorMsg::Saved(_)
         | EditorMsg::ResetAsk
         | EditorMsg::Reset
@@ -169,6 +216,7 @@ fn open_hymn(app: &mut App, path: &Path, slide: usize) -> Task<Msg> {
             (id, open.discard())
         }
     };
+    let task = task.chain(operation::focus(box_id(focus)));
     app.editor = Some(EditorState {
         window,
         hymn: path.to_path_buf(),

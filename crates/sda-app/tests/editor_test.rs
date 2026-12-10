@@ -1,6 +1,7 @@
 use iced::keyboard::key::Named;
 use iced::widget::text_editor;
 use iced::{Event, event, keyboard, mouse, window};
+use iced_test::Simulator;
 use sda_app::msg::{BibleMsg, EditorMsg, ProgramMsg};
 use sda_app::state::editor::{self, Ask};
 use sda_app::{App, Msg, Tab, shortcuts};
@@ -65,6 +66,12 @@ fn type_in_box(app: &mut App, i: usize, s: &str) {
         let edit = text_editor::Action::Edit(text_editor::Edit::Insert(c));
         let _ = app.update(ed(EditorMsg::Edit(i, edit)));
     }
+}
+
+fn clear_box(app: &mut App, i: usize) {
+    let _ = app.update(ed(EditorMsg::Edit(i, text_editor::Action::SelectAll)));
+    let del = text_editor::Action::Edit(text_editor::Edit::Backspace);
+    let _ = app.update(ed(EditorMsg::Edit(i, del)));
 }
 
 fn key(k: keyboard::Key, m: keyboard::Modifiers) -> Event {
@@ -427,4 +434,93 @@ fn a_close_request_of_each_window_reaches_the_editor() {
     let id = app.editor.as_ref().unwrap().window;
     let _ = app.update(Msg::CloseRequested(id));
     assert!(app.editor.is_none());
+}
+
+#[test]
+fn the_letters_follow_the_language_of_the_hymnal() {
+    assert_eq!(
+        editor::letters("ro"),
+        ['ă', 'â', 'î', 'ș', 'ț', 'Ă', 'Â', 'Î', 'Ș', 'Ț', '’']
+    );
+    assert_eq!(
+        editor::letters("it"),
+        ['à', 'è', 'é', 'ì', 'ò', 'ù', 'À', 'È', 'É', 'Ì', 'Ò', 'Ù']
+    );
+    assert!(editor::letters("en").is_empty());
+    assert!(editor::letters("xx").is_empty());
+}
+
+#[test]
+fn the_romanian_row_uses_the_comma_forms() {
+    let row = editor::letters("ro");
+    assert!(row.contains(&'\u{0219}') && row.contains(&'\u{021B}'));
+    assert!(
+        !row.contains(&'\u{015F}') && !row.contains(&'\u{0163}'),
+        "no cedilla forms"
+    );
+}
+
+#[test]
+fn a_letter_goes_into_the_box_that_had_the_focus_last() {
+    let (_d, mut app) = opened();
+    type_in_box(&mut app, 1, "a");
+    let _ = app.update(ed(EditorMsg::Letter('ș')));
+    let e = app.editor.as_ref().unwrap();
+    assert!(e.boxes[1].text().starts_with("aș"));
+    assert_eq!(e.boxes[0].text().trim_end(), e.clean[0]);
+    assert_eq!(e.focus, 1);
+}
+
+#[test]
+fn the_editor_shows_one_box_per_slide_with_captions_and_the_changed_mark() {
+    let (_d, mut app) = opened();
+    let s = app.core.strings.clone();
+    {
+        let mut ui = Simulator::new(app.view_editor());
+        assert!(ui.find(s.editor_hymn_title.as_str()).is_ok());
+        assert!(ui.find(s.editor_unsaved.as_str()).is_err());
+    }
+    type_in_box(&mut app, 0, "x");
+    let mut ui = Simulator::new(app.view_editor());
+    assert!(ui.find(s.editor_unsaved.as_str()).is_ok());
+    assert!(ui.find(s.editor_changed.as_str()).is_ok());
+}
+
+#[test]
+fn an_empty_box_turns_save_off_and_says_why() {
+    let (_d, mut app) = opened();
+    clear_box(&mut app, 0);
+    let s = app.core.strings.clone();
+    let mut ui = Simulator::new(app.view_editor());
+    assert!(ui.find(s.editor_empty_slide.as_str()).is_ok());
+    let _ = ui.click(s.save.as_str());
+    assert!(
+        ui.into_messages()
+            .all(|m| !matches!(m, Msg::Editor(EditorMsg::Save)))
+    );
+}
+
+#[test]
+fn tab_moves_to_the_next_box_and_never_types() {
+    let (_d, mut app) = opened();
+    let _ = app.update(ed(EditorMsg::Focus(true)));
+    let e = app.editor.as_ref().unwrap();
+    assert_eq!(e.focus, 1);
+    assert!(!editor::dirty(e));
+}
+
+#[test]
+fn a_romanian_hymnal_shows_the_romanian_letters_and_a_user_folder_follows_the_app() {
+    let (_d, mut app) = opened();
+    {
+        let e = app.editor.as_ref().unwrap();
+        assert_eq!(editor::language(&app, e), "en");
+        let mut ui = Simulator::new(app.view_editor());
+        assert!(ui.find("ș").is_err());
+    }
+    app.core.cfg.libraries[0].code = Some("ro_imnuri".into());
+    let e = app.editor.as_ref().unwrap();
+    assert_eq!(editor::language(&app, e), "ro");
+    let mut ui = Simulator::new(app.view_editor());
+    assert!(ui.find("ș").is_ok());
 }

@@ -417,7 +417,7 @@ fn key_label(s: &Shortcut) -> String {
     }
 }
 
-fn cmd_label() -> &'static str {
+pub(crate) fn cmd_label() -> &'static str {
     if cfg!(target_os = "macos") {
         "⌘"
     } else {
