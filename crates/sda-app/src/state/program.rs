@@ -10,7 +10,7 @@ use sda_core::deck::{Deck, Item};
 use sda_core::media::{self, Kind};
 use sda_core::model::Hymn;
 use sda_core::present::{Presentation, Source};
-use sda_core::program::{self as saved, Point, Program, Screen};
+use sda_core::program::{self as saved, Look, Point, Program, Screen};
 use sda_core::resolve::{ResolvedSlide, SlideContent, resolve};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -423,11 +423,11 @@ fn selected_path(app: &App) -> Option<PathBuf> {
 
 /// The row title: the file name, the hymn number and title, or the
 /// Bible reference.
-pub fn title(_app: &App, item: &Item) -> String {
-    point_title(&item.point)
+pub fn title(app: &App, item: &Item) -> String {
+    point_title(&app.core.strings, &item.point)
 }
 
-fn point_title(point: &Point) -> String {
+fn point_title(s: &sda_core::i18n::Strings, point: &Point) -> String {
     match point {
         Point::File { path, .. } => path
             .file_name()
@@ -446,7 +446,10 @@ fn point_title(point: &Point) -> String {
             &point_reference(*book, *chapter, verses),
             super::bible::version_language(version),
         ),
-        Point::Text { .. } => point.text_title().unwrap_or_default().to_string(),
+        Point::Text { .. } => point
+            .text_title()
+            .unwrap_or(&s.text_editor_title)
+            .to_string(),
     }
 }
 
@@ -538,6 +541,7 @@ pub fn load(app: &mut App) {
     v.deck = Deck::from_points(v.programs[v.open].points.clone(), v.deck.next_id());
     v.queue.extend(v.deck.ids());
     refresh_files(app);
+    refresh_texts(app);
 }
 
 /// Open program `index`. The live point and the music keep playing.
@@ -575,6 +579,7 @@ pub fn open_program(app: &mut App, index: usize) -> Task<Msg> {
     app.core.save_cfg();
     refresh_files(app);
     refresh_hymns(app);
+    refresh_texts(app);
     let bibles = refresh_bibles(app);
     Task::batch([bibles, load_next(app)])
 }
@@ -629,6 +634,31 @@ pub fn refresh_hymns(app: &mut App) {
     }
     if moved {
         save_open(app);
+    }
+}
+
+/// Give each text point its one slide, or none while it has no text, and
+/// warn on its row when its picture is gone.
+pub fn refresh_texts(app: &mut App) {
+    let warn = app.core.strings.picture_missing_row.clone();
+    for id in app.program.deck.ids() {
+        let Some(item) = app.program.deck.item_mut(id) else {
+            continue;
+        };
+        let Point::Text { title, body, look } = &item.point else {
+            continue;
+        };
+        let empty = title.text.trim().is_empty() && body.text.trim().is_empty();
+        item.slides = if empty {
+            Vec::new()
+        } else {
+            vec![SlideContent::Text {
+                title: title.clone(),
+                body: body.clone(),
+            }]
+        };
+        let gone = matches!(look, Look::Picture { path } if !path.exists());
+        item.note = gone.then(|| warn.clone());
     }
 }
 
@@ -841,8 +871,7 @@ pub fn kind_word(s: &sda_core::i18n::Strings, point: &Point) -> String {
             Kind::Audio => s.program_kind_sound.clone(),
             Kind::Pptx => s.program_kind_pptx.clone(),
         },
-        // Task 4 gives it its word.
-        Point::Text { .. } => String::new(),
+        Point::Text { .. } => s.program_kind_text.clone(),
     }
 }
 
@@ -999,6 +1028,7 @@ pub fn add_points(app: &mut App, points: Vec<Point>) -> Task<Msg> {
         }
     });
     refresh_hymns(app);
+    refresh_texts(app);
     let bibles = refresh_bibles(app);
     let v = &mut app.program;
     v.confirm_clear = false;
@@ -1460,7 +1490,7 @@ fn remove(app: &mut App, i: usize) -> Task<Msg> {
     let toast = show_toast(
         app,
         ToastKind::Removed,
-        point_title(&item.point),
+        point_title(&app.core.strings, &item.point),
         TOAST_SECS,
     );
     let done = removed(app, i, item);
@@ -1522,6 +1552,7 @@ fn undo(app: &mut App) -> Task<Msg> {
     v.confirm_clear = false;
     v.queue.push_back(id);
     refresh_hymns(app);
+    refresh_texts(app);
     let bibles = refresh_bibles(app);
     let selected = select(app, at);
     Task::batch([bibles, selected, load_next(app)])
@@ -2220,6 +2251,8 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             return go_live(app, i);
         }
         ProgramMsg::GoLiveAt(i) => return go_live(app, i),
+        // shortcut: the editor of a text slide comes with Task 6, until then Edit does nothing.
+        ProgramMsg::EditPoint(_) => {}
         ProgramMsg::Screen(choice) => {
             let Some(id) = v
                 .selected

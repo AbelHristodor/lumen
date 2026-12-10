@@ -20,7 +20,7 @@ use iced::{Alignment, ContentFit, Element, Fill, Length};
 use sda_core::deck::Item;
 use sda_core::i18n::Strings;
 use sda_core::media::{self, Kind, format_time};
-use sda_core::program::{Point, Screen};
+use sda_core::program::{Look, Point, Screen};
 use sda_media::State;
 
 /// The LIVE tag on a page tile.
@@ -630,7 +630,7 @@ fn kind_icon(point: &Point) -> Icon {
         Point::Hymn { .. } => Icon::Music,
         Point::Bible { .. } => Icon::BookOpen,
         Point::File { kind, .. } => file_icon(*kind),
-        Point::Text { .. } => Icon::Pencil,
+        Point::Text { .. } => Icon::Type,
     }
 }
 
@@ -1111,6 +1111,8 @@ fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item, live: Option<usize>) -> 
         (missing_why(s, &item.point).to_string(), pal.warning)
     } else if needs {
         (s.program_needs_converter.clone(), pal.warning)
+    } else if let (Point::Text { .. }, Some(n)) = (&item.point, &item.note) {
+        (n.clone(), pal.warning)
     } else if let Some(e) = item.error.as_ref().or(item.note.as_ref()) {
         (e.clone(), pal.danger)
     } else {
@@ -1236,7 +1238,11 @@ fn second_line(app: &App, item: &Item) -> String {
             }
             Kind::Pptx => vec![pages_label(s, item.slides.len())],
         },
-        Point::Text { .. } => vec![],
+        Point::Text { look, .. } => vec![Some(match look {
+            Look::LiveTheme => s.bg_live_theme.clone(),
+            Look::Theme { name } => name.clone(),
+            Look::Picture { .. } => s.bg_picture.clone(),
+        })],
     };
     std::iter::once(program::kind_word(s, &item.point))
         .chain(facts.into_iter().flatten())
@@ -1414,6 +1420,14 @@ fn actions<'a>(
         .style(ui_theme::outline_button)
         .on_press_maybe(item.map(|_| p(ProgramMsg::RemoveSelected)));
     let mut r = row![go_live, remove].spacing(8).align_y(Alignment::Center);
+    if let (Some(Point::Text { .. }), Some(i)) = (item.map(|i| &i.point), v.selected) {
+        let edit = button(body(Some((Icon::Pencil, 14.0)), &s.edit, 14.0, false, None))
+            .height(CTRL_H)
+            .padding([0, 14])
+            .style(ui_theme::outline_button)
+            .on_press(p(ProgramMsg::EditPoint(i)));
+        r = r.push(edit);
+    }
     if !narrow {
         r = r.push(space::horizontal());
     }

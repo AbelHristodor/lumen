@@ -44,6 +44,8 @@ pub enum Icon {
     Folder,
     ArrowUp,
     RotateCw,
+    Type,
+    Bold,
 }
 
 impl Icon {
@@ -84,6 +86,8 @@ impl Icon {
             Icon::Folder => 0xe0d7,
             Icon::ArrowUp => 0xe04a,
             Icon::RotateCw => 0xe149,
+            Icon::Type => 0xe198,
+            Icon::Bold => 0xe05d,
         };
         char::from_u32(c).expect("private use codepoint")
     }
@@ -155,6 +159,8 @@ mod tests {
             Folder,
             ArrowUp,
             RotateCw,
+            Type,
+            Bold,
         ] {
             assert!(cmap.map(i.codepoint()).is_some(), "{i:?} has no glyph");
         }

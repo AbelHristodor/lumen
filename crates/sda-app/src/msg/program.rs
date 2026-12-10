@@ -51,6 +51,8 @@ pub enum ProgramMsg {
     Clear,
     /// Put this item live as its own presentation.
     GoLiveAt(usize),
+    /// Open the text point on this row in the editor.
+    EditPoint(usize),
     /// The decoded image of the item with this id.
     ImageLoaded(u64, Result<LoadedImage, String>),
     /// Duration and one frame of the video with this id. A sound has no frame.
