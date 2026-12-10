@@ -1,7 +1,7 @@
 use iced::keyboard::key::Named;
 use iced::widget::text_editor;
 use iced::{Event, event, keyboard, mouse, window};
-use iced_test::Simulator;
+use iced_test::{Simulator, selector};
 use sda_app::msg::{BibleMsg, EditorMsg, ProgramMsg};
 use sda_app::state::editor::{self, Ask};
 use sda_app::{App, Msg, Tab, shortcuts, workers};
@@ -481,6 +481,17 @@ fn the_editor_shows_one_box_per_slide_with_captions_and_the_changed_mark() {
         let mut ui = Simulator::new(app.view_editor());
         assert!(ui.find(s.editor_hymn_title.as_str()).is_ok());
         assert!(ui.find(s.editor_unsaved.as_str()).is_err());
+        // Hymn 700 has a title slide, then Verse 1 and Chorus.
+        for caption in ["1 · VERSE 1", "2 · CHORUS"] {
+            assert!(ui.find(caption).is_ok(), "caption {caption}");
+        }
+        for i in 0..2 {
+            assert!(ui.find(selector::id(editor::box_id(i))).is_ok(), "box {i}");
+        }
+        assert!(
+            ui.find(selector::id(editor::box_id(2))).is_err(),
+            "no box 2"
+        );
     }
     type_in_box(&mut app, 0, "x");
     let mut ui = Simulator::new(app.view_editor());
