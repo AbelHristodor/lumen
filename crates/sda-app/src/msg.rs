@@ -122,6 +122,9 @@ pub enum Msg {
     PreviewSlide(usize),
     GoLive,
     GoLiveAt(usize),
+    /// Open the editor on the selected hymn at this slide. The right click
+    /// on a thumbnail and the Edit button.
+    EditHymn(usize),
     /// Add what the current tab previews to the program.
     AddToProgram,
     FocusSearch,

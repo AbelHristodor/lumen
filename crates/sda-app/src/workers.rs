@@ -2,7 +2,9 @@
 //! core call on a tokio blocking thread and ends in exactly one `Msg`.
 
 use crate::msg::explorer::Picture;
-use crate::msg::{BackgroundAsset, BgTarget, ExplorerMsg, Handoff, HymnalsMsg, Msg, SettingsMsg};
+use crate::msg::{
+    BackgroundAsset, BgTarget, EditorMsg, ExplorerMsg, Handoff, HymnalsMsg, Msg, SettingsMsg,
+};
 use crate::state::core::Core;
 use crate::state::live::LiveState;
 use iced::Task;
@@ -112,7 +114,7 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 
 /// The one way a worker builds a searcher. It lays the local fixes over
 /// the hymns after the index cache is written.
-fn searcher(
+pub fn searcher(
     mut hymns: Vec<sda_core::model::Hymn>,
     libraries: &[sda_core::library::Library],
     edits: &Path,
@@ -249,6 +251,33 @@ pub fn reindex(core: &mut Core) -> Task<Msg> {
     Task::perform(
         blocking(move || searcher(refresh::index_enabled(&cfg, false), &cfg.libraries, &edits)),
         move |r| Msg::Reindexed(generation, r),
+    )
+}
+
+/// Write the fix of `hymn` under the edits folder.
+pub fn editor_save(
+    edits: PathBuf,
+    lib: sda_core::library::Library,
+    hymn: sda_core::model::Hymn,
+    draft: sda_core::edits::Draft,
+) -> Task<Msg> {
+    Task::perform(
+        blocking(move || {
+            sda_core::edits::save(&edits, &lib, &hymn, &draft).map_err(|e| e.to_string())
+        }),
+        |r| Msg::Editor(EditorMsg::Saved(r.and_then(|inner| inner))),
+    )
+}
+
+/// Delete the fix of the hymn at `hymn`.
+pub fn editor_reset(edits: PathBuf, lib: sda_core::library::Library, hymn: PathBuf) -> Task<Msg> {
+    Task::perform(
+        blocking(move || {
+            sda_core::edits::reset(&edits, &lib, &hymn)
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }),
+        |r| Msg::Editor(EditorMsg::ResetDone(r.and_then(|inner| inner))),
     )
 }
 

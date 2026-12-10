@@ -3,9 +3,13 @@
 
 use crate::app::App;
 use crate::msg::{EditorMsg, Msg};
-use iced::widget::{self, operation, text_editor};
+use crate::state::program;
+use crate::workers;
+use iced::widget::{self, operation, scrollable::RelativeOffset, text_editor};
 use iced::{Point, Size, Task, window};
 use sda_core::edits::{self, Draft};
+use sda_core::library::Library;
+use sda_core::model::Hymn;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -61,6 +65,20 @@ pub fn language(app: &App, e: &EditorState) -> String {
 /// The widget id of box `i`.
 pub fn box_id(i: usize) -> widget::Id {
     widget::Id::from(format!("editor_box_{i}"))
+}
+
+/// The widget id of the scrollable that holds the boxes.
+pub fn boxes_scroll_id() -> widget::Id {
+    widget::Id::new("editor_boxes")
+}
+
+/// The relative scroll of box `focus` of `n`. Boxes differ in height, so
+/// it is close, not exact.
+pub fn scroll_y(focus: usize, n: usize) -> f32 {
+    if n < 2 {
+        return 0.0;
+    }
+    focus.min(n - 1) as f32 / (n - 1) as f32
 }
 
 pub fn dirty(e: &EditorState) -> bool {
@@ -123,6 +141,10 @@ pub fn update(app: &mut App, msg: EditorMsg) -> Task<Msg> {
             if let Some(e) = &mut app.editor
                 && let Some(b) = e.boxes.get_mut(i)
             {
+                // The save error stays until the next edit.
+                if action.is_edit() {
+                    e.error = None;
+                }
                 b.perform(action);
                 e.focus = i;
             }
@@ -145,6 +167,7 @@ pub fn update(app: &mut App, msg: EditorMsg) -> Task<Msg> {
                 && let Some(b) = e.boxes.get_mut(e.focus)
             {
                 b.perform(text_editor::Action::Edit(text_editor::Edit::Insert(c)));
+                e.error = None;
                 return operation::focus(box_id(e.focus));
             }
         }
@@ -159,14 +182,123 @@ pub fn update(app: &mut App, msg: EditorMsg) -> Task<Msg> {
                 return operation::focus(box_id(e.focus));
             }
         }
-        // Later tasks own these.
-        EditorMsg::Save
-        | EditorMsg::Saved(_)
-        | EditorMsg::ResetAsk
-        | EditorMsg::Reset
-        | EditorMsg::ResetDone(_) => {}
+        EditorMsg::Save => return save(app),
+        EditorMsg::Saved(r) => {
+            let fmt = app.core.strings.saved_toast_fmt.clone();
+            return done(app, r, &fmt);
+        }
+        EditorMsg::ResetAsk => {
+            let fixed = app.editor.as_ref().is_some_and(|e| {
+                app.core
+                    .searcher
+                    .as_ref()
+                    .is_some_and(|s| s.is_edited(&e.hymn))
+            });
+            if let Some(e) = &mut app.editor
+                && fixed
+                && !e.saving
+            {
+                e.ask = Some(Ask::Reset);
+            }
+        }
+        EditorMsg::Reset => return reset(app),
+        EditorMsg::ResetDone(r) => {
+            let fmt = app.core.strings.restored_toast_fmt.clone();
+            return done(app, r, &fmt);
+        }
     }
     Task::none()
+}
+
+/// The hymn of the editor and its library, as the workers need them.
+fn source(app: &App, path: &Path) -> Option<(Hymn, Library)> {
+    let hymn = app.core.searcher.as_ref()?.hymn_at(path)?;
+    let lib = app
+        .core
+        .cfg
+        .libraries
+        .iter()
+        .find(|l| l.name == hymn.library)?;
+    Some((hymn.clone(), lib.clone()))
+}
+
+fn save(app: &mut App) -> Task<Msg> {
+    let Some(e) = &app.editor else {
+        return Task::none();
+    };
+    if e.saving || !dirty(e) {
+        return Task::none();
+    }
+    let found = source(app, &e.hymn);
+    let edits_dir = app.core.paths.edits_dir.clone();
+    let Some(e) = &mut app.editor else {
+        return Task::none();
+    };
+    let Some((hymn, lib)) = found else {
+        e.error = Some(format!("{} is not indexed", e.hymn.display()));
+        return Task::none();
+    };
+    let texts: Vec<String> = e.boxes.iter().map(text_editor::Content::text).collect();
+    if let Err(err) = edits::apply(&mut e.draft, &texts) {
+        e.error = Some(err.to_string());
+        return Task::none();
+    }
+    e.saving = true;
+    e.error = None;
+    workers::editor_save(edits_dir, lib, hymn, e.draft.clone())
+}
+
+fn reset(app: &mut App) -> Task<Msg> {
+    let Some(e) = &app.editor else {
+        return Task::none();
+    };
+    if e.saving {
+        return Task::none();
+    }
+    let found = source(app, &e.hymn);
+    let edits_dir = app.core.paths.edits_dir.clone();
+    let Some(e) = &mut app.editor else {
+        return Task::none();
+    };
+    e.ask = None;
+    let Some((_, lib)) = found else {
+        e.error = Some(format!("{} is not indexed", e.hymn.display()));
+        return Task::none();
+    };
+    e.saving = true;
+    e.error = None;
+    workers::editor_reset(edits_dir, lib, e.hymn.clone())
+}
+
+/// A save or a reset landed. A worked one closes the editor, shows `toast`
+/// in the top bar and reindexes so the fix shows everywhere.
+fn done(app: &mut App, r: Result<(), String>, toast: &str) -> Task<Msg> {
+    let Some(e) = &mut app.editor else {
+        return Task::none();
+    };
+    e.saving = false;
+    if let Err(err) = r {
+        // A failed save after the quit question keeps Lumen open, so the
+        // footer drops the question and shows the error.
+        e.ask = None;
+        e.error = Some(err);
+        return Task::none();
+    }
+    let name = app
+        .core
+        .searcher
+        .as_ref()
+        .and_then(|s| s.hymn_at(&e.hymn))
+        .map(|h| h.number.clone().unwrap_or_else(|| h.title.clone()))
+        .unwrap_or_default();
+    let chip = program::show_toast(
+        app,
+        program::ToastKind::Added,
+        toast.replace("{}", &name),
+        program::ADDED_TOAST_SECS,
+    );
+    let reindex = workers::reindex(&mut app.core);
+    Task::batch([chip, reindex, close(app)])
 }
 
 fn open_hymn(app: &mut App, path: &Path, slide: usize) -> Task<Msg> {
@@ -216,7 +348,16 @@ fn open_hymn(app: &mut App, path: &Path, slide: usize) -> Task<Msg> {
             (id, open.discard())
         }
     };
-    let task = task.chain(operation::focus(box_id(focus)));
+    let n = boxes.len();
+    let task = task
+        .chain(operation::focus(box_id(focus)))
+        .chain(operation::snap_to(
+            boxes_scroll_id(),
+            RelativeOffset {
+                x: 0.0,
+                y: scroll_y(focus, n),
+            },
+        ));
     app.editor = Some(EditorState {
         window,
         hymn: path.to_path_buf(),

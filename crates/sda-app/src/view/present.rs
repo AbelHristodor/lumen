@@ -17,8 +17,8 @@ use crate::widgets::hint::labeled;
 use crate::widgets::icon::{self, Icon};
 use crate::widgets::scene_view::{key, scene_view};
 use iced::widget::{
-    Id, button, column, container, opaque, responsive, row, scrollable, space, stack, text,
-    text_input, toggler, tooltip,
+    Id, button, column, container, mouse_area, opaque, responsive, row, scrollable, space, stack,
+    text, text_input, toggler, tooltip,
 };
 use iced::{Alignment, Element, Fill, Shrink, Size};
 use sda_core::model::Hymn;
@@ -126,6 +126,7 @@ fn search_panel(app: &App) -> Element<'_, Msg> {
                 tag,
                 pos,
                 &app.core.strings.program_add_to,
+                edited(app, hymn).then_some(app.core.strings.edited_tip.as_str()),
             ));
         }
     }
@@ -144,6 +145,14 @@ fn search_panel(app: &App) -> Element<'_, Msg> {
         .into()
 }
 
+/// True when the hymn has a saved fix.
+fn edited(app: &App, hymn: &Hymn) -> bool {
+    app.core
+        .searcher
+        .as_ref()
+        .is_some_and(|s| s.is_edited(&hymn.path))
+}
+
 fn hymn_at(app: &App, pos: usize) -> Option<&Hymn> {
     let idx = *app.present.hits.get(pos)?;
     app.core.searcher.as_ref()?.entry(idx)
@@ -155,6 +164,8 @@ fn hymn_row<'a>(
     tag: Option<&'a str>,
     pos: usize,
     add_label: &'a str,
+    // The tooltip of the pencil, given when the hymn has a fix.
+    edited_tip: Option<&'a str>,
 ) -> Element<'a, Msg> {
     let number = text(hymn.number.clone().unwrap_or_default())
         .size(15)
@@ -173,6 +184,16 @@ fn hymn_row<'a>(
         .spacing(10)
         .height(Fill)
         .align_y(Alignment::Center);
+    if let Some(tip) = edited_tip {
+        let pencil = icon::icon(Icon::Pencil, 12.0).color(ui_theme::palette().muted);
+        line = line.push(tooltip(
+            pencil,
+            container(text(tip).size(12))
+                .padding(6)
+                .style(ui_theme::card),
+            tooltip::Position::Top,
+        ));
+    }
     if let Some(tag) = tag {
         line = line.push(
             container(
@@ -263,6 +284,13 @@ fn preview_head(app: &App) -> Element<'_, Msg> {
     let mut head = row![ui_theme::section_label(&s.preview)]
         .spacing(10)
         .align_y(Alignment::Center);
+    if st::selected_hymn(app).is_some_and(|(_, h)| edited(app, h)) {
+        head = head.push(
+            container(text(&s.edited_tag).size(10).font(ui_theme::BOLD))
+                .padding([3, 6])
+                .style(ui_theme::source_tag),
+        );
+    }
     if st::live_is_selected(app) {
         let live = &app.live.present;
         head = head.push(if live.blank {
@@ -371,12 +399,15 @@ fn thumbs(app: &App) -> Element<'_, Msg> {
                 .align_y(Alignment::Start),
         ];
         strip = strip.push(
-            button(tile)
-                .width(THUMB.0 + 2.0 * THUMB_PAD)
-                .height(THUMB.1 + 2.0 * THUMB_PAD)
-                .padding(THUMB_PAD)
-                .style(ui_theme::tile(i == p.preview_slide, live))
-                .on_press(Msg::PreviewSlide(i)),
+            mouse_area(
+                button(tile)
+                    .width(THUMB.0 + 2.0 * THUMB_PAD)
+                    .height(THUMB.1 + 2.0 * THUMB_PAD)
+                    .padding(THUMB_PAD)
+                    .style(ui_theme::tile(i == p.preview_slide, live))
+                    .on_press(Msg::PreviewSlide(i)),
+            )
+            .on_right_press(Msg::EditHymn(i)),
         );
     }
     if count > MAX_THUMBS {
@@ -423,7 +454,14 @@ fn actions(app: &App) -> Element<'_, Msg> {
     .padding([0, 14])
     .style(ui_theme::outline_button)
     .on_press_maybe(selected.map(|_| Msg::AddToProgram));
-    let mut actions = row![go_live, add].spacing(8).align_y(Alignment::Center);
+    let edit = button(button_body(Some(Icon::Pencil), &s.edit, None))
+        .height(36)
+        .padding([0, 14])
+        .style(ui_theme::outline_button)
+        .on_press_maybe(selected.map(|_| Msg::EditHymn(p.preview_slide)));
+    let mut actions = row![go_live, add, edit]
+        .spacing(8)
+        .align_y(Alignment::Center);
     if p.as_is_busy {
         actions = actions.push(
             container(text(&s.status_rendering).size(12))

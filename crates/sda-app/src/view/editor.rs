@@ -29,7 +29,12 @@ pub fn show<'a>(app: &'a App, e: &'a EditorState) -> Element<'a, Msg> {
         body = body.push(part);
     }
     let body = body
-        .push(scrollable(boxes(app, e)).height(Fill).spacing(6))
+        .push(
+            scrollable(boxes(app, e))
+                .id(st::boxes_scroll_id())
+                .height(Fill)
+                .spacing(6),
+        )
         .push(rule::horizontal(1).style(ui_theme::divider))
         .push(footer(app, e));
     container(container(body).max_width(600))

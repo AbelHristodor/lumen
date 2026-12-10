@@ -385,6 +385,33 @@ pub fn record_hymn(app: &mut App, hymn: &Hymn) {
     app.core.save_history();
 }
 
+/// Swap the live styled slides of a hymn for the ones of the searcher, at
+/// the same slide and with no transition. Original pages stay as they are,
+/// and so does a hymn whose slide count changed.
+pub fn refresh_live(app: &mut App) {
+    let Source::Hymn(path) = &app.live.present.source else {
+        return;
+    };
+    let Some(hymn) = app.core.searcher.as_ref().and_then(|s| s.hymn_at(path)) else {
+        return;
+    };
+    let live = &app.live.present.slides;
+    let styled = live.iter().all(|s| matches!(s, SlideContent::Styled(_)));
+    if !styled || live.len() != hymn.slides.len() {
+        return;
+    }
+    let slides: Vec<_> = hymn
+        .slides
+        .iter()
+        .cloned()
+        .map(SlideContent::Styled)
+        .collect();
+    if slides != *live {
+        let index = app.live.present.index;
+        app.live.replace_slides(slides, index);
+    }
+}
+
 /// Put the selected hymn live starting at `slide`.
 pub fn go_live(app: &mut App, slide: usize) {
     let Some((_, hymn)) = selected_hymn(app) else {

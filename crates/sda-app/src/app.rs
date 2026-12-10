@@ -348,6 +348,7 @@ impl App {
         present::relink_history(self);
         present::run_search(self);
         program::refresh_hymns(self);
+        present::refresh_live(self);
         Some(len)
     }
 
@@ -440,6 +441,12 @@ impl App {
                 }
                 present::go_live(self, i);
                 return present::pending_load(self);
+            }
+            Msg::EditHymn(i) => {
+                if let Some((_, hymn)) = present::selected_hymn(self) {
+                    let path = hymn.path.clone();
+                    return editor::update(self, crate::msg::EditorMsg::OpenHymn(path, i));
+                }
             }
             Msg::AddToProgram => {
                 if self.tab == Tab::Hymns

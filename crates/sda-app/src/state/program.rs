@@ -490,7 +490,7 @@ pub const TOAST_SECS: u64 = 5;
 pub const ADDED_TOAST_SECS: u64 = 3;
 
 /// Show `text` as a toast of `kind` for `secs`. Its timer hides only this toast.
-fn show_toast(app: &mut App, kind: ToastKind, text: String, secs: u64) -> Task<Msg> {
+pub fn show_toast(app: &mut App, kind: ToastKind, text: String, secs: u64) -> Task<Msg> {
     let v = &mut app.program;
     v.toast_seq += 1;
     let seq = v.toast_seq;

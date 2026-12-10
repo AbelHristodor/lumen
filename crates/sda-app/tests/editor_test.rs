@@ -4,10 +4,12 @@ use iced::{Event, event, keyboard, mouse, window};
 use iced_test::Simulator;
 use sda_app::msg::{BibleMsg, EditorMsg, ProgramMsg};
 use sda_app::state::editor::{self, Ask};
-use sda_app::{App, Msg, Tab, shortcuts};
+use sda_app::{App, Msg, Tab, shortcuts, workers};
 use sda_core::edits;
 use sda_core::library::Library;
-use std::path::PathBuf;
+use sda_core::program::Point;
+use sda_core::resolve::SlideContent;
+use std::path::{Path, PathBuf};
 
 fn ed(m: EditorMsg) -> Msg {
     Msg::Editor(m)
@@ -523,4 +525,256 @@ fn a_romanian_hymnal_shows_the_romanian_letters_and_a_user_folder_follows_the_ap
     assert_eq!(editor::language(&app, e), "ro");
     let mut ui = Simulator::new(app.view_editor());
     assert!(ui.find("ș").is_ok());
+}
+
+/// Run the save the worker would run and land its result.
+fn run_editor_save(app: &mut App) {
+    let e = app.editor.as_ref().unwrap();
+    let hymn = app
+        .core
+        .searcher
+        .as_ref()
+        .unwrap()
+        .hymn_at(&e.hymn)
+        .unwrap()
+        .clone();
+    let lib = app.core.cfg.libraries[0].clone();
+    let r =
+        edits::save(&app.core.paths.edits_dir, &lib, &hymn, &e.draft).map_err(|e| e.to_string());
+    let _ = app.update(ed(EditorMsg::Saved(r)));
+}
+
+/// Run the reset the worker would run and land its result.
+fn run_editor_reset(app: &mut App) {
+    let e = app.editor.as_ref().unwrap();
+    let lib = app.core.cfg.libraries[0].clone();
+    let r = edits::reset(&app.core.paths.edits_dir, &lib, &e.hymn)
+        .map(|_| ())
+        .map_err(|e| e.to_string());
+    let _ = app.update(ed(EditorMsg::ResetDone(r)));
+}
+
+/// Index the test libraries again the way the reindex worker does.
+fn reindex_now(app: &mut App) {
+    let libs = app.core.cfg.libraries.clone();
+    let hymns = libs
+        .iter()
+        .flat_map(|l| sda_core::index::refresh_index(Path::new(&l.path), &l.name, &[]))
+        .collect();
+    let h = workers::searcher(hymns, &libs, &app.core.paths.edits_dir);
+    let g = app.core.next_index_gen();
+    let _ = app.update(Msg::Reindexed(g, Ok(h)));
+}
+
+/// Save the open editor the way the worker would and land its result.
+fn save_now(app: &mut App) {
+    let _ = app.update(ed(EditorMsg::Save));
+    assert!(app.editor.as_ref().unwrap().saving);
+    run_editor_save(app);
+    reindex_now(app);
+}
+
+#[test]
+fn save_writes_the_fix_closes_the_editor_and_marks_the_hymn() {
+    let (_d, mut app) = opened();
+    let path = app.editor.as_ref().unwrap().hymn.clone();
+    type_in_box(&mut app, 0, "Zz ");
+    save_now(&mut app);
+    assert!(app.editor.is_none());
+    let s = app.core.searcher.as_ref().unwrap();
+    assert!(s.is_edited(&path));
+    let idx = app.present.hits[app.present.selected.unwrap()];
+    assert!(
+        s.entry(idx).unwrap().slides[1]
+            .plain_text()
+            .starts_with("Zz ")
+    );
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(app.core.strings.edited_tag.as_str()).is_ok());
+    assert!(ui.find("Saved 700").is_ok(), "the chip in the top bar");
+}
+
+#[test]
+fn a_fix_of_the_live_hymn_shows_at_once_on_the_same_slide_with_no_transition() {
+    let (_d, mut app) = opened();
+    let _ = app.update(Msg::GoLiveAt(1));
+    app.live.started = None;
+    type_in_box(&mut app, 0, "Zz ");
+    save_now(&mut app);
+    assert_eq!(app.live.present.index, 1);
+    assert!(app.live.started.is_none());
+    match app.live.present.current() {
+        Some(SlideContent::Styled(s)) => assert!(s.plain_text().starts_with("Zz ")),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_fix_of_a_live_hymn_point_shows_at_once_too() {
+    let (_d, mut app) = text_app();
+    let h = app
+        .core
+        .searcher
+        .as_ref()
+        .unwrap()
+        .hymn_at(&selected_path(&app))
+        .unwrap()
+        .clone();
+    let point = Point::Hymn {
+        path: h.path.clone(),
+        number: h.number.clone(),
+        title: h.title.clone(),
+        library: h.library.clone(),
+    };
+    let _ = app.update(Msg::Program(ProgramMsg::AddPoint(point)));
+    let id = app.program.deck.items()[0].id;
+    let _ = app.update(Msg::Program(ProgramMsg::GoLiveAt(0)));
+    let _ = app.update(Msg::LiveNext);
+    let _ = app.update(ed(EditorMsg::OpenHymn(h.path.clone(), 1)));
+    type_in_box(&mut app, 0, "Zz ");
+    save_now(&mut app);
+    assert_eq!(app.live.present.point, Some(id));
+    assert_eq!(app.live.present.index, 1);
+    match app.live.present.current() {
+        Some(SlideContent::Styled(s)) => assert!(s.plain_text().starts_with("Zz ")),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_live_hymn_shown_as_original_pages_is_not_swapped() {
+    let (_d, mut app) = opened();
+    let _ = app.update(Msg::GoLive);
+    let pages = vec![
+        SlideContent::Bitmap("/c/1.png".into()),
+        SlideContent::Bitmap("/c/2.png".into()),
+        SlideContent::Bitmap("/c/3.png".into()),
+    ];
+    app.live.replace_slides(pages.clone(), 0);
+    type_in_box(&mut app, 0, "Zz ");
+    save_now(&mut app);
+    assert_eq!(app.live.present.slides, pages);
+}
+
+#[test]
+fn a_failed_save_keeps_the_text_and_shows_the_error() {
+    let (_d, mut app) = opened();
+    type_in_box(&mut app, 0, "x");
+    let _ = app.update(ed(EditorMsg::Save));
+    let _ = app.update(ed(EditorMsg::Saved(Err("disk full".into()))));
+    let e = app.editor.as_ref().unwrap();
+    assert!(!e.saving && editor::dirty(e));
+    assert!(e.error.as_deref().unwrap().contains("disk full"));
+    type_in_box(&mut app, 0, "y");
+    assert!(
+        app.editor.as_ref().unwrap().error.is_none(),
+        "the error goes with the next edit"
+    );
+}
+
+#[test]
+fn a_letter_click_clears_the_save_error() {
+    let (_d, mut app) = opened();
+    type_in_box(&mut app, 0, "x");
+    let _ = app.update(ed(EditorMsg::Save));
+    let _ = app.update(ed(EditorMsg::Saved(Err("disk full".into()))));
+    assert!(app.editor.as_ref().unwrap().error.is_some());
+    let _ = app.update(ed(EditorMsg::Letter('ș')));
+    assert!(app.editor.as_ref().unwrap().error.is_none());
+}
+
+#[test]
+fn a_failed_save_after_the_quit_question_keeps_lumen_open_and_shows_the_error() {
+    let (_d, mut app) = opened();
+    type_in_box(&mut app, 0, "x");
+    assert!(editor::holds_quit(&mut app));
+    let _ = app.update(ed(EditorMsg::SaveAndClose));
+    let _ = app.update(ed(EditorMsg::Saved(Err("disk full".into()))));
+    let e = app.editor.as_ref().unwrap();
+    assert!(
+        e.ask.is_none(),
+        "the footer shows the error, not the question"
+    );
+    let mut ui = Simulator::new(app.view_editor());
+    assert!(ui.find("Could not save. disk full").is_ok());
+}
+
+#[test]
+fn a_line_the_song_format_reads_as_a_mark_is_refused_with_a_message() {
+    let (_d, mut app) = opened();
+    type_in_box(&mut app, 0, "[Refren]\n");
+    let _ = app.update(ed(EditorMsg::Save));
+    run_editor_save(&mut app);
+    let e = app.editor.as_ref().unwrap();
+    assert!(e.error.is_some());
+    assert!(!app.core.searcher.as_ref().unwrap().is_edited(&e.hymn));
+}
+
+#[test]
+fn reset_asks_then_brings_the_hymnal_text_back() {
+    let (_d, mut app) = opened();
+    let path = app.editor.as_ref().unwrap().hymn.clone();
+    type_in_box(&mut app, 0, "Zz ");
+    save_now(&mut app);
+    let _ = app.update(ed(EditorMsg::OpenHymn(path.clone(), 1)));
+    let _ = app.update(ed(EditorMsg::ResetAsk));
+    assert!(matches!(app.editor.as_ref().unwrap().ask, Some(Ask::Reset)));
+    let _ = app.update(ed(EditorMsg::Reset));
+    run_editor_reset(&mut app);
+    reindex_now(&mut app);
+    assert!(app.editor.is_none());
+    let s = app.core.searcher.as_ref().unwrap();
+    assert!(!s.is_edited(&path));
+    assert!(
+        !s.hymn_at(&path).unwrap().slides[1]
+            .plain_text()
+            .starts_with("Zz ")
+    );
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find("Restored 700").is_ok(), "the chip in the top bar");
+}
+
+/// Guard: the footer of Task 3 already turns Reset off with no fix.
+#[test]
+fn reset_is_off_for_a_hymn_with_no_fix() {
+    let (_d, app) = opened();
+    let mut ui = Simulator::new(app.view_editor());
+    let _ = ui.click(app.core.strings.reset.as_str());
+    assert!(
+        ui.into_messages()
+            .all(|m| !matches!(m, Msg::Editor(EditorMsg::ResetAsk)))
+    );
+}
+
+#[test]
+fn a_right_click_on_a_thumbnail_and_the_edit_button_open_the_editor() {
+    let (_d, mut app) = text_app();
+    let _ = app.update(Msg::EditHymn(2));
+    let e = app.editor.as_ref().unwrap();
+    assert_eq!(e.hymn, selected_path(&app));
+    assert_eq!(e.focus, 1, "thumbnail 2 is the second lyric slide");
+    let (_d2, app2) = text_app();
+    // The size the operator window opens at.
+    let size = iced::Size::new(1280.0, 800.0);
+    let mut ui = Simulator::with_size(iced::Settings::default(), size, app2.view_operator());
+    ui.click(app2.core.strings.edit.as_str()).unwrap();
+    let msgs: Vec<Msg> = ui.into_messages().collect();
+    assert!(msgs.iter().any(|m| matches!(m, Msg::EditHymn(_))));
+}
+
+#[test]
+fn a_right_click_never_moves_the_projector() {
+    let (_d, mut app) = text_app();
+    let _ = app.update(Msg::GoLive);
+    let before = app.live.present.clone();
+    let _ = app.update(Msg::EditHymn(2));
+    assert_eq!(app.live.present, before);
+}
+
+#[test]
+fn the_editor_scrolls_to_the_chosen_box() {
+    assert_eq!(editor::scroll_y(0, 1), 0.0);
+    assert_eq!(editor::scroll_y(0, 4), 0.0);
+    assert_eq!(editor::scroll_y(3, 4), 1.0);
+    assert!((editor::scroll_y(1, 4) - 1.0 / 3.0).abs() < 1e-6);
 }
