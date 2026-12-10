@@ -551,7 +551,14 @@ fn run_editor_save(app: &mut App) {
         .clone();
     let lib = app.core.cfg.libraries[0].clone();
     let linked = app.core.searcher.as_ref().unwrap().fix_of(&e.hymn);
-    let r = workers::save_fix(&app.core.paths.edits_dir, &lib, &hymn, &e.draft, linked);
+    let r = workers::save_fix(
+        &app.core.paths.edits_dir,
+        &lib,
+        &hymn,
+        &e.draft,
+        linked,
+        &app.core.strings,
+    );
     let _ = app.update(ed(EditorMsg::Saved(r)));
 }
 
@@ -988,5 +995,34 @@ fn a_reset_that_finds_no_fix_says_so_and_keeps_the_editor() {
     assert_eq!(
         e.error.as_deref(),
         Some(app.core.strings.editor_no_fix.as_str())
+    );
+}
+
+#[test]
+fn a_refused_save_says_why_in_the_app_language() {
+    let (_d, mut app) = opened();
+    app.core.strings = sda_core::i18n::Strings::for_language(sda_core::i18n::Language::Ro);
+    type_in_box(&mut app, 0, "[Refren]\n");
+    let _ = app.update(ed(EditorMsg::Save));
+    run_editor_save(&mut app);
+    let s = &app.core.strings;
+    let e = app.editor.as_ref().unwrap();
+    assert_eq!(
+        e.error.as_deref(),
+        Some(s.editor_structure_fmt.replace("{}", "1").as_str())
+    );
+}
+
+#[test]
+fn a_save_of_a_hymn_gone_from_the_index_says_so_in_the_app_language() {
+    let (_d, mut app) = opened();
+    app.core.strings = sda_core::i18n::Strings::for_language(sda_core::i18n::Language::Ro);
+    type_in_box(&mut app, 0, "x");
+    app.core.searcher = Some(sda_core::search::Searcher::new(Vec::new()));
+    let _ = app.update(ed(EditorMsg::Save));
+    let e = app.editor.as_ref().unwrap();
+    assert_eq!(
+        e.error.as_deref(),
+        Some(app.core.strings.editor_not_indexed.as_str())
     );
 }

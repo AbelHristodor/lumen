@@ -7,7 +7,8 @@ use crate::state::program;
 use crate::workers;
 use iced::widget::{self, operation, scrollable::RelativeOffset, text_editor};
 use iced::{Point, Size, Task, window};
-use sda_core::edits::{self, Draft};
+use sda_core::edits::{self, Draft, SaveError};
+use sda_core::i18n::Strings;
 use sda_core::library::Library;
 use sda_core::model::Hymn;
 use std::path::{Path, PathBuf};
@@ -210,6 +211,16 @@ pub fn update(app: &mut App, msg: EditorMsg) -> Task<Msg> {
     Task::none()
 }
 
+/// Why a save was refused, in the app language. A disk error keeps the
+/// text of the system.
+pub fn save_error(s: &Strings, e: &SaveError) -> String {
+    match e {
+        SaveError::Empty(_) => s.editor_empty_slide.clone(),
+        SaveError::Structure(i) => s.editor_structure_fmt.replace("{}", &i.to_string()),
+        SaveError::Io(e) => e.clone(),
+    }
+}
+
 /// The hymn of the editor, its library and the fix it shows, as the
 /// workers need them.
 fn source(app: &App, path: &Path) -> Option<(Hymn, Library, Option<PathBuf>)> {
@@ -234,21 +245,22 @@ fn save(app: &mut App) -> Task<Msg> {
     }
     let found = source(app, &e.hymn);
     let edits_dir = app.core.paths.edits_dir.clone();
+    let strings = app.core.strings.clone();
     let Some(e) = &mut app.editor else {
         return Task::none();
     };
     let Some((hymn, lib, linked)) = found else {
-        e.error = Some(format!("{} is not indexed", e.hymn.display()));
+        e.error = Some(strings.editor_not_indexed);
         return Task::none();
     };
     let texts: Vec<String> = e.boxes.iter().map(text_editor::Content::text).collect();
     if let Err(err) = edits::apply(&mut e.draft, &texts) {
-        e.error = Some(err.to_string());
+        e.error = Some(save_error(&strings, &err));
         return Task::none();
     }
     e.saving = true;
     e.error = None;
-    workers::editor_save(edits_dir, lib, hymn, e.draft.clone(), linked)
+    workers::editor_save(edits_dir, lib, hymn, e.draft.clone(), linked, strings)
 }
 
 fn reset(app: &mut App) -> Task<Msg> {
@@ -266,7 +278,7 @@ fn reset(app: &mut App) -> Task<Msg> {
     };
     e.ask = None;
     let Some((_, lib, linked)) = found else {
-        e.error = Some(format!("{} is not indexed", e.hymn.display()));
+        e.error = Some(app.core.strings.editor_not_indexed.clone());
         return Task::none();
     };
     e.saving = true;

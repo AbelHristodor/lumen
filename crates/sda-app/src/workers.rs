@@ -262,9 +262,10 @@ pub fn editor_save(
     hymn: sda_core::model::Hymn,
     draft: sda_core::edits::Draft,
     linked: Option<PathBuf>,
+    strings: sda_core::i18n::Strings,
 ) -> Task<Msg> {
     Task::perform(
-        blocking(move || save_fix(&edits, &lib, &hymn, &draft, linked.as_deref())),
+        blocking(move || save_fix(&edits, &lib, &hymn, &draft, linked.as_deref(), &strings)),
         |r| Msg::Editor(EditorMsg::Saved(r.and_then(|inner| inner))),
     )
 }
@@ -276,8 +277,10 @@ pub fn save_fix(
     hymn: &sda_core::model::Hymn,
     draft: &sda_core::edits::Draft,
     linked: Option<&Path>,
+    strings: &sda_core::i18n::Strings,
 ) -> Result<(), String> {
-    sda_core::edits::save(edits, lib, hymn, draft, linked).map_err(|e| e.to_string())
+    sda_core::edits::save(edits, lib, hymn, draft, linked)
+        .map_err(|e| crate::state::editor::save_error(strings, &e))
 }
 
 /// Delete the fix of the hymn at `hymn`. `missing` is the error when no

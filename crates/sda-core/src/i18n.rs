@@ -429,6 +429,8 @@ pub struct Strings {
     pub slide_fmt: String,
     pub editor_lossy: String,
     pub editor_no_fix: String,
+    pub editor_structure_fmt: String,
+    pub editor_not_indexed: String,
 }
 
 impl Strings {
@@ -807,6 +809,8 @@ impl Strings {
             &self.slide_fmt,
             &self.editor_lossy,
             &self.editor_no_fix,
+            &self.editor_structure_fmt,
+            &self.editor_not_indexed,
         ]
     }
 
@@ -1176,6 +1180,8 @@ impl Strings {
             slide_fmt: "Slide {}".into(),
             editor_lossy: "This hymn has chords. A fix would drop them.".into(),
             editor_no_fix: "No saved fix was found.".into(),
+            editor_structure_fmt: "Slide {} has a line that looks like a label or a mark.".into(),
+            editor_not_indexed: "This hymn is not in the index.".into(),
         }
     }
 
@@ -1545,6 +1551,8 @@ impl Strings {
             slide_fmt: "Diapositiva {}".into(),
             editor_lossy: "Questo inno ha degli accordi. Una correzione li toglierebbe.".into(),
             editor_no_fix: "Nessuna correzione salvata trovata.".into(),
+            editor_structure_fmt: "La diapositiva {} ha una riga che sembra un'etichetta o un segno.".into(),
+            editor_not_indexed: "Questo inno non è nell'indice.".into(),
         }
     }
 
@@ -1914,6 +1922,8 @@ impl Strings {
             slide_fmt: "Diapozitivul {}".into(),
             editor_lossy: "Acest imn are acorduri. O corectură le-ar pierde.".into(),
             editor_no_fix: "Nu s-a găsit nicio corectură salvată.".into(),
+            editor_structure_fmt: "Diapozitivul {} are un rând care pare o etichetă sau un semn.".into(),
+            editor_not_indexed: "Acest imn nu este în index.".into(),
         }
     }
 }
