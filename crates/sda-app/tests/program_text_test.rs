@@ -287,3 +287,42 @@ fn a_deleted_theme_warns_on_the_row_and_the_point_stays_ready() {
     }
     assert!(program::ready(&app.program.deck, 0));
 }
+
+#[test]
+fn a_removed_live_text_point_still_follows_a_change_of_the_active_theme() {
+    let d = tempfile::tempdir().unwrap();
+    let pic = picture(d.path());
+    let mut app = with(vec![text_point(
+        "A",
+        "",
+        Look::Picture { path: pic.clone() },
+    )]);
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    let _ = app.update(v(ProgramMsg::Remove(0)));
+    assert!(app.program.deck.is_empty());
+    let other = other_theme_name(&app);
+    activate_theme(&mut app, &other);
+    assert_eq!(app.live.theme.name, other);
+    assert_eq!(app.live.shown_theme().background, Background::Image(pic));
+    assert_eq!(app.live.shown_theme().text, app.live.theme.text);
+}
+
+#[test]
+fn a_cleared_program_still_restyles_its_live_text_point() {
+    let d = tempfile::tempdir().unwrap();
+    let pic = picture(d.path());
+    let mut app = with(vec![text_point(
+        "A",
+        "",
+        Look::Picture { path: pic.clone() },
+    )]);
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    let _ = app.update(v(ProgramMsg::Clear));
+    let _ = app.update(v(ProgramMsg::Clear));
+    assert!(app.program.deck.is_empty());
+    assert!(app.live.present.is_loaded(), "a clear keeps the projector");
+    let other = other_theme_name(&app);
+    activate_theme(&mut app, &other);
+    assert_eq!(app.live.shown_theme().background, Background::Image(pic));
+    assert_eq!(app.live.shown_theme().text, app.live.theme.text);
+}

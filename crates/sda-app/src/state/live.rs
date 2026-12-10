@@ -5,6 +5,7 @@ use crate::msg::BackgroundAsset;
 use image::RgbaImage;
 use sda_core::bible::Bible;
 use sda_core::present::Presentation;
+use sda_core::program::Look;
 use sda_core::resolve::{ResolvedSlide, SlideContent, resolve};
 use sda_core::theme::{Background, Rgba, Theme, TransitionKind};
 use sda_media::{Player, State as PlayState};
@@ -36,6 +37,9 @@ pub struct LiveState {
     /// The look of a live text point. Wins over `theme` while set. `go`,
     /// `go_deck` and `stop` drop it.
     pub own: Option<Theme>,
+    /// The look of the live text point, kept apart from its row so a
+    /// removed row still follows the active theme. Dropped with `own`.
+    pub look: Option<Look>,
     /// When the last slide change happened. Drives the transition.
     pub started: Option<Instant>,
     /// Counts every change of what the output shows: each slide step, each
@@ -78,6 +82,7 @@ impl LiveState {
             reading: None,
             theme: Theme::default(),
             own: None,
+            look: None,
             started: None,
             shown: 0,
             outgoing: None,
@@ -160,6 +165,7 @@ impl LiveState {
     fn clear_own(&mut self) {
         let before = self.marks();
         self.own = None;
+        self.look = None;
         self.drop_stale(before);
         self.clear_cache();
     }

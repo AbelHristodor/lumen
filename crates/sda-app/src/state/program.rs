@@ -673,12 +673,7 @@ pub fn look_theme(app: &App, look: &Look) -> (Option<Theme>, Option<LookIssue>) 
 
 /// Give the live text point its look again under the live theme.
 pub fn restyle_live(app: &mut App) {
-    // shortcut: a removed live text point keeps its old look until the
-    // next go live, keep the look on `LiveState` if that ever matters.
-    let Some(i) = live_item(app) else {
-        return;
-    };
-    if let Point::Text { look, .. } = &app.program.deck.items()[i].point {
+    if let Some(look) = &app.live.look {
         let own = look_theme(app, look).0;
         app.live.set_own(own);
     }
@@ -1744,7 +1739,10 @@ pub fn go_live(app: &mut App, item: usize) -> Task<Msg> {
     share_images(app);
     let player = app.program.player.clone();
     app.live.go_deck(p, player);
-    restyle_live(app);
+    if let Point::Text { look, .. } = &app.program.deck.items()[item].point {
+        app.live.look = Some(look.clone());
+        restyle_live(app);
+    }
     if let Some((b, book, chapter)) = reading {
         app.live.read(b, book, chapter);
     }
