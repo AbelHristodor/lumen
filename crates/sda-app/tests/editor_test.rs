@@ -789,3 +789,49 @@ fn the_editor_scrolls_to_the_chosen_box() {
     assert_eq!(editor::scroll_y(3, 4), 1.0);
     assert!((editor::scroll_y(1, 4) - 1.0 / 3.0).abs() < 1e-6);
 }
+
+#[test]
+fn a_live_hymn_with_original_on_and_its_pages_still_loading_is_not_swapped() {
+    use sda_app::state::present::ASIS_SIZE;
+    let dir = tempfile::tempdir().unwrap();
+    let fixtures = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../sda-core/tests/fixtures"
+    ));
+    std::fs::copy(fixtures.join("150.pptx"), dir.path().join("150.pptx")).unwrap();
+    let mut app = App::for_test();
+    app.core.cfg.libraries.push(Library {
+        name: "test".into(),
+        path: dir.path().to_string_lossy().into_owned(),
+        enabled: true,
+        ..Library::default()
+    });
+    app.core.converter = Some(sda_core::asis::Converter::LibreOffice("soffice".into()));
+    reindex_now(&mut app);
+    let _ = app.update(Msg::Search("150".into()));
+    let path = selected_path(&app);
+    let mtime = app
+        .core
+        .searcher
+        .as_ref()
+        .unwrap()
+        .hymn_at(&path)
+        .unwrap()
+        .mtime;
+    // Finished pages on disk that are not decoded yet.
+    let cache = sda_core::asis::cache_dir_for(&app.core.paths.asis_cache, &path, mtime, ASIS_SIZE);
+    std::fs::create_dir_all(&cache).unwrap();
+    image::RgbaImage::new(4, 4)
+        .save(cache.join("1.png"))
+        .unwrap();
+    std::fs::write(cache.join(".done"), "").unwrap();
+    app.core.overrides.as_is.insert(path.clone(), true);
+    let _ = app.update(Msg::GoLive);
+    assert!(app.present.as_is_busy, "the pages are still loading");
+    let before = app.live.present.slides.clone();
+    let _ = app.update(ed(EditorMsg::OpenHymn(path.clone(), 1)));
+    type_in_box(&mut app, 0, "Zz ");
+    save_now(&mut app);
+    assert!(app.core.searcher.as_ref().unwrap().is_edited(&path));
+    assert_eq!(app.live.present.slides, before);
+}

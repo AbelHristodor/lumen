@@ -395,6 +395,11 @@ pub fn refresh_live(app: &mut App) {
     let Some(hymn) = app.core.searcher.as_ref().and_then(|s| s.hymn_at(path)) else {
         return;
     };
+    // With Original on the projector keeps what it shows, its pages or
+    // the styled slides it shows while they load.
+    if as_is_available(app, hymn) && as_is_on(app, hymn) {
+        return;
+    }
     let live = &app.live.present.slides;
     let styled = live.iter().all(|s| matches!(s, SlideContent::Styled(_)));
     if !styled || live.len() != hymn.slides.len() {
