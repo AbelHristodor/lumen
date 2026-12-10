@@ -260,3 +260,30 @@ fn a_deleted_theme_falls_back_to_the_live_theme() {
     assert!(app.live.present.is_loaded());
     assert!(app.live.own.is_none());
 }
+
+#[test]
+fn a_deleted_theme_warns_on_the_row_and_the_point_stays_ready() {
+    let mut app = with(vec![]);
+    let _ = app.update(Msg::Themes(ThemesMsg::New));
+    let name = app.themes.draft.name.clone();
+    let _ = app.update(v(ProgramMsg::AddPoint(text_point(
+        "A",
+        "",
+        Look::Theme { name: name.clone() },
+    ))));
+    let warn = app.core.strings.theme_missing_row.clone();
+    {
+        let mut ui = Simulator::new(app.view_operator());
+        assert!(
+            ui.find(warn.as_str()).is_err(),
+            "a theme that exists warns not"
+        );
+    }
+    let _ = app.update(Msg::Themes(ThemesMsg::Delete));
+    assert!(app.core.theme_named(&name).is_none());
+    {
+        let mut ui = Simulator::new(app.view_operator());
+        assert!(ui.find(warn.as_str()).is_ok());
+    }
+    assert!(program::ready(&app.program.deck, 0));
+}

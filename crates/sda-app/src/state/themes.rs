@@ -680,6 +680,8 @@ fn tick(app: &mut App) -> Task<Msg> {
 /// or the first one if it is gone.
 fn reload_and_select(app: &mut App, name: &str) {
     app.core.reload_themes();
+    // A text point may name a theme that was just deleted or renamed.
+    crate::state::program::refresh_texts(app);
     let sorted = sorted_themes(&app.core);
     let i = sorted.iter().position(|t| t.name == name).unwrap_or(0);
     let theme = sorted.get(i).cloned().cloned().unwrap_or_default();

@@ -685,14 +685,23 @@ pub fn restyle_live(app: &mut App) {
 }
 
 /// Give each text point its one slide, or none while it has no text, and
-/// warn on its row when its picture is gone.
+/// warn on its row when its picture or its theme is gone.
 pub fn refresh_texts(app: &mut App) {
-    let warn = app.core.strings.picture_missing_row.clone();
     for id in app.program.deck.ids() {
+        let deck = &app.program.deck;
+        let issue = match deck.index_of(id).map(|i| &deck.items()[i].point) {
+            Some(Point::Text { look, .. }) => look_theme(app, look).1,
+            _ => continue,
+        };
+        let s = &app.core.strings;
+        let note = issue.map(|i| match i {
+            LookIssue::PictureGone => s.picture_missing_row.clone(),
+            LookIssue::ThemeGone => s.theme_missing_row.clone(),
+        });
         let Some(item) = app.program.deck.item_mut(id) else {
             continue;
         };
-        let Point::Text { title, body, look } = &item.point else {
+        let Point::Text { title, body, .. } = &item.point else {
             continue;
         };
         let empty = title.text.trim().is_empty() && body.text.trim().is_empty();
@@ -704,8 +713,7 @@ pub fn refresh_texts(app: &mut App) {
                 body: body.clone(),
             }]
         };
-        let gone = matches!(look, Look::Picture { path } if !path.exists());
-        item.note = gone.then(|| warn.clone());
+        item.note = note;
     }
 }
 
