@@ -141,7 +141,7 @@ fn selection_offsets_count_characters_across_lines_and_romanian_letters() {
 }
 
 #[test]
-fn a_selection_made_right_to_left_or_with_select_all_gives_the_same_offsets() {
+fn a_selection_made_forward_across_a_line_break_or_with_select_all_counts_characters() {
     let mut app = new_slide("");
     type_body(&mut app, "ab\nșț");
     let _ = app.update(ed(EditorMsg::BodyEdit(text_editor::Action::SelectAll)));
@@ -156,6 +156,80 @@ fn a_selection_made_right_to_left_or_with_select_all_gives_the_same_offsets() {
         ))));
     }
     assert_eq!(editor::selection(&text_edit(&app).body), Some(0..4));
+}
+
+fn body_action(app: &mut App, a: text_editor::Action, times: usize) {
+    for _ in 0..times {
+        let _ = app.update(ed(EditorMsg::BodyEdit(a.clone())));
+    }
+}
+
+fn mv(m: text_editor::Motion) -> text_editor::Action {
+    text_editor::Action::Move(m)
+}
+
+fn sel(m: text_editor::Motion) -> text_editor::Action {
+    text_editor::Action::Select(m)
+}
+
+#[test]
+fn a_backward_selection_across_a_line_break_gives_the_forward_range() {
+    use text_editor::Motion::{DocumentEnd, DocumentStart, Left, Right};
+    // a ș \n b ț ' ' c: the break counts as one character.
+    let mut app = new_slide("");
+    type_body(&mut app, "aș\nbț c");
+    body_action(&mut app, mv(DocumentEnd), 1);
+    body_action(&mut app, sel(Left), 6);
+    let back = editor::selection(&text_edit(&app).body);
+    assert_eq!(back, Some(1..7), "from the end back to after a");
+    body_action(&mut app, mv(DocumentStart), 1);
+    body_action(&mut app, mv(Right), 1);
+    body_action(&mut app, sel(Right), 6);
+    assert_eq!(editor::selection(&text_edit(&app).body), back);
+}
+
+#[test]
+fn a_backward_selection_after_a_quote_mark_counts_characters() {
+    use text_editor::Motion::{DocumentEnd, Left};
+    let mut app = new_slide("");
+    type_body(&mut app, "ș’ x\nțară");
+    body_action(&mut app, mv(DocumentEnd), 1);
+    body_action(&mut app, sel(Left), 7);
+    // ș ’ ' ' x \n ț a r ă: nine characters, the last seven are " x\nțară".
+    assert_eq!(editor::selection(&text_edit(&app).body), Some(2..9));
+}
+
+#[test]
+fn bold_on_a_backward_selection_bolds_exactly_that_text() {
+    use text_editor::Motion::{DocumentEnd, Left};
+    let mut app = new_slide("");
+    type_body(&mut app, "Școală\nțară mare");
+    body_action(&mut app, mv(DocumentEnd), 1);
+    body_action(&mut app, mv(Left), 5);
+    body_action(&mut app, sel(Left), 4);
+    let _ = app.update(ed(EditorMsg::Bold));
+    assert_eq!(
+        text_edit(&app).body_block.runs(),
+        [
+            ("Școală\n".to_string(), false, None),
+            ("țară".to_string(), true, None),
+            (" mare".to_string(), false, None),
+        ]
+    );
+    // Then a backward selection that crosses the break.
+    let _ = app.update(ed(EditorMsg::Plain));
+    body_action(&mut app, mv(DocumentEnd), 1);
+    body_action(&mut app, mv(Left), 7);
+    body_action(&mut app, sel(Left), 6);
+    let _ = app.update(ed(EditorMsg::Bold));
+    assert_eq!(
+        text_edit(&app).body_block.runs(),
+        [
+            ("Șco".to_string(), false, None),
+            ("ală\nța".to_string(), true, None),
+            ("ră mare".to_string(), false, None),
+        ]
+    );
 }
 
 #[test]
