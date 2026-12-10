@@ -861,3 +861,49 @@ fn a_live_hymn_with_original_on_and_its_pages_still_loading_is_not_swapped() {
     assert!(app.core.searcher.as_ref().unwrap().is_edited(&path));
     assert_eq!(app.live.present.slides, before);
 }
+
+fn box_press(c: &str, m: keyboard::Modifiers) -> Option<text_editor::Binding<Msg>> {
+    let k = keyboard::Key::Character(c.into());
+    sda_app::view::editor::box_keys(text_editor::KeyPress {
+        key: k.clone(),
+        modified_key: k,
+        physical_key: keyboard::key::Physical::Unidentified(
+            keyboard::key::NativeCode::Unidentified,
+        ),
+        modifiers: m,
+        text: Some(c.into()),
+        status: text_editor::Status::Focused { is_hovered: false },
+    })
+}
+
+#[test]
+fn a_cmd_key_types_no_letter_into_a_box() {
+    let cmd = keyboard::Modifiers::COMMAND;
+    for c in ["s", "w", "z", "q"] {
+        assert!(box_press(c, cmd).is_none(), "Cmd {c} typed into the box");
+    }
+    let plain = box_press("s", keyboard::Modifiers::default());
+    assert!(matches!(plain, Some(text_editor::Binding::Insert('s'))));
+    assert!(matches!(
+        box_press("c", cmd),
+        Some(text_editor::Binding::Copy)
+    ));
+    assert!(matches!(
+        box_press("x", cmd),
+        Some(text_editor::Binding::Cut)
+    ));
+    assert!(matches!(
+        box_press("v", cmd),
+        Some(text_editor::Binding::Paste)
+    ));
+    assert!(matches!(
+        box_press("a", cmd),
+        Some(text_editor::Binding::SelectAll)
+    ));
+    // AltGr reads as Ctrl and Alt on Windows and types letters such as ș.
+    let altgr = keyboard::Modifiers::CTRL | keyboard::Modifiers::ALT;
+    assert!(matches!(
+        box_press("ș", altgr),
+        Some(text_editor::Binding::Insert('ș'))
+    ));
+}

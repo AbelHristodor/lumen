@@ -153,6 +153,16 @@ fn tip<'a>(body: impl Into<Element<'a, Msg>>, label: String) -> Element<'a, Msg>
     .into()
 }
 
+/// The keys of a box. On macOS the box types the letter of any Cmd key
+/// besides c, x, v and a, so such a press goes on uncaptured to
+/// `shortcuts::filter` as `cmd_key` does for a text field. Alt stays
+/// allowed since AltGr reads as Ctrl and Alt on Windows.
+pub fn box_keys(kp: text_editor::KeyPress) -> Option<text_editor::Binding<Msg>> {
+    let cmd = kp.modifiers.command() && !kp.modifiers.alt();
+    let b = text_editor::Binding::from_key_press(kp)?;
+    (!(cmd && matches!(b, text_editor::Binding::Insert(_)))).then_some(b)
+}
+
 fn is_empty(b: &text_editor::Content) -> bool {
     b.text().trim().is_empty()
 }
@@ -183,6 +193,7 @@ fn boxes<'a>(app: &'a App, e: &'a EditorState) -> Element<'a, Msg> {
         }
         let mut field = text_editor(b)
             .id(st::box_id(i))
+            .key_binding(box_keys)
             .size(15)
             .min_height(80)
             .padding(8)
