@@ -182,7 +182,7 @@ pub fn thumb_background(app: &App, bg: &Background) -> Option<BackgroundState> {
     match bg {
         Background::Video { path } => states
             .iter()
-            .find(|l| l.theme.background == *bg)
+            .find(|l| l.video_for() == bg)
             .and_then(|l| l.video.clone())
             .map(BackgroundState::Video)
             .or_else(|| {

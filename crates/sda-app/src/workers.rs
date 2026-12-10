@@ -371,7 +371,7 @@ pub fn background(target: BgTarget, live: &mut LiveState) -> Task<Msg> {
         return Task::none();
     }
     live.background_started();
-    let bg = live.theme.background.clone();
+    let bg = live.shown_theme().background.clone();
     let work = bg.clone();
     Task::perform(blocking(move || load_background(&work)), move |r| {
         Msg::BackgroundReady(target, bg.clone(), r.and_then(|inner| inner))

@@ -391,7 +391,9 @@ impl App {
         present::follow_live(self);
         // After every message, so a video that starts on any path pauses the music.
         program::one_sound(self);
-        Task::batch([task, explorer::resume(self)])
+        // A text point or its end can change the shown background on any path.
+        let background = workers::background(BgTarget::Live, &mut self.live);
+        Task::batch([task, explorer::resume(self), background])
     }
 
     fn update_inner(&mut self, msg: Msg) -> Task<Msg> {
@@ -683,7 +685,7 @@ impl App {
                     }
                     Err(e) => {
                         log::warn!("background load failed: {e}");
-                        if live.theme.background != bg {
+                        if live.shown_theme().background != bg {
                             return Task::none();
                         }
                         live.background_failed(&bg);

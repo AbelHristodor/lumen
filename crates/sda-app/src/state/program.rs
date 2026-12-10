@@ -12,6 +12,7 @@ use sda_core::model::Hymn;
 use sda_core::present::{Presentation, Source};
 use sda_core::program::{self as saved, Look, Point, Program, Screen};
 use sda_core::resolve::{ResolvedSlide, SlideContent, resolve};
+use sda_core::theme::{Background, Theme};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -366,7 +367,11 @@ pub fn preview_scene(app: &App) -> Option<Arc<sda_render::Scene>> {
             ));
         }
         page @ (SlideContent::Styled(_) | SlideContent::Text { .. }) => {
-            let theme = &app.live.theme;
+            let own = match &item.point {
+                Point::Text { look, .. } => look_theme(app, look).0,
+                _ => None,
+            };
+            let theme = own.as_ref().unwrap_or(&app.live.theme);
             let key = (item.id, v.preview_page, theme.cache_key());
             let mut cache = v.preview_text.lock().ok()?;
             let slide = match cache.as_ref().filter(|(k, _)| *k == key) {
@@ -377,6 +382,8 @@ pub fn preview_scene(app: &App) -> Option<Arc<sda_render::Scene>> {
                     slide
                 }
             };
+            // shortcut: a picture shows only once it is decoded for the
+            // projector, load it for the preview when the editor needs it.
             return Some(super::present::still(
                 theme,
                 &app.live.bitmaps,
@@ -634,6 +641,46 @@ pub fn refresh_hymns(app: &mut App) {
     }
     if moved {
         save_open(app);
+    }
+}
+
+/// What is wrong with the look of a text point.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LookIssue {
+    PictureGone,
+    ThemeGone,
+}
+
+/// The theme a text point shows under and what is wrong with its look.
+/// `None` as theme means the live theme as it is.
+pub fn look_theme(app: &App, look: &Look) -> (Option<Theme>, Option<LookIssue>) {
+    match look {
+        Look::LiveTheme => (None, None),
+        Look::Theme { name } => match app.core.theme_named(name) {
+            Some(t) => (Some(t.clone()), None),
+            None => (None, Some(LookIssue::ThemeGone)),
+        },
+        Look::Picture { path } if path.exists() => {
+            let theme = Theme {
+                background: Background::Image(path.clone()),
+                ..app.live.theme.clone()
+            };
+            (Some(theme), None)
+        }
+        Look::Picture { .. } => (None, Some(LookIssue::PictureGone)),
+    }
+}
+
+/// Give the live text point its look again under the live theme.
+pub fn restyle_live(app: &mut App) {
+    // shortcut: a removed live text point keeps its old look until the
+    // next go live, keep the look on `LiveState` if that ever matters.
+    let Some(i) = live_item(app) else {
+        return;
+    };
+    if let Point::Text { look, .. } = &app.program.deck.items()[i].point {
+        let own = look_theme(app, look).0;
+        app.live.set_own(own);
     }
 }
 
@@ -1689,6 +1736,7 @@ pub fn go_live(app: &mut App, item: usize) -> Task<Msg> {
     share_images(app);
     let player = app.program.player.clone();
     app.live.go_deck(p, player);
+    restyle_live(app);
     if let Some((b, book, chapter)) = reading {
         app.live.read(b, book, chapter);
     }

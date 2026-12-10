@@ -33,6 +33,9 @@ pub struct LiveState {
     /// Set while the live presentation can grow by one verse at either end.
     pub reading: Option<Reading>,
     pub theme: Theme,
+    /// The look of a live text point. Wins over `theme` while set. `go`,
+    /// `go_deck` and `stop` drop it.
+    pub own: Option<Theme>,
     /// When the last slide change happened. Drives the transition.
     pub started: Option<Instant>,
     /// Counts every change of what the output shows: each slide step, each
@@ -74,6 +77,7 @@ impl LiveState {
             present: Presentation::default(),
             reading: None,
             theme: Theme::default(),
+            own: None,
             started: None,
             shown: 0,
             outgoing: None,
@@ -96,27 +100,81 @@ impl LiveState {
     /// Switch themes. A changed background drops the running video. Image
     /// and video files are loaded by a worker, see `background_pending`.
     pub fn set_theme(&mut self, theme: Theme) {
-        if theme.background != self.theme.background {
-            self.video = None;
-            self.started_for = None;
-            self.failed_for = None;
-        }
+        let before = self.marks();
         self.theme = theme;
+        self.restyled(before);
+    }
+
+    /// Show the live point under its own look, or under `theme` with `None`.
+    pub fn set_own(&mut self, theme: Option<Theme>) {
+        if self.own == theme {
+            return;
+        }
+        let before = self.marks();
+        self.own = theme;
+        self.restyled(before);
+    }
+
+    /// The theme the output draws with: `own` when set, else `theme`.
+    pub fn shown_theme(&self) -> &Theme {
+        self.own.as_ref().unwrap_or(&self.theme)
+    }
+
+    /// The background `video` decodes. A text point over a picture keeps
+    /// the video of the theme, so the theme comes back with no black gap.
+    pub fn video_for(&self) -> &Background {
+        match self.own.as_ref().map(|t| &t.background) {
+            Some(bg @ Background::Video { .. }) => bg,
+            _ => &self.theme.background,
+        }
+    }
+
+    fn marks(&self) -> (Background, Background) {
+        (
+            self.shown_theme().background.clone(),
+            self.video_for().clone(),
+        )
+    }
+
+    /// After `theme` or `own` changed from `before`. Drops a decoder that no
+    /// longer fits and the load marks of a background no longer shown.
+    fn restyled(&mut self, before: (Background, Background)) {
+        self.drop_stale(before);
         self.clear_cache();
         self.prune_bitmaps();
         self.changed();
     }
 
-    /// Drop every decoded image the current presentation and theme do not
+    fn drop_stale(&mut self, (shown, video): (Background, Background)) {
+        if *self.video_for() != video {
+            self.video = None;
+        }
+        if self.shown_theme().background != shown {
+            self.started_for = None;
+            self.failed_for = None;
+        }
+    }
+
+    /// Drop the look of a text point. No prune, so the next point keeps a
+    /// picture it shares with this one.
+    fn clear_own(&mut self) {
+        let before = self.marks();
+        self.own = None;
+        self.drop_stale(before);
+        self.clear_cache();
+    }
+
+    /// Drop every decoded image the current presentation and themes do not
     /// use, so old as is slides and old image backgrounds free their memory.
     fn prune_bitmaps(&mut self) {
-        let background = match &self.theme.background {
-            Background::Image(p) | Background::Video { path: p } => Some(p),
+        let path = |t: &Theme| match &t.background {
+            Background::Image(p) | Background::Video { path: p } => Some(p.clone()),
             _ => None,
         };
+        let backgrounds = [path(&self.theme), self.own.as_ref().and_then(path)];
         let slides = &self.present.slides;
         self.bitmaps.retain(|path, _| {
-            background == Some(path)
+            backgrounds.iter().any(|b| b.as_ref() == Some(path))
                 || slides.iter().any(
                     |s| matches!(s, SlideContent::Bitmap(p) | SlideContent::Image(p) if p == path),
                 )
@@ -127,7 +185,7 @@ impl LiveState {
     /// and no still yet, or an image not decoded yet. False while a worker
     /// runs for it or after one failed for it.
     pub fn background_pending(&self) -> bool {
-        let bg = &self.theme.background;
+        let bg = &self.shown_theme().background;
         if self.started_for.as_ref() == Some(bg) || self.failed_for.as_ref() == Some(bg) {
             return false;
         }
@@ -146,25 +204,27 @@ impl LiveState {
 
     /// A worker was started for the current background.
     pub fn background_started(&mut self) {
-        self.started_for = Some(self.theme.background.clone());
+        self.started_for = Some(self.shown_theme().background.clone());
     }
 
     /// The worker for `for_background` failed. Ignored when the theme moved
     /// on, else the file is not retried until the background changes.
     pub fn background_failed(&mut self, for_background: &Background) {
-        if self.theme.background == *for_background {
+        if self.shown_theme().background == *for_background {
             self.started_for = None;
             self.failed_for = Some(for_background.clone());
         }
     }
 
-    /// Put a worker result in place. Ignored when the theme moved on to a
-    /// different background while the worker ran.
+    /// Put a worker result in place. Ignored when neither the shown
+    /// background nor the kept video wants it any more.
     pub fn install_background(&mut self, for_background: &Background, asset: BackgroundAsset) {
-        if self.theme.background != *for_background {
+        if self.shown_theme().background != *for_background && self.video_for() != for_background {
             return;
         }
-        self.started_for = None;
+        if self.started_for.as_ref() == Some(for_background) {
+            self.started_for = None;
+        }
         match asset {
             BackgroundAsset::Video(src) => {
                 // Two workers for one path can both land. The first decoder
@@ -182,10 +242,10 @@ impl LiveState {
     /// Reuse `other`'s running decoder when both show the same video, so
     /// one ffmpeg feeds the projector and the Themes preview.
     pub fn adopt_video(&mut self, other: &LiveState) {
-        if self.video.is_some() || self.theme.background != other.theme.background {
+        if self.video.is_some() || self.video_for() != other.video_for() {
             return;
         }
-        if let (Background::Video { .. }, Some(src)) = (&self.theme.background, &other.video) {
+        if let (Background::Video { .. }, Some(src)) = (self.video_for(), &other.video) {
             self.video = Some(src.clone());
         }
     }
@@ -239,6 +299,7 @@ impl LiveState {
         self.reading = None;
         self.clear_cache();
         self.prune_bitmaps();
+        self.clear_own();
         self.step(prev);
     }
 
@@ -433,6 +494,7 @@ impl LiveState {
         self.open_failed = None;
         self.present = Presentation::default();
         self.clear_cache();
+        self.clear_own();
         self.step(prev);
     }
 
@@ -496,10 +558,11 @@ impl LiveState {
     /// Progress of the running transition in 0..1, or `None` when settled.
     fn progress(&self, now: Instant) -> Option<f32> {
         let started = self.started?;
-        if self.theme.transition.kind == TransitionKind::None {
+        let transition = self.shown_theme().transition;
+        if transition.kind == TransitionKind::None {
             return None;
         }
-        let duration = self.theme.transition.duration_ms as f32 / 1000.0;
+        let duration = transition.duration_ms as f32 / 1000.0;
         if duration <= 0.0 {
             return None;
         }
@@ -517,11 +580,11 @@ impl LiveState {
             .player
             .as_ref()
             .is_some_and(|p| p.state() == PlayState::Playing || p.frame_pending());
-        self.started.is_some() || self.theme.background.is_animated() || video
+        self.started.is_some() || self.shown_theme().background.is_animated() || video
     }
 
     fn footer(&self) -> Option<&str> {
-        self.theme
+        self.shown_theme()
             .footer
             .then_some(self.present.title.as_str())
             .filter(|t| !t.is_empty())
@@ -537,12 +600,13 @@ impl LiveState {
         if let SlideContent::Bitmap(path) = content {
             return self.bitmaps.get(path).map(|b| Layer::Bitmap(b.clone()));
         }
-        let key = (index, self.theme.cache_key());
+        let theme = self.shown_theme();
+        let key = (index, theme.cache_key());
         let mut cache = self.resolved.lock().ok()?;
         let slide = match cache.get(&key) {
             Some(s) => s.clone(),
             None => {
-                let s = Arc::new(resolve(&self.theme, content, self.footer())?);
+                let s = Arc::new(resolve(theme, content, self.footer())?);
                 cache.insert(key, s.clone());
                 s
             }
@@ -551,7 +615,7 @@ impl LiveState {
     }
 
     fn background(&self) -> BackgroundState {
-        match &self.theme.background {
+        match &self.shown_theme().background {
             Background::Solid(c) => BackgroundState::Solid(*c),
             Background::Gradient {
                 stops,
@@ -624,7 +688,7 @@ impl LiveState {
         let background_opacity = if is_video {
             1.0
         } else {
-            self.theme.background_opacity
+            self.shown_theme().background_opacity
         };
         Arc::new(Scene {
             size,
@@ -632,7 +696,7 @@ impl LiveState {
             background_opacity,
             current,
             outgoing,
-            transition: self.theme.transition,
+            transition: self.shown_theme().transition,
             blank: self.present.blank,
             now_secs: now.saturating_duration_since(self.epoch).as_secs_f32(),
         })
@@ -748,6 +812,63 @@ mod tests {
         assert_eq!(live.present.index, 0);
         assert!(live.started.is_none());
         assert!(live.reading.is_none());
+    }
+
+    #[test]
+    fn the_video_of_the_theme_runs_on_under_a_picture_and_shows_at_once_after() {
+        let video = Background::Video {
+            path: PathBuf::from("/tmp/bg.mp4"),
+        };
+        let mut live = LiveState::new(Theme {
+            background: video.clone(),
+            ..Theme::default()
+        });
+        live.install_background(&video, BackgroundAsset::Video(FrameSource::new((16, 9))));
+        live.go(Presentation {
+            slides: vec![verse(1)],
+            ..Presentation::default()
+        });
+        live.set_own(Some(Theme {
+            background: Background::Image(PathBuf::from("/tmp/bg.png")),
+            ..live.theme.clone()
+        }));
+        assert!(live.video.is_some());
+        let now = Instant::now();
+        assert!(matches!(
+            live.scene((16, 9), now).background,
+            BackgroundState::Solid(_)
+        ));
+        live.go(Presentation {
+            slides: vec![verse(2)],
+            ..Presentation::default()
+        });
+        assert!(live.own.is_none());
+        assert!(!live.background_pending());
+        assert!(matches!(
+            live.scene((16, 9), now).background,
+            BackgroundState::Video(_)
+        ));
+    }
+
+    #[test]
+    fn a_text_point_with_its_own_video_drops_it_when_it_leaves() {
+        let mut live = LiveState::new(Theme::default());
+        let own = Background::Video {
+            path: PathBuf::from("/tmp/own.mp4"),
+        };
+        live.go(Presentation {
+            slides: vec![verse(1)],
+            ..Presentation::default()
+        });
+        live.set_own(Some(Theme {
+            background: own.clone(),
+            ..Theme::default()
+        }));
+        live.install_background(&own, BackgroundAsset::Video(FrameSource::new((16, 9))));
+        assert!(live.video.is_some());
+        live.stop();
+        assert!(live.own.is_none());
+        assert!(live.video.is_none());
     }
 
     #[test]

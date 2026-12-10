@@ -624,6 +624,7 @@ fn sync_preview(app: &mut App) -> Task<Msg> {
 fn apply_live(app: &mut App, theme: Theme) -> Task<Msg> {
     app.core.set_active_theme(theme.clone());
     app.live.set_theme(theme);
+    crate::state::program::restyle_live(app);
     let points = crate::state::program::refresh_bibles(app);
     app.live.adopt_video(&app.themes.preview);
     app.status.notice = None;

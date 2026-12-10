@@ -2,11 +2,14 @@
 
 use iced_test::Simulator;
 use sda_app::msg::ProgramMsg;
+use sda_app::msg::ThemesMsg;
 use sda_app::state::program;
 use sda_app::{App, Msg, Tab};
 use sda_core::program::{Look, Point};
 use sda_core::resolve::SlideContent;
 use sda_core::richtext::Block;
+use sda_core::theme::Background;
+use std::path::{Path, PathBuf};
 
 fn v(m: ProgramMsg) -> Msg {
     Msg::Program(m)
@@ -121,4 +124,139 @@ fn a_missing_picture_warns_on_the_row_and_still_goes_live() {
     }
     let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
     assert_eq!(app.live.present.title, "Anunț");
+}
+
+fn picture(dir: &Path) -> PathBuf {
+    let p = dir.join("bg.png");
+    image::RgbaImage::new(16, 9).save(&p).unwrap();
+    p
+}
+
+/// A loaded theme that is not the active one and differs from it in text.
+fn other_theme_name(app: &App) -> String {
+    let active = &app.live.theme;
+    app.core
+        .themes
+        .iter()
+        .find(|t| t.name != active.name && t.text != active.text)
+        .expect("a second theme")
+        .name
+        .clone()
+}
+
+fn activate_theme(app: &mut App, name: &str) {
+    let _ = app.update(Msg::Themes(ThemesMsg::SetActive(name.into())));
+}
+
+#[test]
+fn a_text_point_with_a_picture_shows_over_it_and_keeps_the_active_theme() {
+    let d = tempfile::tempdir().unwrap();
+    let pic = picture(d.path());
+    let mut app = with(vec![text_point(
+        "Anunț",
+        "",
+        Look::Picture { path: pic.clone() },
+    )]);
+    let active = app.core.cfg.active_theme.clone();
+    let live_bg = app.live.theme.background.clone();
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    assert_eq!(app.live.shown_theme().background, Background::Image(pic));
+    assert_eq!(app.live.shown_theme().text, app.live.theme.text);
+    assert_eq!(app.live.theme.background, live_bg);
+    assert_eq!(app.core.cfg.active_theme, active);
+}
+
+#[test]
+fn a_text_point_with_a_named_theme_shows_under_it() {
+    let mut app = with(vec![]);
+    let other = other_theme_name(&app);
+    let _ = app.update(v(ProgramMsg::AddPoint(text_point(
+        "A",
+        "",
+        Look::Theme {
+            name: other.clone(),
+        },
+    ))));
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    assert_eq!(app.live.shown_theme().name, other);
+    assert_ne!(app.live.theme.name, other);
+}
+
+#[test]
+fn the_point_after_a_text_point_shows_under_the_active_theme_again() {
+    let d = tempfile::tempdir().unwrap();
+    let mut app = with(vec![
+        text_point(
+            "A",
+            "",
+            Look::Picture {
+                path: picture(d.path()),
+            },
+        ),
+        text_point("B", "", Look::LiveTheme),
+    ]);
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    let _ = app.update(v(ProgramMsg::NextPoint));
+    assert!(app.live.own.is_none());
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    let _ = app.update(Msg::Search("150".into()));
+    let _ = app.update(Msg::GoLive);
+    assert!(
+        app.live.own.is_none(),
+        "a hymn from the Hymns tab drops the look too"
+    );
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    let _ = app.update(Msg::LiveStop);
+    assert!(app.live.own.is_none());
+}
+
+#[test]
+fn a_change_of_the_active_theme_restyles_a_live_text_point_and_keeps_its_picture() {
+    let d = tempfile::tempdir().unwrap();
+    let pic = picture(d.path());
+    let mut app = with(vec![text_point(
+        "A",
+        "",
+        Look::Picture { path: pic.clone() },
+    )]);
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    let other = other_theme_name(&app);
+    activate_theme(&mut app, &other);
+    assert_eq!(app.live.theme.name, other);
+    assert_eq!(app.live.shown_theme().background, Background::Image(pic));
+    assert_eq!(app.live.shown_theme().text, app.live.theme.text);
+}
+
+#[test]
+fn a_missing_picture_warns_and_still_goes_live_on_the_live_theme() {
+    let mut app = with(vec![text_point(
+        "A",
+        "",
+        Look::Picture {
+            path: "/gone/bg.png".into(),
+        },
+    )]);
+    assert!(program::ready(&app.program.deck, 0));
+    let s = app.core.strings.clone();
+    {
+        let mut ui = Simulator::new(app.view_operator());
+        assert!(ui.find(s.picture_missing_row.as_str()).is_ok());
+    }
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    assert!(app.live.present.is_loaded());
+    assert!(app.live.own.is_none());
+}
+
+#[test]
+fn a_deleted_theme_falls_back_to_the_live_theme() {
+    let mut app = with(vec![text_point(
+        "A",
+        "",
+        Look::Theme {
+            name: "No such theme".into(),
+        },
+    )]);
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    assert!(app.live.present.is_loaded());
+    assert!(app.live.own.is_none());
 }
