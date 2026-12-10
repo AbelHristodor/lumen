@@ -650,12 +650,17 @@ fn done(app: &mut App, r: Result<(), String>, toast: &str) -> Task<Msg> {
     Task::batch([chip, reindex, close(app)])
 }
 
+/// A changed editor or one whose save or reset runs keeps its content. It
+/// says so and takes the focus. `None` when a new open may go ahead.
+fn refuse_open(app: &mut App) -> Option<Task<Msg>> {
+    let e = app.editor.as_mut().filter(|e| e.saving || dirty(e))?;
+    e.busy_until = Some(Instant::now() + BUSY_FOR);
+    Some(window::gain_focus(e.window))
+}
+
 fn open_hymn(app: &mut App, path: &Path, slide: usize) -> Task<Msg> {
-    if let Some(e) = &mut app.editor
-        && dirty(e)
-    {
-        e.busy_until = Some(Instant::now() + BUSY_FOR);
-        return window::gain_focus(e.window);
+    if let Some(busy) = refuse_open(app) {
+        return busy;
     }
     let Some(hymn) = app.core.searcher.as_ref().and_then(|s| s.hymn_at(path)) else {
         log::warn!("edit: {} is not indexed", path.display());
@@ -724,11 +729,8 @@ fn open_hymn(app: &mut App, path: &Path, slide: usize) -> Task<Msg> {
 }
 
 fn open_text(app: &mut App, item: Option<u64>, point: ProgramPoint) -> Task<Msg> {
-    if let Some(e) = &mut app.editor
-        && dirty(e)
-    {
-        e.busy_until = Some(Instant::now() + BUSY_FOR);
-        return window::gain_focus(e.window);
+    if let Some(busy) = refuse_open(app) {
+        return busy;
     }
     let ProgramPoint::Text { title, body, look } = &point else {
         return Task::none();

@@ -1097,3 +1097,31 @@ fn a_plain_reindex_leaves_the_live_hymn_as_it_is() {
     );
     assert_eq!(app.live.present.slides, before);
 }
+
+/// A clean editor that runs a reset of hymn 700.
+fn resetting() -> (tempfile::TempDir, App) {
+    let (d, mut app) = opened();
+    let path = hymn(&app).hymn.clone();
+    type_in_box(&mut app, 0, "Zz ");
+    save_now(&mut app);
+    let _ = app.update(ed(EditorMsg::OpenHymn(path, 1)));
+    let _ = app.update(ed(EditorMsg::ResetAsk));
+    let _ = app.update(ed(EditorMsg::Reset));
+    let e = app.editor.as_ref().unwrap();
+    assert!(e.saving && !editor::dirty(e));
+    (d, app)
+}
+
+#[test]
+fn an_open_while_a_reset_runs_loads_nothing_and_says_so() {
+    let (_d, mut app) = resetting();
+    let first = hymn(&app).hymn.clone();
+    let other = another_hymn_path(&app);
+    let _ = app.update(ed(EditorMsg::OpenHymn(other, 0)));
+    assert_eq!(hymn(&app).hymn, first);
+    assert!(app.editor.as_ref().unwrap().busy_until.is_some());
+    let _ = app.update(ed(EditorMsg::NewText("Anunț".into())));
+    assert_eq!(hymn(&app).hymn, first, "no text slide either");
+    run_editor_reset(&mut app);
+    assert!(app.editor.is_none(), "the reset closes its own editor");
+}
