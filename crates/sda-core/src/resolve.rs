@@ -3,6 +3,7 @@
 //! the file has one and a fallback otherwise.
 
 use crate::model::{Frame, Slide, TextBox};
+use crate::richtext::Block;
 use crate::theme::{
     Background, BundledFont, Font, HAlign, Outline, Prop, Rgba, Shadow, TextSize, TextStyle, Theme,
     VAlign,
@@ -25,6 +26,11 @@ pub enum SlideContent {
     Image(PathBuf),
     /// A video file. Drawn by the player, no theme applies.
     Video(PathBuf),
+    /// One typed slide. The title is its first line when it has text.
+    Text {
+        title: Block,
+        body: Block,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -46,6 +52,8 @@ pub struct ResolvedRun {
 pub struct ResolvedLine {
     pub align: HAlign,
     pub spacing: f32,
+    /// Size of the line against the rest of the box. 1 for most lines.
+    pub scale: f32,
     pub runs: Vec<ResolvedRun>,
 }
 
@@ -93,6 +101,8 @@ pub const VERSE_MAX_PT: f32 = 40.0;
 pub const SONG_MAX_PT: f32 = 48.0;
 /// A 16 by 9 slide measured in points, the unit `TextSize::Pt` uses.
 pub const SLIDE_PT: (f32, f32) = (720.0, 405.0);
+/// The title of a text slide against its body.
+pub const TEXT_TITLE_SCALE: f32 = 1.4;
 
 /// Resolve `content` under `theme`. Returns `None` for bitmaps, images and
 /// videos, which the renderer draws as they are.
@@ -123,6 +133,11 @@ pub fn resolve(
         } => Some(ResolvedSlide {
             background: solid_background(theme, None),
             boxes: resolve_verses(theme, reference, verses, *stacked),
+            footer,
+        }),
+        SlideContent::Text { title, body } => Some(ResolvedSlide {
+            background: solid_background(theme, None),
+            boxes: vec![resolve_text(&theme.text, title, body)],
             footer,
         }),
     }
@@ -183,6 +198,7 @@ fn resolve_box(text: &TextStyle, b: &TextBox, solo: bool) -> ResolvedBox {
         .map(|p| ResolvedLine {
             align: text.h_align.resolve(p.align, HAlign::Center),
             spacing: text.line_spacing.resolve(p.line_spacing, FALLBACK_SPACING),
+            scale: 1.0,
             runs: p
                 .runs
                 .iter()
@@ -323,6 +339,7 @@ fn plain_line(text: &TextStyle, r: ResolvedRun) -> ResolvedLine {
     ResolvedLine {
         align: text.h_align.resolve(None, HAlign::Center),
         spacing: text.line_spacing.resolve(None, FALLBACK_SPACING),
+        scale: 1.0,
         runs: vec![r],
     }
 }
@@ -365,6 +382,51 @@ fn stacked_runs(theme: &Theme, verses: &[(u32, String)]) -> Vec<Vec<ResolvedRun>
     lines
 }
 
+/// The lines of a block, one per typed line. A span bold or color wins over
+/// the theme. `title` makes every run bold and the line larger.
+fn block_lines(text: &TextStyle, block: &Block, title: bool) -> Vec<ResolvedLine> {
+    let empty = || ResolvedLine {
+        scale: if title { TEXT_TITLE_SCALE } else { 1.0 },
+        runs: Vec::new(),
+        ..plain_line(text, plain_run(text, String::new()))
+    };
+    let mut lines = vec![empty()];
+    for (s, bold, color) in block.runs() {
+        for (i, piece) in s.split('\n').enumerate() {
+            if i > 0 {
+                lines.push(empty());
+            }
+            if piece.is_empty() {
+                continue;
+            }
+            let mut run = plain_run(text, piece.to_string());
+            run.bold |= bold || title;
+            if let Some(c) = color {
+                run.color = c;
+            }
+            lines.last_mut().unwrap().runs.push(run);
+        }
+    }
+    lines
+}
+
+fn resolve_text(text: &TextStyle, title: &Block, body: &Block) -> ResolvedBox {
+    let mut lines = Vec::new();
+    if !title.text.trim().is_empty() {
+        lines.extend(block_lines(text, title, true));
+    }
+    if !body.is_empty() {
+        lines.extend(block_lines(text, body, false));
+    }
+    ResolvedBox {
+        frame: verse_margin_frame(text),
+        v_align: text.v_align,
+        lines,
+        wrap: true,
+        max_pt: Some(VERSE_MAX_PT),
+    }
+}
+
 fn resolve_verses(
     theme: &Theme,
     reference: &str,
@@ -382,6 +444,7 @@ fn resolve_verses(
         .map(|runs| ResolvedLine {
             align: text.h_align.resolve(None, HAlign::Center),
             spacing: text.line_spacing.resolve(None, FALLBACK_SPACING),
+            scale: 1.0,
             runs,
         })
         .collect();

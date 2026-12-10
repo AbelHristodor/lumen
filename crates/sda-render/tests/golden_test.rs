@@ -79,6 +79,7 @@ fn styled(text: &str, align: HAlign, size: TextSize, shadow: Option<Shadow>) -> 
                 .map(|l| ResolvedLine {
                     align,
                     spacing: 1.1,
+                    scale: 1.0,
                     runs: vec![ResolvedRun {
                         text: l.into(),
                         font: Font::Bundled(BundledFont::Inter),
@@ -678,4 +679,68 @@ fn image_contain() {
     assert_eq!(out.get_pixel(5, 90)[0], 0, "the left bar is black");
     assert!(out.get_pixel(160, 90)[0] > 250, "the center is the image");
     check("image_contain", &s);
+}
+
+fn text_point(title: &str, body: sda_core::richtext::Block) -> Scene {
+    let theme = sda_core::theme::bundled::all(Path::new("/photos")).remove(0);
+    let content = sda_core::resolve::SlideContent::Text {
+        title: sda_core::richtext::Block {
+            text: title.into(),
+            spans: vec![],
+        },
+        body,
+    };
+    let slide = sda_core::resolve::resolve(&theme, &content, None).unwrap();
+    let mut s = base();
+    s.current = Some(Layer::Text(Arc::new(slide)));
+    s
+}
+
+#[test]
+fn text_slide_title_bold_and_color() {
+    let mut body = sda_core::richtext::Block {
+        text: "Azi ținem\nadunarea la ora 10".into(),
+        spans: vec![],
+    };
+    body.set_bold(4..9, true);
+    body.set_color(10..18, Some(Rgba::new(255, 0, 0, 255)));
+    let s = text_point("Anunț", body);
+    let Some(img) = headless::render_to_image(&s) else {
+        eprintln!("no GPU adapter, skipping text_slide_title_bold_and_color");
+        return;
+    };
+    let red = img.pixels().any(|p| p[0] > 200 && p[1] < 60 && p[2] < 60);
+    assert!(red, "the red word is red");
+    check("text_slide_title_bold_and_color", &s);
+}
+
+#[test]
+fn text_slide_long_line_wraps() {
+    let body = sda_core::richtext::Block {
+        text: format!(
+            "{}{}",
+            "Să ne îndreptăm inimile spre cer și să ținem ziua Domnului cu bucurie, \
+             căci El e credincios. "
+                .repeat(3),
+            "ș".repeat(80)
+        ),
+        spans: vec![],
+    };
+    let s = text_point("", body);
+    let Some(img) = headless::render_to_image(&s) else {
+        eprintln!("no GPU adapter, skipping text_slide_long_line_wraps");
+        return;
+    };
+    // The word of 80 letters pins the size to its floor. The sentence still
+    // wraps and no letter crosses the side margin of the frame.
+    let lit = |y: u32| (0..320).any(|x| img.get_pixel(x, y)[0] > 100);
+    let rows: Vec<u32> = (0..180).filter(|&y| lit(y)).collect();
+    let span = rows.last().unwrap() - rows.first().unwrap();
+    assert!(span > 20, "wrapped text spans {span} rows");
+    let side = |x: u32| (0..180).any(|y| img.get_pixel(x, y)[0] > 100);
+    assert!(
+        !(0..32).chain(288..320).any(side),
+        "text crosses the margin"
+    );
+    check("text_slide_long_line_wraps", &s);
 }

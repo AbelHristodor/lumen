@@ -365,7 +365,7 @@ pub fn preview_scene(app: &App) -> Option<Arc<sda_render::Scene>> {
                 (1280, 720),
             ));
         }
-        page @ SlideContent::Styled(_) => {
+        page @ (SlideContent::Styled(_) | SlideContent::Text { .. }) => {
             let theme = &app.live.theme;
             let key = (item.id, v.preview_page, theme.cache_key());
             let mut cache = v.preview_text.lock().ok()?;

@@ -123,17 +123,18 @@ impl TextRaster {
                             Style::Normal
                         })
                         .metadata(idx);
-                    let base = match (auto_pt, run.size) {
-                        (Some(p), _) => p,
-                        (None, TextSize::Pt(p)) => p * px_per_pt * k,
-                        (None, TextSize::Auto) => fixed_pt * k,
-                    };
+                    let base = line.scale
+                        * match (auto_pt, run.size) {
+                            (Some(p), _) => p,
+                            (None, TextSize::Pt(p)) => p * px_per_pt * k,
+                            (None, TextSize::Auto) => fixed_pt * k,
+                        };
                     let pt = if run.superscript {
                         base * SUPERSCRIPT_SCALE
                     } else {
                         base
                     };
-                    if !auto || run.superscript {
+                    if !auto || run.superscript || line.scale != 1.0 {
                         a = a.metrics(Metrics::new(pt, base * line.spacing));
                     }
                     spans.push((run.text.as_str(), a));
@@ -236,6 +237,7 @@ impl TextRaster {
         let line = ResolvedLine {
             align: HAlign::Right,
             spacing: 1.2,
+            scale: 1.0,
             runs: Vec::new(),
         };
         let fs = &mut self.font_system;

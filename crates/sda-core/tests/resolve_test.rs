@@ -522,3 +522,145 @@ fn only_a_box_without_a_frame_gets_the_song_ceiling() {
     let r = resolve(&Theme::default(), &framed, None).unwrap();
     assert_eq!(r.boxes[0].max_pt, None);
 }
+
+use sda_core::richtext::Block;
+
+fn text_slide(title: &str, body: Block) -> SlideContent {
+    SlideContent::Text {
+        title: Block {
+            text: title.into(),
+            spans: vec![],
+        },
+        body,
+    }
+}
+
+fn lines(r: &ResolvedSlide) -> &[ResolvedLine] {
+    &r.boxes[0].lines
+}
+
+fn title_scale(l: &ResolvedLine) -> f32 {
+    l.scale
+}
+
+#[test]
+fn a_bold_span_is_bold_and_its_neighbors_follow_the_theme() {
+    let mut theme = bundled::all(std::path::Path::new("/photos")).remove(0);
+    theme.text.bold = Prop::Set(false);
+    let mut body = Block {
+        text: "unu doi trei".into(),
+        spans: vec![],
+    };
+    body.set_bold(4..7, true);
+    let r = resolve(&theme, &text_slide("", body), None).unwrap();
+    let runs = &lines(&r)[0].runs;
+    let got: Vec<(&str, bool)> = runs.iter().map(|x| (x.text.as_str(), x.bold)).collect();
+    assert_eq!(got, [("unu ", false), ("doi", true), (" trei", false)]);
+}
+
+#[test]
+fn a_colored_span_keeps_its_color_and_plain_text_has_the_theme_color() {
+    let red = Rgba {
+        r: 255,
+        g: 0,
+        b: 0,
+        a: 255,
+    };
+    let white = Rgba {
+        r: 255,
+        g: 255,
+        b: 255,
+        a: 255,
+    };
+    let mut theme = bundled::all(std::path::Path::new("/photos")).remove(0);
+    theme.text.color = Prop::Set(white);
+    let mut body = Block {
+        text: "unu doi".into(),
+        spans: vec![],
+    };
+    body.set_color(4..7, Some(red));
+    let r = resolve(&theme, &text_slide("", body), None).unwrap();
+    let runs = &lines(&r)[0].runs;
+    assert_eq!((runs[0].color, runs[1].color), (white, red));
+}
+
+#[test]
+fn the_title_is_the_first_line_bold_and_larger_than_the_body() {
+    let theme = bundled::all(std::path::Path::new("/photos")).remove(0);
+    let body = Block {
+        text: "prima\na doua".into(),
+        spans: vec![],
+    };
+    let r = resolve(&theme, &text_slide("Anunț", body), None).unwrap();
+    let l = lines(&r);
+    assert_eq!(l.len(), 3);
+    assert_eq!(l[0].runs[0].text, "Anunț");
+    assert!(l[0].runs[0].bold);
+    assert!(title_scale(&l[0]) > title_scale(&l[1]));
+}
+
+#[test]
+fn a_text_slide_wraps_and_has_the_verse_cap() {
+    let theme = bundled::all(std::path::Path::new("/photos")).remove(0);
+    let body = Block {
+        text: "o propoziție lungă ".repeat(20),
+        spans: vec![],
+    };
+    let r = resolve(&theme, &text_slide("", body), None).unwrap();
+    assert!(r.boxes[0].wrap);
+    assert_eq!(r.boxes[0].max_pt, Some(VERSE_MAX_PT));
+}
+
+#[test]
+fn an_empty_title_or_an_empty_body_gives_the_other_alone() {
+    let theme = bundled::all(std::path::Path::new("/photos")).remove(0);
+    let r = resolve(&theme, &text_slide("Doar titlu", Block::default()), None).unwrap();
+    assert_eq!(lines(&r).len(), 1);
+    let r = resolve(
+        &theme,
+        &text_slide(
+            "",
+            Block {
+                text: "doar text".into(),
+                spans: vec![],
+            },
+        ),
+        None,
+    )
+    .unwrap();
+    assert_eq!(lines(&r).len(), 1);
+    assert!(!lines(&r)[0].runs[0].bold || matches!(theme.text.bold, Prop::Set(true)));
+}
+
+#[test]
+fn a_span_across_a_line_break_styles_both_lines() {
+    let theme = bundled::all(std::path::Path::new("/photos")).remove(0);
+    let mut body = Block {
+        text: "ab\ncd".into(),
+        spans: vec![],
+    };
+    body.set_bold(1..4, true);
+    let r = resolve(&theme, &text_slide("", body), None).unwrap();
+    let l = lines(&r);
+    assert!(l[0].runs.last().unwrap().bold && l[1].runs[0].bold);
+    assert_eq!(l[0].runs.last().unwrap().text, "b");
+    assert_eq!(l[1].runs[0].text, "c");
+}
+
+#[test]
+fn a_span_on_a_romanian_word_covers_that_word() {
+    let theme = bundled::all(std::path::Path::new("/photos")).remove(0);
+    let mut body = Block {
+        text: "Să ținem ziua Domnului’s".into(),
+        spans: vec![],
+    };
+    body.set_bold(3..8, true);
+    let r = resolve(&theme, &text_slide("", body), None).unwrap();
+    let bold: Vec<&str> = lines(&r)[0]
+        .runs
+        .iter()
+        .filter(|x| x.bold)
+        .map(|x| x.text.as_str())
+        .collect();
+    assert_eq!(bold, ["ținem"]);
+}
