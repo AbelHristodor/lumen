@@ -690,3 +690,83 @@ fn a_text_point_with_a_missing_picture_still_goes_live_on_the_live_theme() {
     assert!(app.live.present.is_loaded());
     assert!(app.live.own.is_none());
 }
+
+fn png(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let p = dir.join(name);
+    image::RgbaImage::new(4, 4).save(&p).unwrap();
+    p
+}
+
+fn loaded(path: &std::path::Path) -> Msg {
+    let img = std::sync::Arc::new(image::open(path).unwrap().to_rgba8());
+    Msg::Program(ProgramMsg::PictureLoaded(
+        path.to_path_buf(),
+        Ok(sda_app::msg::program::LoadedImage {
+            full: img.clone(),
+            thumb: img,
+        }),
+    ))
+}
+
+#[test]
+fn the_editor_preview_keeps_one_slide_until_something_changes() {
+    let d = tempfile::tempdir().unwrap();
+    let pic = png(d.path(), "a.png");
+    let mut app = new_slide("Anunț");
+    let slide = |app: &App| editor::preview_slide(app, text_edit(app)).expect("a slide");
+    let first = slide(&app);
+    let _ = app.update(Msg::Tick(std::time::Instant::now()));
+    assert!(
+        std::sync::Arc::ptr_eq(&first, &slide(&app)),
+        "a redraw with no change"
+    );
+    type_body(&mut app, "x");
+    let typed = slide(&app);
+    assert!(!std::sync::Arc::ptr_eq(&first, &typed), "an edit");
+    let _ = app.update(ed(EditorMsg::PictureChosen(Some(pic))));
+    let looked = slide(&app);
+    assert!(!std::sync::Arc::ptr_eq(&typed, &looked), "a look");
+    let other = app
+        .core
+        .themes
+        .iter()
+        .find(|t| t.cache_key() != app.live.theme.cache_key())
+        .unwrap()
+        .clone();
+    app.live.set_theme(other);
+    assert!(!std::sync::Arc::ptr_eq(&looked, &slide(&app)), "a theme");
+}
+
+#[test]
+fn the_editor_preview_shows_a_chosen_picture() {
+    let d = tempfile::tempdir().unwrap();
+    let pic = png(d.path(), "a.png");
+    let mut app = new_slide("Anunț");
+    let task = app.update(ed(EditorMsg::PictureChosen(Some(pic.clone()))));
+    assert!(task.units() > 0, "a decode starts");
+    let _ = app.update(loaded(&pic));
+    let scene = editor::preview_scene(&app, text_edit(&app)).expect("a scene");
+    assert!(matches!(
+        scene.background,
+        sda_render::BackgroundState::Image(_)
+    ));
+}
+
+#[test]
+fn the_editor_reads_no_disk_on_a_view_and_a_tab_open_checks_again() {
+    let d = tempfile::tempdir().unwrap();
+    let pic = png(d.path(), "a.png");
+    let mut app = new_slide("Anunț");
+    let _ = app.update(ed(EditorMsg::PictureChosen(Some(pic.clone()))));
+    let missing = app.core.strings.picture_missing.clone();
+    let shows = |app: &App| {
+        Simulator::new(app.view_editor())
+            .find(missing.as_str())
+            .is_ok()
+    };
+    assert!(!shows(&app));
+    std::fs::remove_file(&pic).unwrap();
+    assert!(!shows(&app), "no event, so the view keeps its answer");
+    let _ = app.update(Msg::Tab(Tab::Program));
+    assert!(shows(&app), "the tab open saw it is gone");
+}

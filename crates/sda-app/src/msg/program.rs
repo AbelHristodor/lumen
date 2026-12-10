@@ -55,6 +55,8 @@ pub enum ProgramMsg {
     EditPoint(usize),
     /// The decoded image of the item with this id.
     ImageLoaded(u64, Result<LoadedImage, String>),
+    /// The decoded picture of a text look, for the previews.
+    PictureLoaded(PathBuf, Result<LoadedImage, String>),
     /// Duration and one frame of the video with this id. A sound has no frame.
     VideoProbed(u64, Result<(Duration, Option<Arc<RgbaImage>>), String>),
     /// The parsed pages of the pptx with this id.

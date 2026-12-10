@@ -80,7 +80,11 @@ pub fn update(app: &mut App, msg: SettingsMsg) -> Task<Msg> {
                 return projector::refresh_displays();
             }
         }
-        SettingsMsg::Language(lang) => app.core.set_language(lang),
+        SettingsMsg::Language(lang) => {
+            app.core.set_language(lang);
+            // The row notes of text points are in the app language.
+            crate::state::program::refresh_texts(app);
+        }
         SettingsMsg::AppTheme(theme) => app.core.set_app_theme(theme),
         SettingsMsg::CheckUpdate => {
             app.status.update = Some(app.core.strings.update_checking.clone());

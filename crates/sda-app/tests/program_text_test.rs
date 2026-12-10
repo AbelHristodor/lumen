@@ -366,3 +366,86 @@ fn an_edit_of_the_named_theme_of_a_live_text_point_shows_at_once() {
     );
     assert_eq!(app.live.shown_theme().text.color, Prop::Set(red));
 }
+
+/// What `workers::load_picture` hands back for `path`.
+fn loaded(path: &Path) -> Msg {
+    let img = std::sync::Arc::new(image::open(path).unwrap().to_rgba8());
+    v(ProgramMsg::PictureLoaded(
+        path.to_path_buf(),
+        Ok(sda_app::msg::program::LoadedImage {
+            full: img.clone(),
+            thumb: img,
+        }),
+    ))
+}
+
+fn preview_shows_picture(app: &App) -> bool {
+    let scene = program::preview_scene(app).expect("a preview");
+    matches!(scene.background, sda_render::BackgroundState::Image(_))
+}
+
+#[test]
+fn the_preview_of_a_text_point_shows_its_picture_before_it_is_live() {
+    let d = tempfile::tempdir().unwrap();
+    let pic = picture(d.path());
+    let mut app = with(vec![text_point(
+        "A",
+        "",
+        Look::Picture { path: pic.clone() },
+    )]);
+    assert_eq!(app.program.selected, Some(0));
+    assert!(app.live.present.point.is_none(), "not live");
+    assert!(!preview_shows_picture(&app), "not decoded yet");
+    let _ = app.update(loaded(&pic));
+    assert!(preview_shows_picture(&app));
+}
+
+#[test]
+fn a_late_picture_for_a_point_that_is_gone_is_dropped() {
+    let d = tempfile::tempdir().unwrap();
+    let pic = picture(d.path());
+    let mut app = with(vec![]);
+    let _ = app.update(loaded(&pic));
+    assert!(!app.program.images.contains_key(&pic));
+}
+
+#[test]
+fn the_preview_reads_no_disk_and_a_tab_open_checks_the_picture_again() {
+    let d = tempfile::tempdir().unwrap();
+    let pic = picture(d.path());
+    let mut app = with(vec![text_point(
+        "A",
+        "",
+        Look::Picture { path: pic.clone() },
+    )]);
+    let _ = app.update(loaded(&pic));
+    assert!(preview_shows_picture(&app));
+    std::fs::remove_file(&pic).unwrap();
+    assert!(
+        preview_shows_picture(&app),
+        "no event, so the view keeps the answer it had"
+    );
+    let _ = app.update(Msg::Tab(Tab::Program));
+    assert!(!preview_shows_picture(&app), "the tab open saw it is gone");
+    let note = app.program.deck.items()[0].note.clone();
+    assert_eq!(note, Some(app.core.strings.picture_missing_row.clone()));
+}
+
+#[test]
+fn a_language_switch_keeps_the_locate_of_a_missing_picture() {
+    use sda_core::i18n::Language;
+    let gone = std::env::temp_dir().join("lumen-no-such-picture.png");
+    let mut app = with(vec![text_point("A", "", Look::Picture { path: gone })]);
+    let _ = app.update(Msg::Settings(sda_app::msg::SettingsMsg::Language(
+        Language::Ro,
+    )));
+    let s = app.core.strings.clone();
+    assert_eq!(
+        app.program.deck.items()[0].note,
+        Some(s.picture_missing_row.clone()),
+        "the note is in the new language"
+    );
+    let size = iced::Size::new(1280.0, 800.0);
+    let mut ui = Simulator::with_size(iced::Settings::default(), size, app.view_operator());
+    assert!(ui.find(s.program_locate.as_str()).is_ok());
+}

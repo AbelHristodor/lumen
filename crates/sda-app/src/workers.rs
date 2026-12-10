@@ -485,6 +485,17 @@ pub fn load_image(id: u64, path: PathBuf, max: (u32, u32)) -> Task<Msg> {
     })
 }
 
+/// Decode the picture of a text look for the previews and fit it inside `max`.
+pub fn load_picture(path: PathBuf, max: (u32, u32)) -> Task<Msg> {
+    let work = path.clone();
+    Task::perform(blocking(move || decode_image(&work, max)), move |r| {
+        Msg::Program(crate::msg::ProgramMsg::PictureLoaded(
+            path.clone(),
+            r.and_then(|inner| inner),
+        ))
+    })
+}
+
 /// Decode `path`, turn it by its EXIF orientation and fit it inside `max`.
 /// A smaller image keeps its size.
 fn decode_image(path: &Path, max: (u32, u32)) -> Result<crate::msg::program::LoadedImage, String> {

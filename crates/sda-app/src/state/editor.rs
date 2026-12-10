@@ -13,10 +13,11 @@ use sda_core::i18n::Strings;
 use sda_core::library::Library;
 use sda_core::model::Hymn;
 use sda_core::program::{Look, Point as ProgramPoint};
+use sda_core::resolve::{ResolvedSlide, SlideContent, resolve};
 use sda_core::richtext::Block;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// How long the busy notice stays in the footer.
@@ -72,7 +73,15 @@ pub struct TextEdit {
     pub in_title: bool,
     /// The point left the open program while the editor was open.
     pub gone: bool,
+    /// The picture of `look` is not on disk. Set on events, read by views.
+    pub picture_gone: bool,
+    /// The resolved preview slide and the blocks and theme it was made of,
+    /// so the renderer sees one `Arc` and keeps its text.
+    preview: Box<Mutex<Option<PreviewCache>>>,
 }
+
+/// The blocks and the theme key of the preview slide, and the slide.
+type PreviewCache = ((Block, Block, u64), Arc<ResolvedSlide>);
 
 impl TextEdit {
     /// The point the boxes and the look make now.
@@ -121,7 +130,7 @@ impl EditorState {
         }
     }
 
-    fn text_mut(&mut self) -> Option<&mut TextEdit> {
+    pub(crate) fn text_mut(&mut self) -> Option<&mut TextEdit> {
         match &mut self.content {
             Content::Text(t) => Some(t),
             Content::Hymn(_) => None,
@@ -440,15 +449,74 @@ fn text_update(app: &mut App, msg: EditorMsg) -> Task<Msg> {
             return focus_text(t);
         }
         EditorMsg::LookLive => t.look = Look::LiveTheme,
-        EditorMsg::LookTheme(name) => t.look = Look::Theme { name },
+        EditorMsg::LookTheme(name) => {
+            t.look = Look::Theme { name };
+            return load_preview(app);
+        }
         EditorMsg::PictureChosen(Some(path))
             if sda_core::media::kind_of(&path) == Some(sda_core::media::Kind::Image) =>
         {
             t.look = Look::Picture { path };
+            t.picture_gone = program::picture_gone(&t.look);
+            return load_preview(app);
         }
         _ => {}
     }
     Task::none()
+}
+
+/// Decode the picture the editor preview shows over.
+fn load_preview(app: &mut App) -> Task<Msg> {
+    match app.editor.as_ref().and_then(EditorState::text) {
+        Some(t) => {
+            let (look, gone) = (t.look.clone(), t.picture_gone);
+            program::load_look(app, &look, gone)
+        }
+        None => Task::none(),
+    }
+}
+
+/// The theme the editor preview draws under: the look, else the live theme.
+pub fn preview_theme(app: &App, t: &TextEdit) -> sda_core::theme::Theme {
+    program::look_theme_as(app, &t.look, t.picture_gone)
+        .0
+        .unwrap_or_else(|| app.live.theme.clone())
+}
+
+/// The slide of the editor resolved under `preview_theme`. The same `Arc`
+/// comes back until the text, the look or the theme changes.
+pub fn preview_slide(app: &App, t: &TextEdit) -> Option<Arc<ResolvedSlide>> {
+    let theme = preview_theme(app, t);
+    let key = (
+        t.title_block.clone(),
+        t.body_block.clone(),
+        theme.cache_key(),
+    );
+    let mut cache = t.preview.lock().ok()?;
+    if let Some((k, slide)) = cache.as_ref()
+        && *k == key
+    {
+        return Some(slide.clone());
+    }
+    let page = SlideContent::Text {
+        title: key.0.clone(),
+        body: key.1.clone(),
+    };
+    let slide = Arc::new(resolve(&theme, &page, None)?);
+    *cache = Some((key, slide.clone()));
+    Some(slide)
+}
+
+/// The frame the editor preview draws.
+pub fn preview_scene(app: &App, t: &TextEdit) -> Option<Arc<sda_render::Scene>> {
+    let slide = preview_slide(app, t)?;
+    let theme = preview_theme(app, t);
+    Some(crate::state::present::still(
+        &theme,
+        program::preview_bitmaps(app, &theme),
+        sda_render::Layer::Text(slide),
+        (1280, 720),
+    ))
 }
 
 fn edit_box(t: &mut TextEdit, title: bool, action: text_editor::Action) {
@@ -751,9 +819,12 @@ fn open_text(app: &mut App, item: Option<u64>, point: ProgramPoint) -> Task<Msg>
         clean,
         in_title,
         gone: false,
+        picture_gone: program::picture_gone(look),
+        preview: Box::default(),
     };
     let (window, task) = window_for(app, true);
     let task = task.chain(focus_text(&edit));
+    let decode = program::load_look(app, &edit.look, edit.picture_gone);
     app.editor = Some(EditorState {
         window,
         content: Content::Text(edit),
@@ -762,7 +833,7 @@ fn open_text(app: &mut App, item: Option<u64>, point: ProgramPoint) -> Task<Msg>
         ask: None,
         busy_until: None,
     });
-    task
+    Task::batch([task, decode])
 }
 
 /// The window for a hymn or a text slide. An open one is reused and takes

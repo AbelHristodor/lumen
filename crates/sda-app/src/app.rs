@@ -418,6 +418,8 @@ impl App {
                     Tab::Themes => themes::opened(self),
                     Tab::Program => {
                         program::refresh_files(self);
+                        // A picture of a text point may have come back or vanished.
+                        program::refresh_texts(self);
                         Task::batch([program::load_next(self), explorer::opened(self)])
                     }
                     Tab::Settings => {

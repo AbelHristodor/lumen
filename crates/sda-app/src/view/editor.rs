@@ -30,11 +30,9 @@ use sda_core::edits;
 use sda_core::media::{self, Kind};
 use sda_core::present::Source;
 use sda_core::program::Look;
-use sda_core::resolve::{SlideContent, resolve};
 use sda_core::richtext::Block;
 use sda_core::theme::Rgba;
 use std::ops::Range;
-use std::sync::Arc;
 use std::time::Instant;
 
 fn ed(m: EditorMsg) -> Msg {
@@ -491,14 +489,6 @@ fn body_box<'a>(app: &'a App, t: &'a TextEdit) -> Element<'a, Msg> {
         .into()
 }
 
-/// The theme the slide shows under: its own look, else the live theme.
-fn shown_theme<'a>(
-    app: &'a App,
-    own: &'a Option<sda_core::theme::Theme>,
-) -> &'a sda_core::theme::Theme {
-    own.as_ref().unwrap_or(&app.live.theme)
-}
-
 fn format_row<'a>(app: &'a App, t: &'a TextEdit) -> Element<'a, Msg> {
     let s = &app.core.strings;
     let (c, b) = if t.in_title {
@@ -520,8 +510,10 @@ fn format_row<'a>(app: &'a App, t: &'a TextEdit) -> Element<'a, Msg> {
             }
         })
         .on_press(ed(EditorMsg::Bold));
-    let own = program::look_theme(app, &t.look).0;
-    let text_color = shown_theme(app, &own).text.color.resolve(None, Rgba::WHITE);
+    let text_color = st::preview_theme(app, t)
+        .text
+        .color
+        .resolve(None, Rgba::WHITE);
     let colors = [
         Rgba::WHITE,
         Rgba::new(242, 193, 78, 255),
@@ -548,8 +540,8 @@ fn format_row<'a>(app: &'a App, t: &'a TextEdit) -> Element<'a, Msg> {
 fn right_column<'a>(app: &'a App, t: &'a TextEdit) -> Column<'a, Msg> {
     let s = &app.core.strings;
     let p = ui_theme::palette();
-    let (own, issue) = program::look_theme(app, &t.look);
-    let frame: Element<'a, Msg> = match (preview(app, t, &own), app.gpu_ok) {
+    let issue = program::look_theme_as(app, &t.look, t.picture_gone).1;
+    let frame: Element<'a, Msg> = match (st::preview_scene(app, t), app.gpu_ok) {
         (Some(scene), true) => scene_view(key("editor_preview"), scene),
         (Some(_), false) => text(&s.gpu_unavailable).size(13).center().into(),
         (None, _) => space::horizontal().into(),
@@ -631,28 +623,6 @@ fn right_column<'a>(app: &'a App, t: &'a TextEdit) -> Column<'a, Msg> {
         Look::LiveTheme => {}
     }
     col
-}
-
-/// The slide drawn under `own`, else under the live theme.
-fn preview(
-    app: &App,
-    t: &TextEdit,
-    own: &Option<sda_core::theme::Theme>,
-) -> Option<Arc<sda_render::Scene>> {
-    let theme = shown_theme(app, own);
-    let slide = SlideContent::Text {
-        title: t.title_block.clone(),
-        body: t.body_block.clone(),
-    };
-    let resolved = Arc::new(resolve(theme, &slide, None)?);
-    // shortcut: a picture shows once the projector decoded it, decode it
-    // for the editor too if operators pick pictures here often.
-    Some(crate::state::present::still(
-        theme,
-        &app.live.bitmaps,
-        sda_render::Layer::Text(resolved),
-        (1280, 720),
-    ))
 }
 
 /// The live note and the note of a slide that left the program.

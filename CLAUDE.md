@@ -412,13 +412,20 @@ cost nothing.
 - `refresh_texts` gives a text point one `SlideContent::Text` slide, or
   none while title and body are blank. A point with no slide cannot go
   live. It runs on load, a program switch, an add, Undo, a theme list
-  change and a save of the editor. `resolve` makes the title the first
-  line, bold and `TEXT_TITLE_SCALE` times the body. A span wins over the
+  change, a save of the editor, the open of the Program tab and a
+  language switch. It stores what is wrong with each look in
+  `ProgramState.issues`, so no view reads the disk. `resolve` makes the
+  title the first line, bold and `TEXT_TITLE_SCALE` times the body. A text
+  slide is always centered. A span wins over the
   bold and the color of the theme. Font, shadow, outline and opacity
   come from the theme. Long lines wrap under the `VERSE_MAX_PT` cap and a
   typed line break is kept.
 - `Look` is `LiveTheme`, `Theme` by name or `Picture` over the live
-  theme. `look_theme` gives the theme to draw under. `Config.active_theme`
+  theme. `look_theme` gives the theme to draw under and checks the disk,
+  so only events call it. Views call `look_theme_as` with the stored
+  answer. The previews decode the picture of a look through
+  `workers::load_picture` into `ProgramState.images` when a text row is
+  selected, the editor opens or a picture or theme is chosen. `Config.active_theme`
   never changes because of a text point. A picture that is gone warns on
   the row with `picture_missing_row`. A named theme that was deleted warns
   with `theme_missing_row`. Both still go live on the live theme. Locate
@@ -553,8 +560,10 @@ cost nothing.
   box with no selection. `editor::selection` turns the byte columns of
   Iced into character offsets. A highlighter draws bold and color in the
   boxes.
-- The right column has the Preview under `look_theme` and the Background
-  choice: Live theme, Theme or Picture.
+- The right column has the Preview under the look and the Background
+  choice: Live theme, Theme or Picture. `editor::preview_slide` keeps one
+  resolved slide until the text, the look or the theme changes, so the
+  renderer keeps its text on every redraw.
 - Save of a new slide adds it after the selected row. Save of an existing
   slide goes through `program::set_text`. When the point is live, Save
   swaps its slide on the projector in place with no transition and gives

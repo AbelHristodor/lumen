@@ -1188,9 +1188,8 @@ fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item, live: Option<usize>) -> 
 /// A text point whose picture is not on this computer. It goes live on
 /// the live theme and Locate under the preview picks a new picture. The
 /// row keeps its room for the whole warning.
-fn picture_gone(s: &Strings, item: &Item) -> bool {
-    matches!(item.point, Point::Text { .. })
-        && item.note.as_deref() == Some(s.picture_missing_row.as_str())
+fn picture_gone(app: &App, item: &Item) -> bool {
+    app.program.issues.get(&item.id) == Some(&program::LookIssue::PictureGone)
 }
 
 /// The LIVE tag: accent fill, on_accent text.
@@ -1460,7 +1459,7 @@ fn actions<'a>(
     if !narrow {
         r = r.push(space::horizontal());
     }
-    let locate = missing || item.is_some_and(|i| picture_gone(s, i));
+    let locate = missing || item.is_some_and(|i| picture_gone(app, i));
     if let (true, Some(i)) = (locate, v.selected) {
         r = r.push(locate_button(s, i));
     }

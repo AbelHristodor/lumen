@@ -209,6 +209,11 @@ pub struct ProgramState {
     bible_loads: HashSet<String>,
     /// The row and the point of the last removal.
     pub undo: Option<(usize, Point)>,
+    /// What is wrong with the look of each text item, by item id. Set on
+    /// events so no view reads the disk.
+    pub issues: HashMap<u64, LookIssue>,
+    /// Pictures of text looks that are decoding for the previews.
+    picture_loads: HashSet<PathBuf>,
     /// The short note that shows after a removal or an add.
     pub toast: Option<Toast>,
     /// The sequence number of the last toast.
@@ -248,6 +253,8 @@ impl Default for ProgramState {
             bibles: HashMap::new(),
             bible_loads: HashSet::new(),
             undo: None,
+            issues: HashMap::new(),
+            picture_loads: HashSet::new(),
             toast: None,
             toast_seq: 0,
         }
@@ -372,7 +379,10 @@ pub fn preview_scene(app: &App) -> Option<Arc<sda_render::Scene>> {
         }
         page @ (SlideContent::Styled(_) | SlideContent::Text { .. }) => {
             let own = match &item.point {
-                Point::Text { look, .. } => look_theme(app, look).0,
+                Point::Text { look, .. } => {
+                    let gone = v.issues.get(&item.id) == Some(&LookIssue::PictureGone);
+                    look_theme_as(app, look, gone).0
+                }
                 _ => None,
             };
             let theme = own.as_ref().unwrap_or(&app.live.theme);
@@ -386,11 +396,9 @@ pub fn preview_scene(app: &App) -> Option<Arc<sda_render::Scene>> {
                     slide
                 }
             };
-            // shortcut: a picture shows only once it is decoded for the
-            // projector, load it for the preview when the editor needs it.
             return Some(super::present::still(
                 theme,
-                &app.live.bitmaps,
+                preview_bitmaps(app, theme),
                 Layer::Text(slide),
                 (1280, 720),
             ));
@@ -655,16 +663,31 @@ pub enum LookIssue {
     ThemeGone,
 }
 
+/// True when the picture of `look` is not on disk. It reads the disk, so
+/// only events call it, never a view.
+pub fn picture_gone(look: &Look) -> bool {
+    matches!(look, Look::Picture { path } if !path.exists())
+}
+
 /// The theme a text point shows under and what is wrong with its look.
-/// `None` as theme means the live theme as it is.
+/// `None` as theme means the live theme as it is. It reads the disk.
 pub fn look_theme(app: &App, look: &Look) -> (Option<Theme>, Option<LookIssue>) {
+    look_theme_as(app, look, picture_gone(look))
+}
+
+/// `look_theme` with a stored answer for the picture, for the views.
+pub fn look_theme_as(
+    app: &App,
+    look: &Look,
+    picture_gone: bool,
+) -> (Option<Theme>, Option<LookIssue>) {
     match look {
         Look::LiveTheme => (None, None),
         Look::Theme { name } => match app.core.theme_named(name) {
             Some(t) => (Some(t.clone()), None),
             None => (None, Some(LookIssue::ThemeGone)),
         },
-        Look::Picture { path } if path.exists() => {
+        Look::Picture { path } if !picture_gone => {
             let theme = Theme {
                 background: Background::Image(path.clone()),
                 ..app.live.theme.clone()
@@ -673,6 +696,59 @@ pub fn look_theme(app: &App, look: &Look) -> (Option<Theme>, Option<LookIssue>) 
         }
         Look::Picture { .. } => (None, Some(LookIssue::PictureGone)),
     }
+}
+
+/// The decoded pictures a preview under `theme` draws from: the deck ones
+/// when they hold its picture, else the live ones.
+pub fn preview_bitmaps<'a>(app: &'a App, theme: &Theme) -> &'a HashMap<PathBuf, Arc<RgbaImage>> {
+    match &theme.background {
+        Background::Image(p) if app.program.images.contains_key(p) => &app.program.images,
+        _ => &app.live.bitmaps,
+    }
+}
+
+/// The picture a look shows over, its own or that of its named theme.
+fn look_image(app: &App, look: &Look, gone: bool) -> Option<PathBuf> {
+    match look_theme_as(app, look, gone).0?.background {
+        Background::Image(p) => Some(p),
+        _ => None,
+    }
+}
+
+/// Decode the picture of `look` for the previews, unless it is decoded or
+/// on its way.
+pub fn load_look(app: &mut App, look: &Look, gone: bool) -> Task<Msg> {
+    let Some(path) = look_image(app, look, gone) else {
+        return Task::none();
+    };
+    let v = &app.program;
+    if v.images.contains_key(&path)
+        || app.live.bitmaps.contains_key(&path)
+        || v.picture_loads.contains(&path)
+    {
+        return Task::none();
+    }
+    let max = projector_size(app);
+    app.program.picture_loads.insert(path.clone());
+    crate::workers::load_picture(path, max)
+}
+
+/// True while a text item or the editor shows over `path`.
+fn picture_wanted(app: &App, path: &Path) -> bool {
+    let v = &app.program;
+    let rows = v.deck.items().iter().any(|it| match &it.point {
+        Point::Text { look, .. } => {
+            let gone = v.issues.get(&it.id) == Some(&LookIssue::PictureGone);
+            look_image(app, look, gone).as_deref() == Some(path)
+        }
+        _ => false,
+    });
+    let editor = app
+        .editor
+        .as_ref()
+        .and_then(|e| e.text())
+        .is_some_and(|t| look_image(app, &t.look, t.picture_gone).as_deref() == Some(path));
+    rows || editor
 }
 
 /// Give the live text point its look again under the live theme.
@@ -691,6 +767,10 @@ pub fn refresh_texts(app: &mut App) {
         let issue = match deck.index_of(id).map(|i| &deck.items()[i].point) {
             Some(Point::Text { look, .. }) => look_theme(app, look).1,
             _ => continue,
+        };
+        match issue {
+            Some(i) => app.program.issues.insert(id, i),
+            None => app.program.issues.remove(&id),
         };
         let s = &app.core.strings;
         let note = issue.map(|i| match i {
@@ -713,6 +793,13 @@ pub fn refresh_texts(app: &mut App) {
             }]
         };
         item.note = note;
+    }
+    let deck = &app.program.deck;
+    app.program
+        .issues
+        .retain(|id, _| deck.index_of(*id).is_some());
+    if let Some(t) = app.editor.as_mut().and_then(|e| e.text_mut()) {
+        t.picture_gone = picture_gone(&t.look);
     }
 }
 
@@ -1539,6 +1626,18 @@ fn select(app: &mut App, i: usize) -> Task<Msg> {
     let Some(item) = app.program.deck.items().get(i) else {
         return Task::none();
     };
+    if let Point::Text { look, .. } = &item.point {
+        let gone = app.program.issues.get(&item.id) == Some(&LookIssue::PictureGone);
+        let look = look.clone();
+        let v = &mut app.program;
+        v.selected = Some(i);
+        v.preview_page = 0;
+        v.scrub = None;
+        v.error = None;
+        v.player = None;
+        v.opening = false;
+        return load_look(app, &look, gone);
+    }
     let video = item.kind() == Some(Kind::Video) && item.error.is_none();
     let path = item.path().map(Path::to_path_buf).unwrap_or_default();
     let live = app
@@ -2185,6 +2284,17 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
                 Err(e) => fail(app, id, e),
             }
             return load_next(app);
+        }
+        ProgramMsg::PictureLoaded(path, result) => {
+            v.picture_loads.remove(&path);
+            match result {
+                // A late result for a look no row and no editor shows is dropped.
+                Ok(img) if picture_wanted(app, &path) => {
+                    app.program.images.insert(path, img.full);
+                }
+                Ok(_) => {}
+                Err(e) => log::warn!("picture for a preview failed: {e}"),
+            }
         }
         ProgramMsg::VideoProbed(id, result) => {
             v.loading = false;
