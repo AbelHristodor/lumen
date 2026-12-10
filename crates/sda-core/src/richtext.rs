@@ -18,6 +18,7 @@ pub struct Span {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Block {
+    #[serde(default)]
     pub text: String,
     #[serde(default)]
     pub spans: Vec<Span>,

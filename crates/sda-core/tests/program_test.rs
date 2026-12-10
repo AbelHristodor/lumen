@@ -172,6 +172,22 @@ fn a_text_point_in_a_file_reads_with_defaults_and_repaired_spans() {
 }
 
 #[test]
+fn a_block_with_no_text_field_loads_as_an_empty_block() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("a.json"),
+        r#"{"name":"A","points":[{"type":"text","title":{"text":"T"},"body":{"spans":[]}}]}"#,
+    )
+    .unwrap();
+    let back = program::load_all(dir.path());
+    assert_eq!(back.len(), 1);
+    match &back[0].points[0] {
+        Point::Text { body, .. } => assert_eq!(*body, Block::default()),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
 fn the_title_of_a_text_point_falls_back_to_its_first_body_line() {
     assert_eq!(Point::text("Anunț").text_title(), Some("Anunț"));
     let p = Point::Text {
