@@ -470,11 +470,11 @@ fn a_left_release_ends_the_row_drag_on_the_media_tab_only() {
     let id = iced::window::Id::unique();
     let status = iced::event::Status::Ignored;
     assert!(matches!(
-        sda_app::shortcuts::filter(release(), status, id, Tab::Program),
+        sda_app::shortcuts::filter(release(), status, id, Tab::Program, None),
         Some(Msg::Program(ProgramMsg::Release))
     ));
     assert!(matches!(
-        sda_app::shortcuts::filter(release(), status, id, Tab::Bible),
+        sda_app::shortcuts::filter(release(), status, id, Tab::Bible, None),
         Some(Msg::Bible(BibleMsg::Release))
     ));
 }
@@ -525,6 +525,7 @@ fn key(key: Key, modifiers: keyboard::Modifiers, tab: Tab) -> Option<Msg> {
         iced::event::Status::Ignored,
         iced::window::Id::unique(),
         tab,
+        None,
     )
 }
 
@@ -867,6 +868,7 @@ fn press(key: iced::keyboard::Key, modifiers: iced::keyboard::Modifiers) -> Opti
         iced::event::Status::Ignored,
         iced::window::Id::unique(),
         Tab::Program,
+        None,
     )
 }
 

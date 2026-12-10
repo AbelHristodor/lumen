@@ -111,7 +111,8 @@ fn escape_clears_and_cmd_period_stops() {
             esc,
             event::Status::Ignored,
             window::Id::unique(),
-            Tab::Hymns
+            Tab::Hymns,
+            None
         ),
         Some(Msg::Clear)
     ));
@@ -124,7 +125,8 @@ fn escape_clears_and_cmd_period_stops() {
             stop,
             event::Status::Ignored,
             window::Id::unique(),
-            Tab::Bible
+            Tab::Bible,
+            None
         ),
         Some(Msg::LiveStop)
     ));

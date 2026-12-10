@@ -5,7 +5,8 @@ use crate::msg::{BgTarget, Handoff, Msg, Tab};
 use crate::state::core::{Core, Paths};
 use crate::state::live::LiveState;
 use crate::state::{
-    self, bible, downloads, explorer, hymnals, present, program, projector, settings, themes,
+    self, bible, downloads, editor, explorer, hymnals, present, program, projector, settings,
+    themes,
 };
 use crate::{shortcuts, ui_theme, view, workers};
 use iced::widget::operation;
@@ -109,6 +110,8 @@ pub struct App {
     pub modifiers: iced::keyboard::Modifiers,
     /// The shortcut sheet is open over the current tab.
     pub show_shortcuts: bool,
+    /// The editor window, when one is open.
+    pub editor: Option<editor::EditorState>,
 }
 
 impl App {
@@ -143,6 +146,7 @@ impl App {
             now: Instant::now(),
             modifiers: iced::keyboard::Modifiers::empty(),
             show_shortcuts: false,
+            editor: None,
         };
         app.program.volume = app.core.cfg.video_volume;
         program::load(&mut app);
@@ -259,7 +263,9 @@ impl App {
     }
 
     pub fn title(&self, id: window::Id) -> String {
-        if self.projectors.iter().any(|(w, _)| *w == id) {
+        if let Some(e) = self.editor.as_ref().filter(|e| e.window == id) {
+            editor::title(self, e)
+        } else if self.projectors.iter().any(|(w, _)| *w == id) {
             "Lumen Projector".into()
         } else {
             "Lumen".into()
@@ -267,7 +273,9 @@ impl App {
     }
 
     pub fn view(&self, id: window::Id) -> Element<'_, Msg> {
-        if self.projectors.iter().any(|(w, _)| *w == id) {
+        if let Some(e) = self.editor.as_ref().filter(|e| e.window == id) {
+            view::editor::show(self, e)
+        } else if self.projectors.iter().any(|(w, _)| *w == id) {
             view::projector::show(self, id)
         } else if let Some(n) = projector::identify_number(self, id) {
             view::projector::identify(n)
@@ -285,11 +293,14 @@ impl App {
         // The projector has no decorations, so a close request only comes
         // from the OS. The default `exit_on_close_request` lets Iced close
         // that window itself and `close_events` then clears our state.
-        // `listen_with` takes a plain fn, so the tab rides along through
-        // `with` and the shortcut filter runs in a non capturing closure.
+        // `listen_with` takes a plain fn, so the tab and the editor window
+        // ride along through `with` and the shortcut filter runs in a non
+        // capturing closure.
         let shortcuts = event::listen_with(|e, status, id| Some((e, status, id)))
-            .with(self.tab)
-            .filter_map(|(tab, (e, status, id))| shortcuts::filter(e, status, id, tab));
+            .with((self.tab, self.editor.as_ref().map(|e| e.window)))
+            .filter_map(|((tab, editor), (e, status, id))| {
+                shortcuts::filter(e, status, id, tab, editor)
+            });
         let mut subs = vec![
             shortcuts,
             event::listen_with(window_events),
@@ -655,6 +666,7 @@ impl App {
                 return Task::batch([task, workers::live_video(&mut self.live, max)]);
             }
             Msg::Downloads(m) => return state::downloads::update(self, m),
+            Msg::Editor(m) => return editor::update(self, m),
             Msg::Explorer(m) => return explorer::update(self, m),
             Msg::Themes(m) => return state::themes::update(self, m),
             Msg::Settings(m) => return state::settings::update(self, m),

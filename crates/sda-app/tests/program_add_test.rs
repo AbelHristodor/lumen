@@ -532,7 +532,8 @@ fn cmd_l_in_the_add_box_gives_the_next_hymnal_and_types_nothing() {
         "no letter typed: {msgs:?}"
     );
     let status = status.last().copied().unwrap_or(event::Status::Captured);
-    let filter = |s, tab| sda_app::shortcuts::filter(press.clone(), s, window::Id::unique(), tab);
+    let filter =
+        |s, tab| sda_app::shortcuts::filter(press.clone(), s, window::Id::unique(), tab, None);
     let msg = filter(status, Tab::Program).expect("the key maps");
     assert!(matches!(msg, Msg::Program(ProgramMsg::NextHymnal)));
     assert!(
@@ -561,7 +562,7 @@ fn cmd_k(tab: Tab) -> Option<Msg> {
         text: None,
         repeat: false,
     });
-    sda_app::shortcuts::filter(e, event::Status::Ignored, window::Id::unique(), tab)
+    sda_app::shortcuts::filter(e, event::Status::Ignored, window::Id::unique(), tab, None)
 }
 
 #[test]

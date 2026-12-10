@@ -1,0 +1,168 @@
+//! The editor window. One at a time. It edits the text of one hymn and
+//! stores the result as a local fix.
+
+use crate::app::App;
+use crate::msg::{EditorMsg, Msg};
+use iced::widget::text_editor;
+use iced::{Point, Size, Task, window};
+use sda_core::edits::{self, Draft};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// How long the busy notice stays in the footer.
+pub const BUSY_FOR: Duration = Duration::from_secs(4);
+
+pub enum Ask {
+    /// Close the editor without saving?
+    Close,
+    /// Quit Lumen without saving?
+    Quit,
+    Reset,
+}
+
+pub struct EditorState {
+    pub window: window::Id,
+    pub hymn: PathBuf,
+    pub draft: Draft,
+    pub boxes: Vec<text_editor::Content>,
+    /// The text of each box when the editor loaded it.
+    pub clean: Vec<String>,
+    /// The box that had the focus last.
+    pub focus: usize,
+    pub saving: bool,
+    pub error: Option<String>,
+    pub ask: Option<Ask>,
+    /// "Save or cancel the open edit first." until this instant.
+    pub busy_until: Option<Instant>,
+}
+
+pub fn dirty(e: &EditorState) -> bool {
+    e.boxes.iter().zip(&e.clean).any(|(b, c)| b.text() != *c)
+}
+
+/// The window title: "Edit hymn 150 · Title".
+pub fn title(app: &App, e: &EditorState) -> String {
+    let s = &app.core.strings;
+    let hymn = app.core.searcher.as_ref().and_then(|x| x.hymn_at(&e.hymn));
+    match hymn {
+        Some(h) => match &h.number {
+            Some(n) => format!("{} {n} · {}", s.editor_hymn_title, h.title),
+            None => format!("{} · {}", s.editor_hymn_title, h.title),
+        },
+        None => s.editor_hymn_title.clone(),
+    }
+}
+
+/// The operator window was asked to close. True when the editor took the
+/// question and the app must not quit.
+///
+/// Task 4 completes it with the close rules. Until then the app quits as
+/// today.
+pub fn holds_quit(_app: &mut App) -> bool {
+    false
+}
+
+pub fn update(app: &mut App, msg: EditorMsg) -> Task<Msg> {
+    match msg {
+        EditorMsg::OpenHymn(path, slide) => return open_hymn(app, &path, slide),
+        EditorMsg::Edit(i, action) => {
+            if let Some(e) = &mut app.editor
+                && let Some(b) = e.boxes.get_mut(i)
+            {
+                b.perform(action);
+                e.focus = i;
+            }
+        }
+        // Later tasks own these.
+        EditorMsg::Letter(_)
+        | EditorMsg::Focus(_)
+        | EditorMsg::Save
+        | EditorMsg::Saved(_)
+        | EditorMsg::Cancel
+        | EditorMsg::CloseAsked
+        | EditorMsg::Keep
+        | EditorMsg::Discard
+        | EditorMsg::SaveAndClose
+        | EditorMsg::ResetAsk
+        | EditorMsg::Reset
+        | EditorMsg::ResetDone(_) => {}
+    }
+    Task::none()
+}
+
+fn open_hymn(app: &mut App, path: &Path, slide: usize) -> Task<Msg> {
+    if let Some(e) = &mut app.editor
+        && dirty(e)
+    {
+        e.busy_until = Some(Instant::now() + BUSY_FOR);
+        return window::gain_focus(e.window);
+    }
+    let Some(hymn) = app.core.searcher.as_ref().and_then(|s| s.hymn_at(path)) else {
+        log::warn!("edit: {} is not indexed", path.display());
+        return Task::none();
+    };
+    if edits::lossy(hymn) {
+        app.status.notice = Some(app.core.strings.editor_lossy.clone());
+        return Task::none();
+    }
+    let Some(lib) = app
+        .core
+        .cfg
+        .libraries
+        .iter()
+        .find(|l| l.name == hymn.library)
+    else {
+        log::warn!("edit: no library {} for {}", hymn.library, path.display());
+        return Task::none();
+    };
+    let draft = match edits::load(&app.core.paths.edits_dir, lib, hymn) {
+        Ok(d) => d,
+        Err(e) => {
+            log::warn!("edit: loading {} failed: {e:#}", path.display());
+            app.status.notice = Some(format!("{e:#}"));
+            return Task::none();
+        }
+    };
+    let boxes: Vec<_> = edits::boxes(&draft)
+        .iter()
+        .map(|b| text_editor::Content::with_text(&b.text))
+        .collect();
+    let clean = boxes.iter().map(text_editor::Content::text).collect();
+    // A title slide has no box, so it lands on the first one.
+    let focus = draft.box_of.get(slide).copied().flatten().unwrap_or(0);
+    let (window, task) = match &app.editor {
+        Some(e) => (e.window, window::gain_focus(e.window)),
+        None => {
+            let (id, open) = window::open(settings(app));
+            (id, open.discard())
+        }
+    };
+    app.editor = Some(EditorState {
+        window,
+        hymn: path.to_path_buf(),
+        draft,
+        boxes,
+        clean,
+        focus,
+        saving: false,
+        error: None,
+        ask: None,
+        busy_until: None,
+    });
+    task
+}
+
+/// Next to the operator window. Centered could put it on a projector.
+fn settings(app: &App) -> window::Settings {
+    let position = match app.window_geom {
+        Some(g) => window::Position::Specific(Point::new(g.x + 40.0, g.y + 40.0)),
+        None => window::Position::Default,
+    };
+    window::Settings {
+        size: Size::new(640.0, 720.0),
+        min_size: Some(Size::new(520.0, 480.0)),
+        position,
+        exit_on_close_request: false,
+        ..window::Settings::default()
+    }
+}

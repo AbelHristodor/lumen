@@ -254,7 +254,13 @@ fn key(k: keyboard::Key, modifiers: keyboard::Modifiers, tab: Tab) -> Option<Msg
         text: None,
         repeat: false,
     });
-    sda_app::shortcuts::filter(event, event::Status::Ignored, window::Id::unique(), tab)
+    sda_app::shortcuts::filter(
+        event,
+        event::Status::Ignored,
+        window::Id::unique(),
+        tab,
+        None,
+    )
 }
 
 #[test]

@@ -55,7 +55,7 @@ fn cmd_enter(tab: Tab) -> Option<Msg> {
         text: None,
         repeat: false,
     });
-    sda_app::shortcuts::filter(e, event::Status::Ignored, window::Id::unique(), tab)
+    sda_app::shortcuts::filter(e, event::Status::Ignored, window::Id::unique(), tab, None)
 }
 
 fn press(app: &mut App, n: u32) {

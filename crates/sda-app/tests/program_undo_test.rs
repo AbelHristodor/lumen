@@ -208,7 +208,7 @@ fn key(k: iced::keyboard::Key, status: iced::event::Status, tab: Tab) -> Option<
         text: None,
         repeat: false,
     });
-    sda_app::shortcuts::filter(event, status, iced::window::Id::unique(), tab)
+    sda_app::shortcuts::filter(event, status, iced::window::Id::unique(), tab, None)
 }
 
 #[test]

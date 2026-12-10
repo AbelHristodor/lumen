@@ -86,7 +86,7 @@ fn cmd_enter(tab: Tab) -> Option<Msg> {
         text: None,
         repeat: false,
     });
-    sda_app::shortcuts::filter(e, event::Status::Ignored, window::Id::unique(), tab)
+    sda_app::shortcuts::filter(e, event::Status::Ignored, window::Id::unique(), tab, None)
 }
 
 #[test]
@@ -131,8 +131,13 @@ fn plain_enter_still_goes_live_on_the_hymns_tab() {
         text: None,
         repeat: false,
     });
-    let msg =
-        sda_app::shortcuts::filter(e, event::Status::Ignored, window::Id::unique(), Tab::Hymns);
+    let msg = sda_app::shortcuts::filter(
+        e,
+        event::Status::Ignored,
+        window::Id::unique(),
+        Tab::Hymns,
+        None,
+    );
     assert!(matches!(msg, Some(Msg::GoLive)));
     assert!(cmd_enter(Tab::Themes).is_none(), "no add key on Themes");
 }
