@@ -896,6 +896,7 @@ fn group_caption(s: &Strings, g: Group) -> &str {
         Group::Hymns => &s.tab_hymns,
         Group::VerseText => &s.group_verses,
         Group::Files => &s.group_files,
+        Group::New => "",
     }
 }
 
@@ -904,6 +905,7 @@ fn hit_icon(hit: &AddHit) -> Icon {
         AddHit::File(path) => sda_core::media::kind_of(path).map_or(Icon::BookOpen, file_icon),
         AddHit::Reference(_) | AddHit::Verse(..) => Icon::BookOpen,
         AddHit::Hymn(_) => Icon::Music,
+        AddHit::NewText => Icon::Type,
     }
 }
 
@@ -939,7 +941,7 @@ fn group_head<'a>(app: &'a App, g: Group) -> Element<'a, Msg> {
 }
 
 /// One result: the kind tile, the title over its second line, the source tag.
-fn result_row<'a>(app: &'a App, i: usize, hit: &'a AddHit) -> Element<'a, Msg> {
+fn result_row<'a>(app: &'a App, hit: &'a AddHit, active: bool, msg: Msg) -> Element<'a, Msg> {
     let pal = ui_theme::palette();
     let tile = container(icon(hit_icon(hit), 15.0).color(pal.muted))
         .width(28)
@@ -966,8 +968,8 @@ fn result_row<'a>(app: &'a App, i: usize, hit: &'a AddHit) -> Element<'a, Msg> {
         .height(48)
         .padding([0, 8])
         .width(Fill)
-        .style(ui_theme::pick_row(i == app.program.add.at))
-        .on_press(p(ProgramMsg::ResultPick(i)))
+        .style(ui_theme::pick_row(active))
+        .on_press(msg)
         .into()
 }
 
@@ -1002,13 +1004,16 @@ fn results_card(app: &App) -> Option<Element<'_, Msg>> {
             return None;
         }
         let none = s.results_none_fmt.replace("{}", &shorten(query, 24));
+        let new = Msg::Editor(crate::msg::EditorMsg::NewText(query.to_string()));
         return Some(opaque(
-            container(
+            container(column![
                 container(line(&none, 48, 13.0).color(ui_theme::palette().muted))
                     .padding([14, 8])
                     .width(Fill)
                     .clip(true),
-            )
+                rule::horizontal(1).style(ui_theme::divider),
+                result_row(app, &AddHit::NewText, false, new),
+            ])
             .padding([4, 6])
             .width(Fill)
             .style(ui_theme::popover),
@@ -1019,10 +1024,14 @@ fn results_card(app: &App) -> Option<Element<'_, Msg>> {
     for (i, hit) in add.results.iter().enumerate() {
         let g = program::hit_group(hit);
         if last != Some(g) {
-            list = list.push(group_head(app, g));
+            list = list.push(match g {
+                Group::New => rule::horizontal(1).style(ui_theme::divider).into(),
+                _ => group_head(app, g),
+            });
             last = Some(g);
         }
-        list = list.push(result_row(app, i, hit));
+        let pick = p(ProgramMsg::ResultPick(i));
+        list = list.push(result_row(app, hit, i == add.at, pick));
     }
     Some(opaque(
         container(
@@ -1165,12 +1174,23 @@ fn deck_row<'a>(app: &'a App, i: usize, item: &'a Item, live: Option<usize>) -> 
     } else {
         iced::mouse::Interaction::Grab
     };
-    mouse_area(body)
+    let mut area = mouse_area(body)
         .on_press(p(ProgramMsg::Press(i)))
         .on_enter(p(ProgramMsg::Enter(i)))
         .on_double_click(p(ProgramMsg::GoLiveAt(i)))
-        .interaction(cursor)
-        .into()
+        .interaction(cursor);
+    if let Point::Text { .. } = item.point {
+        area = area.on_right_press(p(ProgramMsg::EditPoint(i)));
+    }
+    area.into()
+}
+
+/// A text point whose picture is not on this computer. It goes live on
+/// the live theme and Locate under the preview picks a new picture. The
+/// row keeps its room for the whole warning.
+fn picture_gone(s: &Strings, item: &Item) -> bool {
+    matches!(item.point, Point::Text { .. })
+        && item.note.as_deref() == Some(s.picture_missing_row.as_str())
 }
 
 /// The LIVE tag: accent fill, on_accent text.
@@ -1273,6 +1293,15 @@ fn preview(app: &App, narrow: bool) -> Element<'_, Msg> {
         .align_x(iced::Center)
         .align_y(iced::Center)
         .style(ui_theme::thumb_frame);
+    let text_row = v
+        .selected
+        .filter(|_| hit.is_none() && matches!(item.map(|i| &i.point), Some(Point::Text { .. })));
+    let stage: Element<'_, Msg> = match text_row {
+        Some(i) => mouse_area(stage)
+            .on_right_press(p(ProgramMsg::EditPoint(i)))
+            .into(),
+        None => stage.into(),
+    };
     let item = item.filter(|_| hit.is_none());
     let live = program::live_item(app);
     let is_live = v.selected.is_some() && v.selected == live && item.is_some();
@@ -1431,7 +1460,8 @@ fn actions<'a>(
     if !narrow {
         r = r.push(space::horizontal());
     }
-    if let (true, Some(i)) = (missing, v.selected) {
+    let locate = missing || item.is_some_and(|i| picture_gone(s, i));
+    if let (true, Some(i)) = (locate, v.selected) {
         r = r.push(locate_button(s, i));
     }
     wrap_if(r, narrow)

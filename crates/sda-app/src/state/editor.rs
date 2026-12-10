@@ -1,5 +1,6 @@
 //! The editor window. One at a time. It edits the text of one hymn and
-//! stores the result as a local fix.
+//! stores the result as a local fix, or it edits one text slide of the
+//! program.
 
 use crate::app::App;
 use crate::msg::{EditorMsg, Msg};
@@ -11,7 +12,11 @@ use sda_core::edits::{self, Draft, SaveError};
 use sda_core::i18n::Strings;
 use sda_core::library::Library;
 use sda_core::model::Hymn;
+use sda_core::program::{Look, Point as ProgramPoint};
+use sda_core::richtext::Block;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// How long the busy notice stays in the footer.
@@ -38,6 +43,7 @@ pub struct EditorState {
 /// What the editor edits.
 pub enum Content {
     Hymn(HymnEdit),
+    Text(TextEdit),
 }
 
 /// The text of one hymn, one box per slide.
@@ -51,18 +57,129 @@ pub struct HymnEdit {
     pub focus: usize,
 }
 
+/// One text slide of the program.
+pub struct TextEdit {
+    /// The deck item this edits. `None` for a slide that is not added yet.
+    pub item: Option<u64>,
+    pub title: text_editor::Content,
+    pub body: text_editor::Content,
+    pub title_block: Block,
+    pub body_block: Block,
+    pub look: Look,
+    /// The point as it was loaded, to tell if something changed.
+    pub clean: ProgramPoint,
+    /// True when the cursor was last in the title.
+    pub in_title: bool,
+    /// The point left the open program while the editor was open.
+    pub gone: bool,
+}
+
+impl TextEdit {
+    /// The point the boxes and the look make now.
+    pub fn point(&self) -> ProgramPoint {
+        ProgramPoint::Text {
+            title: self.title_block.clone(),
+            body: self.body_block.clone(),
+            look: self.look.clone(),
+        }
+    }
+
+    /// Both boxes hold no text.
+    pub fn is_empty(&self) -> bool {
+        self.title_block.text.trim().is_empty() && self.body_block.text.trim().is_empty()
+    }
+
+    /// The box with the cursor and its block.
+    fn active(&mut self) -> (&mut text_editor::Content, &mut Block) {
+        if self.in_title {
+            (&mut self.title, &mut self.title_block)
+        } else {
+            (&mut self.body, &mut self.body_block)
+        }
+    }
+}
+
 impl EditorState {
     pub fn hymn(&self) -> Option<&HymnEdit> {
         match &self.content {
             Content::Hymn(h) => Some(h),
+            Content::Text(_) => None,
         }
     }
 
     fn hymn_mut(&mut self) -> Option<&mut HymnEdit> {
         match &mut self.content {
             Content::Hymn(h) => Some(h),
+            Content::Text(_) => None,
         }
     }
+
+    pub fn text(&self) -> Option<&TextEdit> {
+        match &self.content {
+            Content::Text(t) => Some(t),
+            Content::Hymn(_) => None,
+        }
+    }
+
+    fn text_mut(&mut self) -> Option<&mut TextEdit> {
+        match &mut self.content {
+            Content::Text(t) => Some(t),
+            Content::Hymn(_) => None,
+        }
+    }
+}
+
+/// The selected characters of `c` as offsets into `c.text()`. `None` with
+/// no selection. The cursor columns of Iced count bytes of their line.
+pub fn selection(c: &text_editor::Content) -> Option<Range<usize>> {
+    let cursor = c.cursor();
+    let anchor = cursor.selection?;
+    let lines: Vec<_> = c.lines().collect();
+    // The first character of each line, as `Content::text` joins them.
+    let mut starts = Vec::with_capacity(lines.len());
+    let mut at = 0;
+    for (i, line) in lines.iter().enumerate() {
+        starts.push(at);
+        let ending = match line.ending {
+            text_editor::LineEnding::None if i + 1 < lines.len() => {
+                text_editor::LineEnding::default()
+            }
+            e => e,
+        };
+        at += line.text.chars().count() + ending.as_str().chars().count();
+    }
+    let offset = |p: text_editor::Position| {
+        let line = &lines.get(p.line)?.text;
+        let col = line.get(..p.column).unwrap_or(line).chars().count();
+        Some(starts[p.line] + col)
+    };
+    let (a, b) = (offset(anchor)?, offset(cursor.position)?);
+    let (lo, hi) = (a.min(b), a.max(b));
+    let picked: Vec<char> = c.selection()?.chars().collect();
+    let n = picked.len();
+    if n == 0 {
+        return None;
+    }
+    if hi - lo == n {
+        return Some(lo..hi);
+    }
+    // A word or a line selection reaches past both ends, so find the
+    // selected text around them.
+    let chars: Vec<char> = c.text().chars().collect();
+    (hi.saturating_sub(n)..=lo)
+        .find(|s| chars.get(*s..s + n) == Some(&picked[..]))
+        .map(|s| s..s + n)
+        .or(Some(lo..hi).filter(|r| !r.is_empty()))
+}
+
+/// The widget id of the title box of a text slide.
+pub fn title_id() -> widget::Id {
+    widget::Id::new("editor_text_title")
+}
+
+/// The widget id of the body box of a text slide.
+pub fn body_id() -> widget::Id {
+    widget::Id::new("editor_text_body")
 }
 
 /// The letter keys for a language code. English and unknown codes get none.
@@ -76,6 +193,7 @@ pub fn letters(lang: &str) -> &'static [char] {
 }
 
 /// The language of the hymnal: its code before `_`, else the app language.
+/// A text slide follows the app language.
 pub fn language(app: &App, e: &EditorState) -> String {
     let path = e.hymn().map(|h| &h.hymn);
     let hymn = path.and_then(|p| app.core.searcher.as_ref()?.hymn_at(p));
@@ -110,12 +228,25 @@ pub fn scroll_y(focus: usize, n: usize) -> f32 {
 pub fn dirty(e: &EditorState) -> bool {
     match &e.content {
         Content::Hymn(h) => h.boxes.iter().zip(&h.clean).any(|(b, c)| b.text() != *c),
+        Content::Text(t) => t.point() != t.clean,
     }
+}
+
+/// True when Save may run: a changed text slide with some text that is
+/// still in the open program, or a new one from the add box.
+pub fn can_save_text(t: &TextEdit) -> bool {
+    !t.gone && !t.is_empty() && (t.item.is_none() || t.point() != t.clean)
 }
 
 /// The window title: "Edit hymn 150 · Title".
 pub fn title(app: &App, e: &EditorState) -> String {
     let s = &app.core.strings;
+    if let Some(t) = e.text() {
+        return t
+            .point()
+            .text_title()
+            .map_or_else(|| s.text_editor_title.clone(), str::to_string);
+    }
     let path = e.hymn().map(|h| &h.hymn);
     let hymn = path.and_then(|p| app.core.searcher.as_ref()?.hymn_at(p));
     match hymn {
@@ -166,8 +297,28 @@ pub fn close(app: &mut App) -> Task<Msg> {
 }
 
 pub fn update(app: &mut App, msg: EditorMsg) -> Task<Msg> {
+    let text = app.editor.as_ref().is_some_and(|e| e.text().is_some());
     match msg {
         EditorMsg::OpenHymn(path, slide) => return open_hymn(app, &path, slide),
+        EditorMsg::NewText(title) => return open_text(app, None, ProgramPoint::text(&title)),
+        EditorMsg::OpenText(id) => {
+            let deck = &app.program.deck;
+            let point = deck.index_of(id).map(|i| deck.items()[i].point.clone());
+            if let Some(point @ ProgramPoint::Text { .. }) = point {
+                return open_text(app, Some(id), point);
+            }
+        }
+        EditorMsg::LookPicture => return choose_picture(),
+        m @ (EditorMsg::TitleEdit(_)
+        | EditorMsg::BodyEdit(_)
+        | EditorMsg::Bold
+        | EditorMsg::Color(_)
+        | EditorMsg::Plain
+        | EditorMsg::LookLive
+        | EditorMsg::LookTheme(_)
+        | EditorMsg::PictureChosen(_)) => return text_update(app, m),
+        m @ (EditorMsg::Letter(_) | EditorMsg::Focus(_)) if text => return text_update(app, m),
+        EditorMsg::Save if text => return save_text(app),
         EditorMsg::Edit(i, action) => {
             if let Some(e) = &mut app.editor
                 && let Some(h) = e.hymn_mut()
@@ -248,6 +399,134 @@ pub fn update(app: &mut App, msg: EditorMsg) -> Task<Msg> {
         }
     }
     Task::none()
+}
+
+/// The messages of a text slide. Each edit gives its block the new text,
+/// so the spans follow the words they style.
+fn text_update(app: &mut App, msg: EditorMsg) -> Task<Msg> {
+    let Some(e) = app.editor.as_mut() else {
+        return Task::none();
+    };
+    e.error = None;
+    let Some(t) = e.text_mut() else {
+        return Task::none();
+    };
+    match msg {
+        EditorMsg::TitleEdit(a) => edit_box(t, true, a),
+        EditorMsg::BodyEdit(a) => edit_box(t, false, a),
+        EditorMsg::Letter(ch) => {
+            let (c, b) = t.active();
+            c.perform(text_editor::Action::Edit(text_editor::Edit::Insert(ch)));
+            b.retext(&c.text());
+            return focus_text(t);
+        }
+        EditorMsg::Focus(_) => {
+            t.in_title = !t.in_title;
+            return focus_text(t);
+        }
+        EditorMsg::Bold => {
+            restyle(t, |b, r| {
+                let on = !b.all_bold(r.clone());
+                b.set_bold(r, on);
+            });
+            return focus_text(t);
+        }
+        EditorMsg::Color(c) => {
+            restyle(t, |b, r| b.set_color(r, Some(c)));
+            return focus_text(t);
+        }
+        EditorMsg::Plain => {
+            restyle(t, Block::clear);
+            return focus_text(t);
+        }
+        EditorMsg::LookLive => t.look = Look::LiveTheme,
+        EditorMsg::LookTheme(name) => t.look = Look::Theme { name },
+        EditorMsg::PictureChosen(Some(path))
+            if sda_core::media::kind_of(&path) == Some(sda_core::media::Kind::Image) =>
+        {
+            t.look = Look::Picture { path };
+        }
+        _ => {}
+    }
+    Task::none()
+}
+
+fn edit_box(t: &mut TextEdit, title: bool, action: text_editor::Action) {
+    use text_editor::{Action, Edit};
+    let action = match action {
+        // The title is one line.
+        Action::Edit(Edit::Enter) if title => return,
+        Action::Edit(Edit::Paste(p)) if title => {
+            Action::Edit(Edit::Paste(Arc::new(p.replace(['\r', '\n'], " "))))
+        }
+        a => a,
+    };
+    if !matches!(action, Action::Scroll { .. }) {
+        t.in_title = title;
+    }
+    let (c, b) = if title {
+        (&mut t.title, &mut t.title_block)
+    } else {
+        (&mut t.body, &mut t.body_block)
+    };
+    c.perform(action);
+    b.retext(&c.text());
+}
+
+/// Run `f` on the selection of the box with the cursor, or on all of it
+/// when nothing is selected.
+fn restyle(t: &mut TextEdit, f: impl FnOnce(&mut Block, Range<usize>)) {
+    let (c, b) = t.active();
+    let r = selection(c).unwrap_or(0..b.text.chars().count());
+    f(b, r);
+}
+
+/// A button press took the focus, so the box with the cursor gets it back.
+fn focus_text(t: &TextEdit) -> Task<Msg> {
+    operation::focus(if t.in_title { title_id() } else { body_id() })
+}
+
+fn choose_picture() -> Task<Msg> {
+    Task::perform(
+        async {
+            rfd::AsyncFileDialog::new()
+                .pick_file()
+                .await
+                .map(|h| h.path().to_path_buf())
+        },
+        |p| Msg::Editor(EditorMsg::PictureChosen(p)),
+    )
+}
+
+/// Add a new slide after the selected row, or put the edited one in place.
+fn save_text(app: &mut App) -> Task<Msg> {
+    let Some(t) = app.editor.as_ref().and_then(EditorState::text) else {
+        return Task::none();
+    };
+    if !can_save_text(t) {
+        return Task::none();
+    }
+    let (item, point) = (t.item, t.point());
+    let done = match item {
+        Some(id) => {
+            program::set_text(app, id, point);
+            Task::none()
+        }
+        None => program::add_points(app, vec![point]),
+    };
+    Task::batch([done, close(app)])
+}
+
+/// Mark a text slide whose point left the open program. It stays marked,
+/// a point that comes back by undo is a new item.
+pub fn check_gone(app: &mut App) {
+    let deck = &app.program.deck;
+    if let Some(t) = app.editor.as_mut().and_then(EditorState::text_mut)
+        && let Some(id) = t.item
+        && deck.index_of(id).is_none()
+    {
+        t.gone = true;
+    }
 }
 
 /// Why a save was refused, in the app language. A disk error keeps the
@@ -337,7 +616,7 @@ fn reset(app: &mut App) -> Task<Msg> {
 /// A save or a reset landed. A worked one closes the editor, shows `toast`
 /// in the top bar and reindexes so the fix shows everywhere.
 fn done(app: &mut App, r: Result<(), String>, toast: &str) -> Task<Msg> {
-    let Some(e) = &mut app.editor else {
+    let Some(e) = app.editor.as_mut().filter(|e| e.hymn().is_some()) else {
         // The fix is on disk, so it must show even with no editor left.
         return match r {
             Ok(()) => workers::reindex(&mut app.core),
@@ -352,9 +631,7 @@ fn done(app: &mut App, r: Result<(), String>, toast: &str) -> Task<Msg> {
         e.error = Some(err);
         return Task::none();
     }
-    let Some(hymn) = e.hymn().map(|h| h.hymn.clone()) else {
-        return close(app);
-    };
+    let hymn = e.hymn().map(|h| h.hymn.clone()).unwrap_or_default();
     let name = app
         .core
         .searcher
@@ -418,13 +695,7 @@ fn open_hymn(app: &mut App, path: &Path, slide: usize) -> Task<Msg> {
     let clean = boxes.iter().map(text_editor::Content::text).collect();
     // A title slide has no box, so it lands on the first one.
     let focus = draft.box_of.get(slide).copied().flatten().unwrap_or(0);
-    let (window, task) = match &app.editor {
-        Some(e) => (e.window, window::gain_focus(e.window)),
-        None => {
-            let (id, open) = window::open(settings(app));
-            (id, open.discard())
-        }
-    };
+    let (window, task) = window_for(app, false);
     let n = boxes.len();
     let task = task
         .chain(operation::focus(box_id(focus)))
@@ -452,15 +723,79 @@ fn open_hymn(app: &mut App, path: &Path, slide: usize) -> Task<Msg> {
     task
 }
 
+fn open_text(app: &mut App, item: Option<u64>, point: ProgramPoint) -> Task<Msg> {
+    if let Some(e) = &mut app.editor
+        && dirty(e)
+    {
+        e.busy_until = Some(Instant::now() + BUSY_FOR);
+        return window::gain_focus(e.window);
+    }
+    let ProgramPoint::Text { title, body, look } = &point else {
+        return Task::none();
+    };
+    // A new slide counts as changed once it holds text.
+    let clean = match item {
+        Some(_) => point.clone(),
+        None => ProgramPoint::text(""),
+    };
+    let in_title = item.is_none() && title.text.is_empty();
+    let edit = TextEdit {
+        item,
+        title: text_editor::Content::with_text(&title.text),
+        body: text_editor::Content::with_text(&body.text),
+        title_block: title.clone(),
+        body_block: body.clone(),
+        look: look.clone(),
+        clean,
+        in_title,
+        gone: false,
+    };
+    let (window, task) = window_for(app, true);
+    let task = task.chain(focus_text(&edit));
+    app.editor = Some(EditorState {
+        window,
+        content: Content::Text(edit),
+        saving: false,
+        error: None,
+        ask: None,
+        busy_until: None,
+    });
+    task
+}
+
+/// The window for a hymn or a text slide. An open one is reused and takes
+/// the size of the other kind.
+fn window_for(app: &App, text: bool) -> (window::Id, Task<Msg>) {
+    let (size, min) = if text {
+        (Size::new(860.0, 620.0), Size::new(720.0, 520.0))
+    } else {
+        (Size::new(640.0, 720.0), Size::new(520.0, 480.0))
+    };
+    match &app.editor {
+        Some(e) if e.text().is_some() != text => {
+            let fit = Task::batch([
+                window::set_min_size(e.window, Some(min)),
+                window::resize(e.window, size),
+            ]);
+            (e.window, fit.chain(window::gain_focus(e.window)))
+        }
+        Some(e) => (e.window, window::gain_focus(e.window)),
+        None => {
+            let (id, open) = window::open(settings(app, size, min));
+            (id, open.discard())
+        }
+    }
+}
+
 /// Next to the operator window. Centered could put it on a projector.
-fn settings(app: &App) -> window::Settings {
+fn settings(app: &App, size: Size, min: Size) -> window::Settings {
     let position = match app.window_geom {
         Some(g) => window::Position::Specific(Point::new(g.x + 40.0, g.y + 40.0)),
         None => window::Position::Default,
     };
     window::Settings {
-        size: Size::new(640.0, 720.0),
-        min_size: Some(Size::new(520.0, 480.0)),
+        size,
+        min_size: Some(min),
         position,
         exit_on_close_request: false,
         ..window::Settings::default()

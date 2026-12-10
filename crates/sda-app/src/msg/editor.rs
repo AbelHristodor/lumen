@@ -1,6 +1,7 @@
 //! Messages of the editor window.
 
 use iced::widget::text_editor;
+use sda_core::theme::Rgba;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone)]
@@ -25,4 +26,20 @@ pub enum EditorMsg {
     ResetDone(Result<(), String>),
     /// Tab and Shift Tab.
     Focus(bool),
+    /// Open the editor for a new text slide with this title.
+    NewText(String),
+    /// Open the editor for the text point with this item id.
+    OpenText(u64),
+    TitleEdit(text_editor::Action),
+    BodyEdit(text_editor::Action),
+    /// Bold the selection, or the whole box with the cursor.
+    Bold,
+    Color(Rgba),
+    /// Remove bold and color.
+    Plain,
+    LookLive,
+    LookTheme(String),
+    /// Choose a picture for the background.
+    LookPicture,
+    PictureChosen(Option<PathBuf>),
 }

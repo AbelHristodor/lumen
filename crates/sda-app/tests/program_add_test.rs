@@ -68,7 +68,10 @@ fn a_reference_comes_before_hymns() {
         chapter: 1,
         verses: Some((1, 2)),
     };
-    assert_eq!(app.program.add.results.first(), Some(&AddHit::Reference(want)));
+    assert_eq!(
+        app.program.add.results.first(),
+        Some(&AddHit::Reference(want))
+    );
 }
 
 #[test]
@@ -151,7 +154,8 @@ fn arrows_move_the_results_not_the_list() {
     assert_eq!(app.program.selected, Some(1));
     assert_eq!(app.program.add.at, 1);
     let _ = app.update(v(ProgramMsg::MoveSelection(5)));
-    assert_eq!(app.program.add.at, 2, "the cursor stops on the last result");
+    assert_eq!(app.program.add.results[3], AddHit::NewText);
+    assert_eq!(app.program.add.at, 3, "the cursor stops on the last result");
     let _ = app.update(v(ProgramMsg::MoveSelection(-9)));
     assert_eq!(app.program.add.at, 0);
 }
@@ -169,7 +173,12 @@ fn songs(app: &mut App, songs: &[(&str, &str)]) -> tempfile::TempDir {
 }
 
 fn groups(app: &App) -> Vec<Group> {
-    app.program.add.results.iter().map(program::hit_group).collect()
+    app.program
+        .add
+        .results
+        .iter()
+        .map(program::hit_group)
+        .collect()
 }
 
 fn count(app: &App, g: Group) -> usize {
@@ -202,10 +211,11 @@ fn each_group_keeps_its_cap() {
     assert_eq!(count(&app, Group::Hymns), 6, "at most six hymns");
     assert_eq!(count(&app, Group::VerseText), 5, "at most five verses");
     assert_eq!(count(&app, Group::Files), 3, "at most three files");
-    assert_eq!(app.program.add.results.len(), 14, "no total cap");
+    assert_eq!(app.program.add.results.len(), 15, "no total cap");
     let mut want = vec![Group::Hymns; 6];
     want.extend([Group::VerseText; 5]);
     want.extend([Group::Files; 3]);
+    want.push(Group::New);
     assert_eq!(groups(&app), want, "the groups keep their order");
 }
 
@@ -213,10 +223,16 @@ fn each_group_keeps_its_cap() {
 fn a_reference_gives_at_most_two_rows_before_the_hymns() {
     let mut app = app();
     with_bible(&mut app);
-    let _songs = songs(&mut app, &[("1", "John 3 16 song"), ("2", "John 3 16 hymn")]);
+    let _songs = songs(
+        &mut app,
+        &[("1", "John 3 16 song"), ("2", "John 3 16 hymn")],
+    );
     query(&mut app, "john 3 16");
     assert_eq!(count(&app, Group::Reference), 2);
-    assert_eq!(&groups(&app)[..3], [Group::Reference, Group::Reference, Group::Hymns]);
+    assert_eq!(
+        &groups(&app)[..3],
+        [Group::Reference, Group::Reference, Group::Hymns]
+    );
 }
 
 #[test]
@@ -234,7 +250,10 @@ fn a_reference_with_verses_gives_the_range_then_the_chapter() {
         ..range
     };
     let results = &app.program.add.results;
-    assert_eq!(results[..2], [AddHit::Reference(range), AddHit::Reference(chapter)]);
+    assert_eq!(
+        results[..2],
+        [AddHit::Reference(range), AddHit::Reference(chapter)]
+    );
     let texts = |h: &AddHit| {
         (
             program::hit_label(&app, h),
@@ -356,8 +375,18 @@ fn two_hymnals(app: &mut App) -> tempfile::TempDir {
     let tmp = tempfile::tempdir().expect("temp dir");
     let mut libs = Vec::new();
     for (code, name, abbr, title) in [
-        ("ro_ic736", "Imnuri Creștine 736", "IC736", "Isus e Păstorul"),
-        ("ro_ic920", "Imnuri Creștine 920", "IC920", "Domnul e Păstorul meu"),
+        (
+            "ro_ic736",
+            "Imnuri Creștine 736",
+            "IC736",
+            "Isus e Păstorul",
+        ),
+        (
+            "ro_ic920",
+            "Imnuri Creștine 920",
+            "IC920",
+            "Domnul e Păstorul meu",
+        ),
     ] {
         let dir = tmp.path().join(code);
         std::fs::create_dir_all(&dir).expect("dir");
@@ -434,7 +463,11 @@ fn another_hymnal_reorders_the_hymns_and_highlights_the_first() {
     assert_eq!(hymn_texts(&app)[0].2, Some("IC736".into()), "it wraps");
     assert_eq!(app.core.cfg.hymnal.as_deref(), Some("Imnuri Creștine 736"));
     let current = sda_core::library::current(&app.core.cfg).map(|l| l.name.as_str());
-    assert_eq!(current, Some("Imnuri Creștine 736"), "the Hymns tab shares it");
+    assert_eq!(
+        current,
+        Some("Imnuri Creștine 736"),
+        "the Hymns tab shares it"
+    );
     let _ = app.update(v(ProgramMsg::MoveSelection(1)));
     let _ = app.update(v(ProgramMsg::AddHymnal("Imnuri Creștine 920".into())));
     assert_eq!(app.program.add.at, 0);
@@ -477,7 +510,11 @@ fn down_opens_closed_results_again() {
     assert!(!program::results_shown(&app));
     let _ = app.update(v(ProgramMsg::MoveSelection(1)));
     assert!(program::results_shown(&app), "the results open again");
-    assert_eq!(app.program.selected, Some(1), "the list keeps its selection");
+    assert_eq!(
+        app.program.selected,
+        Some(1),
+        "the list keeps its selection"
+    );
 }
 
 #[test]
@@ -695,7 +732,11 @@ fn the_menu_wins_when_it_is_open() {
     let _ = app.update(Msg::Clear);
     assert!(app.program.menu.is_none());
     assert_eq!(app.program.add.query, "150", "the menu takes Escape first");
-    assert_eq!(app.program.add.results.len(), 2);
+    assert_eq!(
+        app.program.add.results.len(),
+        3,
+        "a hymn, a file, a new text slide"
+    );
 }
 
 #[test]
@@ -791,7 +832,11 @@ fn the_main_bible_loads_at_start_without_the_bible_tab() {
     let tab = app.tab;
     let _ = app.start();
     assert_eq!(app.tab, tab, "the start tab stays");
-    assert_eq!(app.bible.busy.as_deref(), Some("ro_mini"), "the load started");
+    assert_eq!(
+        app.bible.busy.as_deref(),
+        Some("ro_mini"),
+        "the load started"
+    );
     let b = bible::load(&dir.join("ro_mini.json")).expect("fixture bible");
     let _ = app.update(Msg::Bible(sda_app::msg::BibleMsg::Loaded(
         "ro_mini".into(),
@@ -802,7 +847,10 @@ fn the_main_bible_loads_at_start_without_the_bible_tab() {
     let first = app.program.add.results.first().cloned().expect("a result");
     assert!(matches!(first, AddHit::Reference(_)), "{first:?}");
     assert_eq!(program::hit_label(&app, &first), "Ioan 3:16");
-    assert!(app.program.add.preview.is_some(), "the reference has a preview");
+    assert!(
+        app.program.add.preview.is_some(),
+        "the reference has a preview"
+    );
     query(&mut app, "earth");
     assert!(
         app.program
@@ -812,4 +860,83 @@ fn the_main_bible_loads_at_start_without_the_bible_tab() {
             .any(|h| matches!(h, AddHit::Verse(..))),
         "verse text rows"
     );
+}
+
+#[test]
+fn the_results_end_with_a_new_text_slide_that_the_keys_reach() {
+    let mut app = app();
+    with_bible(&mut app);
+    query(&mut app, "gen 1 1-2");
+    let results = &app.program.add.results;
+    assert!(
+        matches!(results[0], AddHit::Reference(_)),
+        "the order stays"
+    );
+    assert_eq!(results.last(), Some(&AddHit::NewText));
+    assert_eq!(groups(&app).last(), Some(&Group::New));
+    assert_eq!(groups(&app).iter().filter(|g| **g == Group::New).count(), 1);
+    let n = app.program.add.results.len();
+    let _ = app.update(v(ProgramMsg::MoveSelection(99)));
+    assert_eq!(app.program.add.at, n - 1, "the arrows reach the entry");
+    let _ = app.update(v(ProgramMsg::ResultPick(app.program.add.at)));
+    let e = app.editor.as_ref().expect("the editor opens");
+    match &e.content {
+        sda_app::state::editor::Content::Text(t) => {
+            assert_eq!(t.title.text().trim_end(), "gen 1 1-2");
+            assert!(t.item.is_none());
+        }
+        _ => panic!("not a text slide"),
+    }
+    assert!(app.program.deck.is_empty(), "nothing is added yet");
+    assert_eq!(app.program.add.query, "", "the box empties");
+}
+
+#[test]
+fn the_new_text_row_reads_the_query() {
+    let mut app = app();
+    query(&mut app, "150");
+    let s = app.core.strings.clone();
+    assert_eq!(program::hit_label(&app, &AddHit::NewText), s.text_new);
+    assert_eq!(
+        program::hit_detail(&app, &AddHit::NewText),
+        s.text_new_detail_fmt.replace("{}", "150")
+    );
+    let mut ui = Simulator::new(app.view_operator());
+    ui.click(s.text_new.as_str()).expect("the row");
+    let msgs: Vec<Msg> = ui.into_messages().collect();
+    assert!(
+        msgs.iter().any(|m| matches!(
+            m,
+            Msg::Program(ProgramMsg::ResultPick(i)) if *i == app.program.add.results.len() - 1
+        )),
+        "{msgs:?}"
+    );
+}
+
+#[test]
+fn the_no_match_card_offers_a_new_text_slide_with_the_query() {
+    let mut app = app();
+    query(&mut app, "zzqqxxjj");
+    assert!(app.program.add.results.is_empty());
+    let s = app.core.strings.clone();
+    let mut ui = Simulator::new(app.view_operator());
+    let detail = s.text_new_detail_fmt.replace("{}", "zzqqxxjj");
+    assert!(ui.find(detail.as_str()).is_ok());
+    ui.click(s.text_new.as_str()).expect("the entry");
+    let msgs: Vec<Msg> = ui.into_messages().collect();
+    assert!(
+        msgs.iter().any(|m| matches!(
+            m,
+            Msg::Editor(sda_app::msg::EditorMsg::NewText(q)) if q == "zzqqxxjj"
+        )),
+        "{msgs:?}"
+    );
+}
+
+#[test]
+fn a_blank_query_shows_no_new_text_entry() {
+    let mut app = app();
+    query(&mut app, "  ");
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(app.core.strings.text_new.as_str()).is_err());
 }

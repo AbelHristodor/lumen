@@ -327,6 +327,7 @@ fn editor_key(event: Event) -> Option<Msg> {
         Key::Named(Named::Tab) if !cmd => EditorMsg::Focus(!modifiers.shift()),
         Key::Character(c) if cmd && c.eq_ignore_ascii_case("s") => EditorMsg::Save,
         Key::Character(c) if cmd && c.eq_ignore_ascii_case("w") => EditorMsg::CloseAsked,
+        Key::Character(c) if cmd && c.eq_ignore_ascii_case("b") => EditorMsg::Bold,
         _ => return None,
     };
     Some(Msg::Editor(msg))

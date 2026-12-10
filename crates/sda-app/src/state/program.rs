@@ -81,6 +81,8 @@ pub enum AddHit {
     Verse(Reference, String),
     /// A file of the download folder.
     File(PathBuf),
+    /// A new text slide titled by the query.
+    NewText,
 }
 
 /// The group of a result. `results` lists the groups in this order.
@@ -90,6 +92,7 @@ pub enum Group {
     Hymns,
     VerseText,
     Files,
+    New,
 }
 
 pub fn hit_group(hit: &AddHit) -> Group {
@@ -98,6 +101,7 @@ pub fn hit_group(hit: &AddHit) -> Group {
         AddHit::Hymn(_) => Group::Hymns,
         AddHit::Verse(..) => Group::VerseText,
         AddHit::File(_) => Group::Files,
+        AddHit::NewText => Group::New,
     }
 }
 
@@ -784,6 +788,10 @@ pub fn add_hits(app: &mut App, query: &str) -> Vec<AddHit> {
         .take(FILE_MAX)
         .map(AddHit::File);
     out.extend(files);
+    // With no match the no match card offers it instead.
+    if !out.is_empty() {
+        out.push(AddHit::NewText);
+    }
     out
 }
 
@@ -850,6 +858,7 @@ pub fn hit_label(app: &App, hit: &AddHit) -> String {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default(),
+        AddHit::NewText => app.core.strings.text_new.clone(),
     }
 }
 
@@ -887,6 +896,9 @@ pub fn hit_detail(app: &App, hit: &AddHit) -> String {
                 format!("{} · {kind}", s.settings_downloads)
             })
             .unwrap_or_default(),
+        AddHit::NewText => s
+            .text_new_detail_fmt
+            .replace("{}", app.program.add.query.trim()),
     }
 }
 
@@ -906,7 +918,7 @@ pub fn hit_tag(app: &App, hit: &AddHit) -> Option<String> {
                     .unwrap_or_else(|| lib.to_string()),
             )
         }
-        AddHit::File(_) => None,
+        AddHit::File(_) | AddHit::NewText => None,
     }
 }
 
@@ -964,7 +976,7 @@ fn hit_slide(app: &App, hit: &AddHit) -> Option<(SlideContent, String)> {
                 .next()?;
             Some((first, shown_title(&b, r, &verses)))
         }
-        AddHit::File(_) => None,
+        AddHit::File(_) | AddHit::NewText => None,
     }
 }
 
@@ -1007,12 +1019,18 @@ fn hit_point(app: &App, hit: &AddHit) -> Option<Point> {
             chapter: r.chapter,
             verses: r.verses.map(|(a, b)| (a..=b).collect()).unwrap_or_default(),
         }),
+        AddHit::NewText => None,
     }
 }
 
 /// Add result `i`, or put it in place of the item the box replaces. The
 /// box empties and its field keeps the focus for the next point.
 fn pick(app: &mut App, i: usize) -> Task<Msg> {
+    if app.program.add.results.get(i) == Some(&AddHit::NewText) {
+        let title = app.program.add.query.trim().to_string();
+        app.program.add = AddBox::default();
+        return super::editor::update(app, crate::msg::EditorMsg::NewText(title));
+    }
     let Some(point) = app
         .program
         .add
@@ -1060,6 +1078,41 @@ fn replace_point(app: &mut App, id: u64, point: Point) -> Task<Msg> {
         _ => Task::none(),
     };
     Task::batch([bibles, selected, load_next(app)])
+}
+
+/// Give text item `id` the point the editor saved. A live one shows it at
+/// once with its look, with no transition.
+pub fn set_text(app: &mut App, id: u64, point: Point) {
+    let Point::Text { look, .. } = &point else {
+        return;
+    };
+    let look = look.clone();
+    edit(app, |deck| {
+        if let Some(item) = deck.item_mut(id) {
+            item.point = point;
+        }
+    });
+    refresh_texts(app);
+    forget_preview(app);
+    let Some(i) = app.program.deck.index_of(id) else {
+        return;
+    };
+    if app.live.present.point != Some(id) {
+        return;
+    }
+    let item = &app.program.deck.items()[i];
+    let (slides, name) = (item.slides.clone(), title(app, item));
+    app.live.replace_slides(slides, 0);
+    app.live.present.title = name;
+    app.live.look = Some(look);
+    restyle_live(app);
+}
+
+/// Drop the resolved page of the preview, its text changed under the same key.
+fn forget_preview(app: &App) {
+    if let Ok(mut cache) = app.program.preview_text.lock() {
+        *cache = None;
+    }
 }
 
 /// Insert `points` after the selected row, or at the end with no
@@ -2305,8 +2358,17 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             return go_live(app, i);
         }
         ProgramMsg::GoLiveAt(i) => return go_live(app, i),
-        // shortcut: the editor of a text slide comes with Task 6, until then Edit does nothing.
-        ProgramMsg::EditPoint(_) => {}
+        ProgramMsg::EditPoint(i) => {
+            let id = v
+                .deck
+                .items()
+                .get(i)
+                .filter(|it| matches!(it.point, Point::Text { .. }))
+                .map(|it| it.id);
+            if let Some(id) = id {
+                return super::editor::update(app, crate::msg::EditorMsg::OpenText(id));
+            }
+        }
         ProgramMsg::Screen(choice) => {
             let Some(id) = v
                 .selected
@@ -2361,7 +2423,15 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
                 return Task::none();
             };
             let id = item.id;
-            let Point::File { path, .. } = &item.point else {
+            let (Point::File { path, .. }
+            | Point::Text {
+                look: Look::Picture { path },
+                ..
+            }) = &item.point
+            else {
+                if let Point::Text { .. } = item.point {
+                    return Task::none();
+                }
                 let typed = title(app, item);
                 app.program.add.replace = Some(id);
                 let _ = update(app, ProgramMsg::Query(typed));
@@ -2387,6 +2457,20 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
                 return Task::none();
             };
             let point = v.deck.index_of(id).map(|i| &v.deck.items()[i].point);
+            if let Some(Point::Text { .. }) = point {
+                if kind == Kind::Image {
+                    edit(app, |deck| {
+                        if let Some(Point::Text { look, .. }) =
+                            deck.item_mut(id).map(|it| &mut it.point)
+                        {
+                            *look = Look::Picture { path };
+                        }
+                    });
+                    refresh_texts(app);
+                    forget_preview(app);
+                }
+                return Task::none();
+            }
             let Some(Point::File { screen, .. }) = point.cloned() else {
                 return Task::none();
             };
