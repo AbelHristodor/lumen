@@ -3,7 +3,7 @@ use iced::widget::text_editor;
 use iced::{Event, event, keyboard, mouse, window};
 use iced_test::{Simulator, selector};
 use sda_app::msg::{BibleMsg, EditorMsg, ProgramMsg};
-use sda_app::state::editor::{self, Ask};
+use sda_app::state::editor::{self, Ask, HymnEdit};
 use sda_app::{App, Msg, Tab, shortcuts, workers};
 use sda_core::edits;
 use sda_core::library::Library;
@@ -41,6 +41,10 @@ fn text_app() -> (tempfile::TempDir, App) {
     (dir, app)
 }
 
+fn hymn(app: &App) -> &HymnEdit {
+    app.editor.as_ref().unwrap().hymn().expect("a hymn editor")
+}
+
 fn selected_path(app: &App) -> PathBuf {
     let idx = app.present.hits[app.present.selected.unwrap()];
     let s = app.core.searcher.as_ref().unwrap();
@@ -49,7 +53,7 @@ fn selected_path(app: &App) -> PathBuf {
 
 fn another_hymn_path(app: &App) -> PathBuf {
     let s = app.core.searcher.as_ref().unwrap();
-    let first = &app.editor.as_ref().unwrap().hymn;
+    let first = &hymn(app).hymn;
     (0..s.len())
         .map(|i| s.entry(i).unwrap().path.clone())
         .find(|p| p != first)
@@ -327,10 +331,11 @@ fn the_same_keys_still_work_in_the_operator_window() {
 fn opening_the_editor_makes_one_window_with_the_boxes_of_the_hymn() {
     let (_d, app) = opened();
     let e = app.editor.as_ref().unwrap();
+    let h = e.hymn().unwrap();
     assert_ne!(e.window, app.operator);
-    assert_eq!(e.boxes.len(), edits::boxes(&e.draft).len());
+    assert_eq!(h.boxes.len(), edits::boxes(&h.draft).len());
     assert!(!editor::dirty(e));
-    assert_eq!(e.focus, 0, "slide 1 is the first lyric slide and so box 0");
+    assert_eq!(h.focus, 0, "slide 1 is the first lyric slide and so box 0");
     let title = app.title(e.window);
     assert!(title.contains(&app.core.strings.editor_hymn_title));
 }
@@ -342,18 +347,20 @@ fn a_second_open_while_clean_loads_the_other_hymn_in_the_same_window() {
     let other = another_hymn_path(&app);
     let _ = app.update(ed(EditorMsg::OpenHymn(other.clone(), 0)));
     let e = app.editor.as_ref().unwrap();
-    assert_eq!((e.window, e.hymn.clone()), (w, other));
+    let h = e.hymn().unwrap();
+    assert_eq!((e.window, h.hymn.clone()), (w, other));
 }
 
 #[test]
 fn a_second_open_while_changed_loads_nothing_and_says_so() {
     let (_d, mut app) = opened();
     type_in_box(&mut app, 0, "x");
-    let first = app.editor.as_ref().unwrap().hymn.clone();
+    let first = hymn(&app).hymn.clone();
     let other = another_hymn_path(&app);
     let _ = app.update(ed(EditorMsg::OpenHymn(other, 0)));
     let e = app.editor.as_ref().unwrap();
-    assert_eq!(e.hymn, first);
+    let h = e.hymn().unwrap();
+    assert_eq!(h.hymn, first);
     assert!(e.busy_until.is_some());
 }
 
@@ -468,9 +475,10 @@ fn a_letter_goes_into_the_box_that_had_the_focus_last() {
     type_in_box(&mut app, 1, "a");
     let _ = app.update(ed(EditorMsg::Letter('ș')));
     let e = app.editor.as_ref().unwrap();
-    assert!(e.boxes[1].text().starts_with("aș"));
-    assert_eq!(e.boxes[0].text().trim_end(), e.clean[0]);
-    assert_eq!(e.focus, 1);
+    let h = e.hymn().unwrap();
+    assert!(h.boxes[1].text().starts_with("aș"));
+    assert_eq!(h.boxes[0].text().trim_end(), h.clean[0]);
+    assert_eq!(h.focus, 1);
 }
 
 #[test]
@@ -518,7 +526,8 @@ fn tab_moves_to_the_next_box_and_never_types() {
     let (_d, mut app) = opened();
     let _ = app.update(ed(EditorMsg::Focus(true)));
     let e = app.editor.as_ref().unwrap();
-    assert_eq!(e.focus, 1);
+    let h = e.hymn().unwrap();
+    assert_eq!(h.focus, 1);
     assert!(!editor::dirty(e));
 }
 
@@ -541,21 +550,22 @@ fn a_romanian_hymnal_shows_the_romanian_letters_and_a_user_folder_follows_the_ap
 /// Run the save the worker would run and land its result.
 fn run_editor_save(app: &mut App) {
     let e = app.editor.as_ref().unwrap();
+    let h = e.hymn().unwrap();
     let hymn = app
         .core
         .searcher
         .as_ref()
         .unwrap()
-        .hymn_at(&e.hymn)
+        .hymn_at(&h.hymn)
         .unwrap()
         .clone();
     let lib = app.core.cfg.libraries[0].clone();
-    let linked = app.core.searcher.as_ref().unwrap().fix_of(&e.hymn);
+    let linked = app.core.searcher.as_ref().unwrap().fix_of(&h.hymn);
     let r = workers::save_fix(
         &app.core.paths.edits_dir,
         &lib,
         &hymn,
-        &e.draft,
+        &h.draft,
         linked,
         &app.core.strings,
     );
@@ -565,10 +575,11 @@ fn run_editor_save(app: &mut App) {
 /// Run the reset the worker would run and land its result.
 fn run_editor_reset(app: &mut App) {
     let e = app.editor.as_ref().unwrap();
+    let h = e.hymn().unwrap();
     let lib = app.core.cfg.libraries[0].clone();
-    let linked = app.core.searcher.as_ref().unwrap().fix_of(&e.hymn);
+    let linked = app.core.searcher.as_ref().unwrap().fix_of(&h.hymn);
     let missing = app.core.strings.editor_no_fix.clone();
-    let r = workers::reset_fix(&app.core.paths.edits_dir, &lib, &e.hymn, linked, missing);
+    let r = workers::reset_fix(&app.core.paths.edits_dir, &lib, &h.hymn, linked, missing);
     let _ = app.update(ed(EditorMsg::ResetDone(r)));
 }
 
@@ -595,7 +606,7 @@ fn save_now(app: &mut App) {
 #[test]
 fn save_writes_the_fix_closes_the_editor_and_marks_the_hymn() {
     let (_d, mut app) = opened();
-    let path = app.editor.as_ref().unwrap().hymn.clone();
+    let path = hymn(&app).hymn.clone();
     type_in_box(&mut app, 0, "Zz ");
     save_now(&mut app);
     assert!(app.editor.is_none());
@@ -724,14 +735,15 @@ fn a_line_the_song_format_reads_as_a_mark_is_refused_with_a_message() {
     let _ = app.update(ed(EditorMsg::Save));
     run_editor_save(&mut app);
     let e = app.editor.as_ref().unwrap();
+    let h = e.hymn().unwrap();
     assert!(e.error.is_some());
-    assert!(!app.core.searcher.as_ref().unwrap().is_edited(&e.hymn));
+    assert!(!app.core.searcher.as_ref().unwrap().is_edited(&h.hymn));
 }
 
 #[test]
 fn reset_asks_then_brings_the_hymnal_text_back() {
     let (_d, mut app) = opened();
-    let path = app.editor.as_ref().unwrap().hymn.clone();
+    let path = hymn(&app).hymn.clone();
     type_in_box(&mut app, 0, "Zz ");
     save_now(&mut app);
     let _ = app.update(ed(EditorMsg::OpenHymn(path.clone(), 1)));
@@ -769,8 +781,9 @@ fn a_right_click_on_a_thumbnail_and_the_edit_button_open_the_editor() {
     let (_d, mut app) = text_app();
     let _ = app.update(Msg::EditHymn(2));
     let e = app.editor.as_ref().unwrap();
-    assert_eq!(e.hymn, selected_path(&app));
-    assert_eq!(e.focus, 1, "thumbnail 2 is the second lyric slide");
+    let h = e.hymn().unwrap();
+    assert_eq!(h.hymn, selected_path(&app));
+    assert_eq!(h.focus, 1, "thumbnail 2 is the second lyric slide");
     let (_d2, app2) = text_app();
     // The size the operator window opens at.
     let size = iced::Size::new(1280.0, 800.0);
@@ -931,7 +944,7 @@ fn files_under(dir: &Path) -> Vec<PathBuf> {
 /// Fix hymn 700, then move its file as a hymnal update would and reindex.
 fn fixed_then_moved() -> (tempfile::TempDir, App, PathBuf) {
     let (d, mut app) = opened();
-    let path = app.editor.as_ref().unwrap().hymn.clone();
+    let path = hymn(&app).hymn.clone();
     type_in_box(&mut app, 0, "Zz ");
     save_now(&mut app);
     let moved = d.path().join("700-799").join("700.txt");
@@ -947,8 +960,9 @@ fn a_fix_that_followed_a_moved_file_opens_and_resets() {
     let (_d, mut app, moved) = fixed_then_moved();
     let _ = app.update(ed(EditorMsg::OpenHymn(moved.clone(), 1)));
     let e = app.editor.as_ref().unwrap();
+    let h = e.hymn().unwrap();
     assert!(
-        e.boxes[0].text().starts_with("Zz "),
+        h.boxes[0].text().starts_with("Zz "),
         "the editor shows the fix"
     );
     let _ = app.update(ed(EditorMsg::ResetAsk));

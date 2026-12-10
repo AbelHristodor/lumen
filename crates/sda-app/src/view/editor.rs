@@ -4,7 +4,7 @@
 use crate::app::App;
 use crate::msg::{EditorMsg, Msg};
 use crate::shortcuts::cmd_label;
-use crate::state::editor::{self as st, Ask, EditorState};
+use crate::state::editor::{self as st, Ask, Content, EditorState, HymnEdit};
 use crate::state::present::as_is_on;
 use crate::ui_theme;
 use crate::view::program::live_tag;
@@ -24,26 +24,32 @@ fn ed(m: EditorMsg) -> Msg {
 }
 
 pub fn show<'a>(app: &'a App, e: &'a EditorState) -> Element<'a, Msg> {
-    let mut body = column![header(app, e)].spacing(ui_theme::SPACING);
-    for part in [notes(app, e), letters(app, e)].into_iter().flatten() {
+    match &e.content {
+        Content::Hymn(h) => hymn(app, e, h),
+    }
+}
+
+fn hymn<'a>(app: &'a App, e: &'a EditorState, h: &'a HymnEdit) -> Element<'a, Msg> {
+    let mut body = column![header(app, h)].spacing(ui_theme::SPACING);
+    for part in [notes(app, h), letters(app, e)].into_iter().flatten() {
         body = body.push(part);
     }
     let body = body
         .push(
-            scrollable(boxes(app, e))
+            scrollable(boxes(app, e, h))
                 .id(st::boxes_scroll_id())
                 .height(Fill)
                 .spacing(6),
         )
         .push(rule::horizontal(1).style(ui_theme::divider))
-        .push(footer(app, e));
+        .push(footer(app, e, h));
     container(container(body).max_width(600))
         .center_x(Fill)
         .padding(12)
         .into()
 }
 
-fn header<'a>(app: &'a App, e: &'a EditorState) -> Element<'a, Msg> {
+fn header<'a>(app: &'a App, e: &'a HymnEdit) -> Element<'a, Msg> {
     let s = &app.core.strings;
     let muted = ui_theme::palette().muted;
     let hymn = app.core.searcher.as_ref().and_then(|x| x.hymn_at(&e.hymn));
@@ -84,14 +90,14 @@ fn header<'a>(app: &'a App, e: &'a EditorState) -> Element<'a, Msg> {
     head.into()
 }
 
-fn edited(app: &App, e: &EditorState) -> bool {
+fn edited(app: &App, e: &HymnEdit) -> bool {
     app.core
         .searcher
         .as_ref()
         .is_some_and(|s| s.is_edited(&e.hymn))
 }
 
-fn notes<'a>(app: &'a App, e: &'a EditorState) -> Option<Element<'a, Msg>> {
+fn notes<'a>(app: &'a App, e: &'a HymnEdit) -> Option<Element<'a, Msg>> {
     let s = &app.core.strings;
     let note = |lead: Element<'a, Msg>, t: &'a str| {
         row![lead, text(t).size(12).color(ui_theme::palette().muted)]
@@ -167,13 +173,13 @@ fn is_empty(b: &text_editor::Content) -> bool {
     b.text().trim().is_empty()
 }
 
-fn boxes<'a>(app: &'a App, e: &'a EditorState) -> Element<'a, Msg> {
+fn boxes<'a>(app: &'a App, e: &'a EditorState, h: &'a HymnEdit) -> Element<'a, Msg> {
     let s = &app.core.strings;
-    let labels = edits::boxes(&e.draft);
+    let labels = edits::boxes(&h.draft);
     let mut col = Column::new().spacing(12);
-    for (i, b) in e.boxes.iter().enumerate() {
+    for (i, b) in h.boxes.iter().enumerate() {
         // The slide number the thumbnails show. The title slide is 0.
-        let n = e
+        let n = h
             .draft
             .box_of
             .iter()
@@ -184,7 +190,7 @@ fn boxes<'a>(app: &'a App, e: &'a EditorState) -> Element<'a, Msg> {
             None => s.slide_fmt.replace("{}", &n.to_string()),
         };
         let mut head = row![ui_theme::section_label(&caption).width(Fill)];
-        if e.clean.get(i).is_some_and(|c| *c != b.text()) {
+        if h.clean.get(i).is_some_and(|c| *c != b.text()) {
             head = head.push(
                 text(&s.editor_changed)
                     .size(11)
@@ -206,16 +212,17 @@ fn boxes<'a>(app: &'a App, e: &'a EditorState) -> Element<'a, Msg> {
     col.into()
 }
 
-fn footer<'a>(app: &'a App, e: &'a EditorState) -> Element<'a, Msg> {
+fn footer<'a>(app: &'a App, e: &'a EditorState, h: &'a HymnEdit) -> Element<'a, Msg> {
     let s = &app.core.strings;
+    let empty = h.boxes.iter().any(is_empty);
     match e.ask {
-        Some(Ask::Close) => return ask_close(app, e, &s.editor_close_ask),
-        Some(Ask::Quit) => return ask_close(app, e, &s.editor_quit_ask),
+        Some(Ask::Close) => return ask_close(app, e, empty, &s.editor_close_ask),
+        Some(Ask::Quit) => return ask_close(app, e, empty, &s.editor_quit_ask),
         Some(Ask::Reset) => return ask_reset(app),
         None => {}
     }
     let p = ui_theme::palette();
-    let has_fix = edited(app, e);
+    let has_fix = edited(app, h);
     let reset = button(text(&s.reset).size(13))
         .padding([6, 12])
         .style(ui_theme::danger_ghost_button)
@@ -225,7 +232,6 @@ fn footer<'a>(app: &'a App, e: &'a EditorState) -> Element<'a, Msg> {
     } else {
         &s.editor_reset_none
     };
-    let empty = e.boxes.iter().any(is_empty);
     let dirty = st::dirty(e);
     let status: Element<'a, Msg> = if e.saving {
         text(&s.editor_saving).size(12).color(p.muted).into()
@@ -280,9 +286,14 @@ fn with_key<'a>(label: text::Text<'a>, key: String) -> Element<'a, Msg> {
 }
 
 /// Close or quit with changes: Keep editing, Discard, Save and close.
-fn ask_close<'a>(app: &'a App, e: &'a EditorState, question: &'a str) -> Element<'a, Msg> {
+fn ask_close<'a>(
+    app: &'a App,
+    e: &'a EditorState,
+    empty: bool,
+    question: &'a str,
+) -> Element<'a, Msg> {
     let s = &app.core.strings;
-    let can_save = !e.saving && !e.boxes.iter().any(is_empty);
+    let can_save = !e.saving && !empty;
     let buttons = row![
         space::horizontal(),
         button(text(&s.editor_keep).size(13))

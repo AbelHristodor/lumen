@@ -27,6 +27,21 @@ pub enum Ask {
 
 pub struct EditorState {
     pub window: window::Id,
+    pub content: Content,
+    pub saving: bool,
+    pub error: Option<String>,
+    pub ask: Option<Ask>,
+    /// "Save or cancel the open edit first." until this instant.
+    pub busy_until: Option<Instant>,
+}
+
+/// What the editor edits.
+pub enum Content {
+    Hymn(HymnEdit),
+}
+
+/// The text of one hymn, one box per slide.
+pub struct HymnEdit {
     pub hymn: PathBuf,
     pub draft: Draft,
     pub boxes: Vec<text_editor::Content>,
@@ -34,11 +49,20 @@ pub struct EditorState {
     pub clean: Vec<String>,
     /// The box that had the focus last.
     pub focus: usize,
-    pub saving: bool,
-    pub error: Option<String>,
-    pub ask: Option<Ask>,
-    /// "Save or cancel the open edit first." until this instant.
-    pub busy_until: Option<Instant>,
+}
+
+impl EditorState {
+    pub fn hymn(&self) -> Option<&HymnEdit> {
+        match &self.content {
+            Content::Hymn(h) => Some(h),
+        }
+    }
+
+    fn hymn_mut(&mut self) -> Option<&mut HymnEdit> {
+        match &mut self.content {
+            Content::Hymn(h) => Some(h),
+        }
+    }
 }
 
 /// The letter keys for a language code. English and unknown codes get none.
@@ -53,7 +77,8 @@ pub fn letters(lang: &str) -> &'static [char] {
 
 /// The language of the hymnal: its code before `_`, else the app language.
 pub fn language(app: &App, e: &EditorState) -> String {
-    let hymn = app.core.searcher.as_ref().and_then(|s| s.hymn_at(&e.hymn));
+    let path = e.hymn().map(|h| &h.hymn);
+    let hymn = path.and_then(|p| app.core.searcher.as_ref()?.hymn_at(p));
     let code = hymn
         .and_then(|h| app.core.cfg.libraries.iter().find(|l| l.name == h.library))
         .and_then(|l| l.code.as_deref());
@@ -83,13 +108,16 @@ pub fn scroll_y(focus: usize, n: usize) -> f32 {
 }
 
 pub fn dirty(e: &EditorState) -> bool {
-    e.boxes.iter().zip(&e.clean).any(|(b, c)| b.text() != *c)
+    match &e.content {
+        Content::Hymn(h) => h.boxes.iter().zip(&h.clean).any(|(b, c)| b.text() != *c),
+    }
 }
 
 /// The window title: "Edit hymn 150 · Title".
 pub fn title(app: &App, e: &EditorState) -> String {
     let s = &app.core.strings;
-    let hymn = app.core.searcher.as_ref().and_then(|x| x.hymn_at(&e.hymn));
+    let path = e.hymn().map(|h| &h.hymn);
+    let hymn = path.and_then(|p| app.core.searcher.as_ref()?.hymn_at(p));
     match hymn {
         Some(h) => match &h.number {
             Some(n) => format!("{} {n} · {}", s.editor_hymn_title, h.title),
@@ -142,14 +170,16 @@ pub fn update(app: &mut App, msg: EditorMsg) -> Task<Msg> {
         EditorMsg::OpenHymn(path, slide) => return open_hymn(app, &path, slide),
         EditorMsg::Edit(i, action) => {
             if let Some(e) = &mut app.editor
-                && let Some(b) = e.boxes.get_mut(i)
+                && let Some(h) = e.hymn_mut()
+                && let Some(b) = h.boxes.get_mut(i)
             {
+                let edit = action.is_edit();
+                b.perform(action);
+                h.focus = i;
                 // The save error stays until the next edit.
-                if action.is_edit() {
+                if edit {
                     e.error = None;
                 }
-                b.perform(action);
-                e.focus = i;
             }
         }
         EditorMsg::CloseAsked | EditorMsg::Cancel => return ask_close(app),
@@ -168,22 +198,24 @@ pub fn update(app: &mut App, msg: EditorMsg) -> Task<Msg> {
         // and a focus operation gives the box its focus back.
         EditorMsg::Letter(c) => {
             if let Some(e) = &mut app.editor
-                && let Some(b) = e.boxes.get_mut(e.focus)
+                && let Some(h) = e.hymn_mut()
+                && let Some(b) = h.boxes.get_mut(h.focus)
             {
                 b.perform(text_editor::Action::Edit(text_editor::Edit::Insert(c)));
+                let focus = h.focus;
                 e.error = None;
-                return operation::focus(box_id(e.focus));
+                return operation::focus(box_id(focus));
             }
         }
         // `text_editor` types no tab, a tab is a control character.
         EditorMsg::Focus(forward) => {
-            if let Some(e) = &mut app.editor
-                && !e.boxes.is_empty()
+            if let Some(h) = app.editor.as_mut().and_then(EditorState::hymn_mut)
+                && !h.boxes.is_empty()
             {
-                let n = e.boxes.len();
+                let n = h.boxes.len();
                 let step = if forward { 1 } else { n - 1 };
-                e.focus = (e.focus + step) % n;
-                return operation::focus(box_id(e.focus));
+                h.focus = (h.focus + step) % n;
+                return operation::focus(box_id(h.focus));
             }
         }
         EditorMsg::Save => return save(app),
@@ -192,12 +224,16 @@ pub fn update(app: &mut App, msg: EditorMsg) -> Task<Msg> {
             return done(app, r, &fmt);
         }
         EditorMsg::ResetAsk => {
-            let fixed = app.editor.as_ref().is_some_and(|e| {
-                app.core
-                    .searcher
-                    .as_ref()
-                    .is_some_and(|s| s.is_edited(&e.hymn))
-            });
+            let fixed = app
+                .editor
+                .as_ref()
+                .and_then(EditorState::hymn)
+                .is_some_and(|h| {
+                    app.core
+                        .searcher
+                        .as_ref()
+                        .is_some_and(|s| s.is_edited(&h.hymn))
+                });
             if let Some(e) = &mut app.editor
                 && fixed
                 && !e.saving
@@ -246,7 +282,10 @@ fn save(app: &mut App) -> Task<Msg> {
     if e.saving || !dirty(e) {
         return Task::none();
     }
-    let found = source(app, &e.hymn);
+    let Some(h) = e.hymn() else {
+        return Task::none();
+    };
+    let found = source(app, &h.hymn);
     let edits_dir = app.core.paths.edits_dir.clone();
     let strings = app.core.strings.clone();
     let Some(e) = &mut app.editor else {
@@ -256,24 +295,30 @@ fn save(app: &mut App) -> Task<Msg> {
         e.error = Some(strings.editor_not_indexed);
         return Task::none();
     };
-    let texts: Vec<String> = e.boxes.iter().map(text_editor::Content::text).collect();
-    if let Err(err) = edits::apply(&mut e.draft, &texts) {
+    let Some(h) = e.hymn_mut() else {
+        return Task::none();
+    };
+    let texts: Vec<String> = h.boxes.iter().map(text_editor::Content::text).collect();
+    let applied = edits::apply(&mut h.draft, &texts);
+    let draft = h.draft.clone();
+    if let Err(err) = applied {
         e.error = Some(save_error(&strings, &err));
         return Task::none();
     }
     e.saving = true;
     e.error = None;
-    workers::editor_save(edits_dir, lib, hymn, e.draft.clone(), linked, strings)
+    workers::editor_save(edits_dir, lib, hymn, draft, linked, strings)
 }
 
 fn reset(app: &mut App) -> Task<Msg> {
     let Some(e) = &app.editor else {
         return Task::none();
     };
-    if e.saving {
+    let Some(h) = e.hymn().filter(|_| !e.saving) else {
         return Task::none();
-    }
-    let found = source(app, &e.hymn);
+    };
+    let path = h.hymn.clone();
+    let found = source(app, &path);
     let edits_dir = app.core.paths.edits_dir.clone();
     let missing = app.core.strings.editor_no_fix.clone();
     let Some(e) = &mut app.editor else {
@@ -286,7 +331,7 @@ fn reset(app: &mut App) -> Task<Msg> {
     };
     e.saving = true;
     e.error = None;
-    workers::editor_reset(edits_dir, lib, e.hymn.clone(), linked, missing)
+    workers::editor_reset(edits_dir, lib, path, linked, missing)
 }
 
 /// A save or a reset landed. A worked one closes the editor, shows `toast`
@@ -307,14 +352,16 @@ fn done(app: &mut App, r: Result<(), String>, toast: &str) -> Task<Msg> {
         e.error = Some(err);
         return Task::none();
     }
+    let Some(hymn) = e.hymn().map(|h| h.hymn.clone()) else {
+        return close(app);
+    };
     let name = app
         .core
         .searcher
         .as_ref()
-        .and_then(|s| s.hymn_at(&e.hymn))
+        .and_then(|s| s.hymn_at(&hymn))
         .map(|h| h.number.clone().unwrap_or_else(|| h.title.clone()))
         .unwrap_or_default();
-    let hymn = e.hymn.clone();
     let chip = program::show_toast(
         app,
         program::ToastKind::Added,
@@ -390,11 +437,13 @@ fn open_hymn(app: &mut App, path: &Path, slide: usize) -> Task<Msg> {
         ));
     app.editor = Some(EditorState {
         window,
-        hymn: path.to_path_buf(),
-        draft,
-        boxes,
-        clean,
-        focus,
+        content: Content::Hymn(HymnEdit {
+            hymn: path.to_path_buf(),
+            draft,
+            boxes,
+            clean,
+            focus,
+        }),
         saving: false,
         error: None,
         ask: None,
