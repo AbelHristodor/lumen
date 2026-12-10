@@ -17,6 +17,7 @@ pub mod present;
 pub mod program;
 pub mod refresh;
 pub mod resolve;
+pub mod richtext;
 pub mod search;
 pub mod songtxt;
 pub mod store;
