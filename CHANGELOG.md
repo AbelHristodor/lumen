@@ -26,7 +26,7 @@
 - Keys typed in the editor never move the projector.
 - A saved fix shows at once. A live hymn changes on the same slide with no transition. A hymn live with Original on keeps its pages.
 - A fixed hymn shows a pencil in the list and an Edited tag. Search finds the fixed words.
-- A fix stays when the hymnal updates or syncs again. Reset brings back the hymnal text.
+- A fix stays when the hymnal updates or syncs again. A fix is not used when an update changes the number of slides of the hymn. Reset brings back the hymnal text.
 - Closing the editor or the main window with unsaved text asks first.
 - The Go Live, Add to program and Edit buttons wrap so each one shows at the smallest window.
 

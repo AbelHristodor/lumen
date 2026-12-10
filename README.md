@@ -49,8 +49,8 @@ search box. Type `plecati`, press Enter, and *Plecaţi-vă* is on the wall.
   PowerPoint or LibreOffice on the computer. Lumen remembers the choice for
   each hymn.
 - The last 50 hymns you opened stay in a history list.
-- Fix a typo in a hymn on your own computer. The fix stays when the hymnal
-  updates.
+- Fix a typo in a hymn on your own computer. The fix stays when a hymnal
+  update keeps the number of slides of the hymn.
 
 ### Bible verses
 
@@ -199,13 +199,15 @@ gets a row of buttons for its letters. Press Cmd/Ctrl+S to save. Escape
 closes the editor and asks first when you changed something. Keys you type
 there never move the projector.
 
-A saved fix shows everywhere at once, also on the projector when the hymn is
-live. The hymn gets a pencil in the list and an Edited tag. Search finds the
-new words. **Reset** in the editor brings back the hymnal text.
+A saved fix shows everywhere at once. A live hymn changes on the projector
+too. With Original on the projector keeps the pages of the file. The hymn
+gets a pencil in the list and an Edited tag. Search finds the new words.
+**Reset** in the editor brings back the hymnal text.
 
 The fix is a text file in the `edits` folder of the app data folder. The
-hymnal files stay as they are, so a hymnal update keeps your fix. Some
-limits:
+hymnal files stay as they are. A hymnal update keeps your fix when the hymn
+keeps its number of slides. An update that adds or removes a slide leaves
+your fix unused. The hymn then shows the new hymnal text. Some limits:
 
 - A hymn with chords cannot be fixed. The fix would drop them.
 - A fixed `.pptx` hymn turns into plain text with the look of your theme.
@@ -213,6 +215,8 @@ limits:
 - A `.pptx` whose title slide has two lines cannot be saved.
 - When a hymnal update renames a hymn file, the fix follows it only when
   the number and the title stay the same.
+- On macOS Cmd+Q quits Lumen at once. It does not ask about unsaved text in
+  the editor. Close the window with its button to be asked first.
 
 ## Song files
 
@@ -271,7 +275,7 @@ is 11 MB.
   clock, so picture and sound stay together.
 - The app draws a frame only while something moves. A still slide costs
   nothing.
-- The suite has 548 tests. It runs on macOS, Windows and Linux before every
+- The test suite runs on macOS, Windows and Linux before every
   release. The renderer runs headless in it and its output is compared with
   golden images.
 

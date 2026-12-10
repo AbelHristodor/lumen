@@ -174,12 +174,13 @@ widgets/         scene_view.rs, card.rs, segmented.rs, color_picker.rs
 ui_theme.rs      palette, container and button styles
 shortcuts.rs     event filter
 displays.rs      display-info wrapper and `resolve` for saved screens
-workers.rs       Task builders for boot, sync, reindex, searcher, editor_save,
+workers.rs       Task builders for boot, sync, reindex, editor_save,
                  editor_reset, update, gpu probe,
                  backgrounds, converter detect, fonts list, open_video,
                  live_video, deck loaders load_image, video_meta,
                  audio_meta, deck_pptx, deck_pptx_render, explorer_start,
-                 explorer_list, explorer_picture
+                 explorer_list, explorer_picture. `searcher` builds the
+                 `Handoff<Searcher>` the index builders end in
 ```
 
 `Core` in `state/core.rs` holds config, strings, searcher, themes, history,
@@ -220,8 +221,8 @@ Top level messages in `msg.rs` include `Indexed`, `Synced`, `Reindexed`,
 - `workers::searcher` is the one way a worker builds a `Searcher`. Boot,
   sync, force sync and reindex all use it. It runs `edits::overlay` on the
   hymns after the index cache is written, so the cache keeps the hymnal
-  text and a Reset brings it back. `install_searcher` then runs
-  `present::refresh_live`.
+  text and a Reset brings it back. `install_searcher` runs
+  `present::refresh_live` only for the reindex in `PresentState.live_swap`.
 - `workers::gpu_probe` calls `sda_render::headless::device()` and ends in
   `Msg::GpuProbed(false)` when there is no wgpu adapter. The app shows a
   fallback banner.
@@ -492,6 +493,11 @@ cost nothing.
   leaves the live slides as they are. With Original on a save or a reset
   never swaps the live slides, loaded pages or not. A hymn whose slide
   count changed is not swapped either.
+- Known limit: on macOS Cmd+Q quits Lumen at once. It never asks about
+  unsaved text in the editor. The default menu of winit 0.30 binds Quit to
+  `terminate:`. No close request reaches the app. iced_winit 0.14 does not
+  expose the menu. The close button of a window does ask. Do not try to
+  fix it in code.
 - A fixed hymn shows a pencil in its search row and the Edited tag in the
   Preview head and in the editor header.
 
