@@ -30,11 +30,18 @@ pub fn json_load<T: DeserializeOwned + Default>(path: &Path) -> T {
 
 /// Write `value` as pretty JSON to `path`. Creates the parent folder.
 pub fn json_save<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    text_save(path, &serde_json::to_string_pretty(value)?)
+}
+
+/// Write `text` to `path` through a temp file and a rename. Creates the
+/// parent folder.
+pub fn text_save(path: &Path, text: &str) -> Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_extension("json.tmp");
-    let text = serde_json::to_string_pretty(value)?;
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = std::path::PathBuf::from(tmp);
     std::fs::write(&tmp, text).with_context(|| format!("write {}", tmp.display()))?;
     std::fs::rename(&tmp, path).with_context(|| format!("rename to {}", path.display()))?;
     Ok(())

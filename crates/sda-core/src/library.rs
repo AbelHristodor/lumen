@@ -205,6 +205,11 @@ pub fn hymnals_dir() -> Option<PathBuf> {
     dirs().map(|d| d.data_dir().join("hymnals"))
 }
 
+/// Folder of the local fixes of hymn texts. Sync never touches it.
+pub fn edits_dir() -> Option<PathBuf> {
+    dirs().map(|d| d.data_dir().join("edits"))
+}
+
 pub fn index_cache_path() -> Option<PathBuf> {
     dirs().map(|d| d.cache_dir().join("index.bin"))
 }

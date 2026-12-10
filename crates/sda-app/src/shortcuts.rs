@@ -5,8 +5,10 @@
 //! changes, and left button releases are forwarded before the captured
 //! check: Escape so it clears the Bible search while the field has focus,
 //! Cmd L on the Program tab so it works in the add box, the others as `Msg::Modifiers` and a `Release` for the row drag of the tab.
+//! Events of the editor window never reach the table. That window has its
+//! own few keys, so nothing typed there moves the projector.
 
-use crate::msg::{BibleMsg, Msg, ProgramMsg, Tab};
+use crate::msg::{BibleMsg, EditorMsg, Msg, ProgramMsg, Tab};
 use iced::keyboard::key::Named;
 use iced::keyboard::{self, Key};
 use iced::{Event, event, window};
@@ -250,8 +252,18 @@ pub const TABLE: &[Shortcut] = &[
     sc(Action::Sheet, KeyDef::Char("/"), true, Scope::Everywhere),
 ];
 
-/// Map a key press to a message on `tab`.
-pub fn filter(event: Event, status: event::Status, _id: window::Id, tab: Tab) -> Option<Msg> {
+/// Map a key press to a message on `tab`. `editor` is the editor window,
+/// when one is open.
+pub fn filter(
+    event: Event,
+    status: event::Status,
+    id: window::Id,
+    tab: Tab,
+    editor: Option<window::Id>,
+) -> Option<Msg> {
+    if editor == Some(id) {
+        return editor_key(event);
+    }
     if let Event::Keyboard(keyboard::Event::ModifiersChanged(m)) = event {
         return Some(Msg::Modifiers(m));
     }
@@ -301,6 +313,23 @@ pub fn filter(event: Event, status: event::Status, _id: window::Id, tab: Tab) ->
         });
     }
     None
+}
+
+/// The keys of the editor window. They work while a box has the focus, so
+/// the captured status does not matter. Every other event is dropped.
+fn editor_key(event: Event) -> Option<Msg> {
+    let Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = event else {
+        return None;
+    };
+    let cmd = modifiers.command();
+    let msg = match key.as_ref() {
+        Key::Named(Named::Escape) => EditorMsg::Cancel,
+        Key::Named(Named::Tab) if !cmd => EditorMsg::Focus(!modifiers.shift()),
+        Key::Character(c) if cmd && c.eq_ignore_ascii_case("s") => EditorMsg::Save,
+        Key::Character(c) if cmd && c.eq_ignore_ascii_case("w") => EditorMsg::CloseAsked,
+        _ => return None,
+    };
+    Some(Msg::Editor(msg))
 }
 
 /// The message an action sends on `tab`. `Tabs` and `Jump` carry a digit
@@ -388,7 +417,7 @@ fn key_label(s: &Shortcut) -> String {
     }
 }
 
-fn cmd_label() -> &'static str {
+pub(crate) fn cmd_label() -> &'static str {
     if cfg!(target_os = "macos") {
         "⌘"
     } else {

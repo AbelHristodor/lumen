@@ -93,7 +93,8 @@ fn shortcut_filter_ignores_captured_and_maps_keys() {
             plain(Key::Named(Named::ArrowRight)),
             event::Status::Ignored,
             window::Id::unique(),
-            Tab::Hymns
+            Tab::Hymns,
+            None
         ),
         Some(Msg::LiveNext)
     ));
@@ -102,7 +103,8 @@ fn shortcut_filter_ignores_captured_and_maps_keys() {
             plain(Key::Named(Named::ArrowRight)),
             event::Status::Captured,
             window::Id::unique(),
-            Tab::Hymns
+            Tab::Hymns,
+            None
         )
         .is_none()
     );
@@ -111,7 +113,8 @@ fn shortcut_filter_ignores_captured_and_maps_keys() {
             plain(Key::Character("3".into())),
             event::Status::Ignored,
             window::Id::unique(),
-            Tab::Hymns
+            Tab::Hymns,
+            None
         ),
         Some(Msg::LiveJump(3))
     ));
@@ -121,7 +124,8 @@ fn shortcut_filter_ignores_captured_and_maps_keys() {
             press(Key::Character("3".into()), cmd),
             event::Status::Ignored,
             window::Id::unique(),
-            Tab::Hymns
+            Tab::Hymns,
+            None
         ),
         Some(Msg::Tab(Tab::Bible))
     ));
@@ -130,7 +134,8 @@ fn shortcut_filter_ignores_captured_and_maps_keys() {
             press(Key::Character("k".into()), cmd),
             event::Status::Ignored,
             window::Id::unique(),
-            Tab::Hymns
+            Tab::Hymns,
+            None
         ),
         Some(Msg::FocusSearch)
     ));
@@ -139,7 +144,8 @@ fn shortcut_filter_ignores_captured_and_maps_keys() {
             plain(Key::Character("x".into())),
             event::Status::Ignored,
             window::Id::unique(),
-            Tab::Hymns
+            Tab::Hymns,
+            None
         )
         .is_none()
     );
@@ -155,7 +161,8 @@ fn enter_presents_on_present_and_bible_only() {
             enter(),
             event::Status::Ignored,
             window::Id::unique(),
-            Tab::Hymns
+            Tab::Hymns,
+            None
         ),
         Some(Msg::GoLive)
     ));
@@ -164,7 +171,8 @@ fn enter_presents_on_present_and_bible_only() {
             enter(),
             event::Status::Ignored,
             window::Id::unique(),
-            Tab::Bible
+            Tab::Bible,
+            None
         ),
         Some(Msg::Bible(BibleMsg::Present))
     ));
@@ -173,14 +181,21 @@ fn enter_presents_on_present_and_bible_only() {
             enter(),
             event::Status::Ignored,
             window::Id::unique(),
-            Tab::Program
+            Tab::Program,
+            None
         ),
         Some(Msg::Program(sda_app::msg::ProgramMsg::GoLive))
     ));
     for tab in [Tab::Themes, Tab::Settings] {
         assert!(
-            sda_app::shortcuts::filter(enter(), event::Status::Ignored, window::Id::unique(), tab)
-                .is_none(),
+            sda_app::shortcuts::filter(
+                enter(),
+                event::Status::Ignored,
+                window::Id::unique(),
+                tab,
+                None
+            )
+            .is_none(),
             "{tab:?} ignores Enter"
         );
     }
@@ -189,7 +204,8 @@ fn enter_presents_on_present_and_bible_only() {
             plain(Key::Named(Named::ArrowRight)),
             event::Status::Ignored,
             window::Id::unique(),
-            Tab::Bible
+            Tab::Bible,
+            None
         ),
         Some(Msg::LiveNext)
     ));
@@ -667,7 +683,8 @@ fn shortcut_table_backs_hints_sheet_and_scopes() {
             plain(Key::Named(Named::Escape)),
             event::Status::Captured,
             window::Id::unique(),
-            Tab::Bible
+            Tab::Bible,
+            None
         ),
         Some(Msg::Clear)
     ));
@@ -677,7 +694,8 @@ fn shortcut_table_backs_hints_sheet_and_scopes() {
             plain(Key::Character("]".into())),
             event::Status::Ignored,
             window::Id::unique(),
-            Tab::Bible
+            Tab::Bible,
+            None
         ),
         Some(Msg::Bible(BibleMsg::PreviewStep(1)))
     ));
@@ -686,7 +704,8 @@ fn shortcut_table_backs_hints_sheet_and_scopes() {
             plain(Key::Character("]".into())),
             event::Status::Ignored,
             window::Id::unique(),
-            Tab::Hymns
+            Tab::Hymns,
+            None
         )
         .is_none()
     );
@@ -696,7 +715,8 @@ fn shortcut_table_backs_hints_sheet_and_scopes() {
             plain(Key::Named(Named::ArrowDown)),
             event::Status::Ignored,
             window::Id::unique(),
-            Tab::Bible
+            Tab::Bible,
+            None
         )
         .is_none()
     );
@@ -706,7 +726,8 @@ fn shortcut_table_backs_hints_sheet_and_scopes() {
             press(Key::Character("/".into()), cmd),
             event::Status::Ignored,
             window::Id::unique(),
-            Tab::Themes
+            Tab::Themes,
+            None
         ),
         Some(Msg::ToggleShortcuts)
     ));

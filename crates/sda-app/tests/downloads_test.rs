@@ -453,7 +453,8 @@ mod with_fake_ffmpeg {
                 enter,
                 iced::event::Status::Ignored,
                 iced::window::Id::unique(),
-                Tab::Program
+                Tab::Program,
+                None
             ),
             Some(Msg::Program(ProgramMsg::GoLive))
         ));

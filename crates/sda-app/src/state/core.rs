@@ -25,6 +25,7 @@ pub struct Paths {
     pub bibles_dir: PathBuf,
     pub asis_cache: PathBuf,
     pub hymnals_dir: PathBuf,
+    pub edits_dir: PathBuf,
     pub programs: PathBuf,
 }
 
@@ -44,6 +45,7 @@ impl Paths {
             bibles_dir: or(library::bibles_dir(), "bibles"),
             asis_cache: or(library::asis_cache_dir(), "asis"),
             hymnals_dir: or(library::hymnals_dir(), "hymnals"),
+            edits_dir: or(library::edits_dir(), "edits"),
             programs: or(library::programs_dir(), "programs"),
         }
     }
@@ -60,6 +62,7 @@ impl Paths {
             bibles_dir: root.join("bibles"),
             asis_cache: root.join("asis"),
             hymnals_dir: root.join("hymnals"),
+            edits_dir: root.join("edits"),
             programs: root.join("programs"),
         }
     }

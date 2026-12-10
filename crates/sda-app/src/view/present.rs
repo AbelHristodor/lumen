@@ -17,8 +17,8 @@ use crate::widgets::hint::labeled;
 use crate::widgets::icon::{self, Icon};
 use crate::widgets::scene_view::{key, scene_view};
 use iced::widget::{
-    Id, button, column, container, opaque, responsive, row, scrollable, space, stack, text,
-    text_input, toggler, tooltip,
+    Id, button, column, container, mouse_area, opaque, responsive, row, scrollable, space, stack,
+    text, text_input, toggler, tooltip,
 };
 use iced::{Alignment, Element, Fill, Shrink, Size};
 use sda_core::model::Hymn;
@@ -126,6 +126,7 @@ fn search_panel(app: &App) -> Element<'_, Msg> {
                 tag,
                 pos,
                 &app.core.strings.program_add_to,
+                edited(app, hymn).then_some(app.core.strings.edited_tip.as_str()),
             ));
         }
     }
@@ -144,6 +145,14 @@ fn search_panel(app: &App) -> Element<'_, Msg> {
         .into()
 }
 
+/// True when the hymn has a saved fix.
+fn edited(app: &App, hymn: &Hymn) -> bool {
+    app.core
+        .searcher
+        .as_ref()
+        .is_some_and(|s| s.is_edited(&hymn.path))
+}
+
 fn hymn_at(app: &App, pos: usize) -> Option<&Hymn> {
     let idx = *app.present.hits.get(pos)?;
     app.core.searcher.as_ref()?.entry(idx)
@@ -155,6 +164,8 @@ fn hymn_row<'a>(
     tag: Option<&'a str>,
     pos: usize,
     add_label: &'a str,
+    // The tooltip of the pencil, given when the hymn has a fix.
+    edited_tip: Option<&'a str>,
 ) -> Element<'a, Msg> {
     let number = text(hymn.number.clone().unwrap_or_default())
         .size(15)
@@ -173,6 +184,16 @@ fn hymn_row<'a>(
         .spacing(10)
         .height(Fill)
         .align_y(Alignment::Center);
+    if let Some(tip) = edited_tip {
+        let pencil = icon::icon(Icon::Pencil, 12.0).color(ui_theme::palette().muted);
+        line = line.push(tooltip(
+            pencil,
+            container(text(tip).size(12))
+                .padding(6)
+                .style(ui_theme::card),
+            tooltip::Position::Top,
+        ));
+    }
     if let Some(tag) = tag {
         line = line.push(
             container(
@@ -246,7 +267,7 @@ fn center_panel(app: &App) -> Element<'_, Msg> {
                 preview_head(app),
                 container(preview(app, w, h)).width(Fill).center_x(Fill),
                 thumbs(app),
-                actions(app),
+                actions(app, avail.width),
             ]
             .spacing(SPACING),
         )
@@ -263,6 +284,13 @@ fn preview_head(app: &App) -> Element<'_, Msg> {
     let mut head = row![ui_theme::section_label(&s.preview)]
         .spacing(10)
         .align_y(Alignment::Center);
+    if st::selected_hymn(app).is_some_and(|(_, h)| edited(app, h)) {
+        head = head.push(
+            container(text(&s.edited_tag).size(10).font(ui_theme::BOLD))
+                .padding([3, 6])
+                .style(ui_theme::source_tag),
+        );
+    }
     if st::live_is_selected(app) {
         let live = &app.live.present;
         head = head.push(if live.blank {
@@ -371,12 +399,15 @@ fn thumbs(app: &App) -> Element<'_, Msg> {
                 .align_y(Alignment::Start),
         ];
         strip = strip.push(
-            button(tile)
-                .width(THUMB.0 + 2.0 * THUMB_PAD)
-                .height(THUMB.1 + 2.0 * THUMB_PAD)
-                .padding(THUMB_PAD)
-                .style(ui_theme::tile(i == p.preview_slide, live))
-                .on_press(Msg::PreviewSlide(i)),
+            mouse_area(
+                button(tile)
+                    .width(THUMB.0 + 2.0 * THUMB_PAD)
+                    .height(THUMB.1 + 2.0 * THUMB_PAD)
+                    .padding(THUMB_PAD)
+                    .style(ui_theme::tile(i == p.preview_slide, live))
+                    .on_press(Msg::PreviewSlide(i)),
+            )
+            .on_right_press(Msg::EditHymn(i)),
         );
     }
     if count > MAX_THUMBS {
@@ -401,7 +432,12 @@ fn thumbs(app: &App) -> Element<'_, Msg> {
     .into()
 }
 
-fn actions(app: &App) -> Element<'_, Msg> {
+/// Below this panel width the Original toggle wraps with the buttons. It is
+/// the panel at a page of 1128, where the widest button still fits beside it.
+const ACTIONS_TOGGLE_W: f32 = 480.0;
+
+/// The buttons wrap so none is cut on a narrow page. `w` is the panel width.
+fn actions(app: &App, w: f32) -> Element<'_, Msg> {
     let s = &app.core.strings;
     let p = &app.present;
     let selected = st::selected_hymn(app).map(|(_, h)| h);
@@ -423,31 +459,49 @@ fn actions(app: &App) -> Element<'_, Msg> {
     .padding([0, 14])
     .style(ui_theme::outline_button)
     .on_press_maybe(selected.map(|_| Msg::AddToProgram));
-    let mut actions = row![go_live, add].spacing(8).align_y(Alignment::Center);
+    let edit = button(button_body(Some(Icon::Pencil), &s.edit, None))
+        .height(36)
+        .padding([0, 14])
+        .style(ui_theme::outline_button)
+        .on_press_maybe(selected.map(|_| Msg::EditHymn(p.preview_slide)));
+    let mut buttons = row![go_live, add, edit]
+        .spacing(8)
+        .align_y(Alignment::Center);
     if p.as_is_busy {
-        actions = actions.push(
+        buttons = buttons.push(
             container(text(&s.status_rendering).size(12))
                 .padding([4, 10])
                 .style(ui_theme::chip),
         );
     }
-    actions = actions.push(space::horizontal());
-    if let Some(hymn) = selected.filter(|h| st::as_is_available(app, h)) {
-        let on = st::as_is_on(app, hymn);
-        let toggle = toggler(on)
-            .label(s.original.as_str())
-            .size(18)
-            .text_size(14)
-            .on_toggle(|b| Msg::Present(crate::msg::PresentMsg::AsIsToggle(b)));
-        actions = actions.push(tooltip(
-            toggle,
-            container(text(&s.original_hint).size(12))
-                .padding(8)
-                .max_width(280)
-                .style(ui_theme::card),
-            tooltip::Position::Top,
-        ));
-    }
+    let toggle = selected
+        .filter(|h| st::as_is_available(app, h))
+        .map(|hymn| {
+            let on = st::as_is_on(app, hymn);
+            let toggle = toggler(on)
+                .label(s.original.as_str())
+                .size(18)
+                .text_size(14)
+                .on_toggle(|b| Msg::Present(crate::msg::PresentMsg::AsIsToggle(b)));
+            tooltip(
+                toggle,
+                container(text(&s.original_hint).size(12))
+                    .padding(8)
+                    .max_width(280)
+                    .style(ui_theme::card),
+                tooltip::Position::Top,
+            )
+            .into()
+        });
+    // A wrapping row puts a `Fill` child on a line of its own, so the toggle
+    // keeps the right edge from outside the wrap.
+    let actions: Element<'_, Msg> = match toggle {
+        Some(t) if w >= ACTIONS_TOGGLE_W => row![buttons.width(Fill).wrap().vertical_spacing(4), t]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .into(),
+        t => buttons.extend(t).wrap().vertical_spacing(4).into(),
+    };
     let mut col = column![actions].spacing(4);
     if let Some(err) = &p.as_is_error {
         let danger = ui_theme::theme().palette().danger;

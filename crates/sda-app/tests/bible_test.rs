@@ -292,6 +292,7 @@ fn left_release_anywhere_ends_the_drag() {
         event::Status::Captured,
         window::Id::unique(),
         Tab::Hymns,
+        None,
     );
     assert!(matches!(release, Some(Msg::Bible(BibleMsg::Release))));
     let mut app = app();

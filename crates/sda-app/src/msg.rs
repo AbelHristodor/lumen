@@ -3,6 +3,7 @@
 
 pub mod bible;
 pub mod downloads;
+pub mod editor;
 pub mod explorer;
 pub mod hymnals;
 pub mod present;
@@ -12,6 +13,7 @@ pub mod themes;
 
 pub use bible::BibleMsg;
 pub use downloads::DownloadsMsg;
+pub use editor::EditorMsg;
 pub use explorer::ExplorerMsg;
 pub use hymnals::HymnalsMsg;
 pub use present::PresentMsg;
@@ -120,6 +122,9 @@ pub enum Msg {
     PreviewSlide(usize),
     GoLive,
     GoLiveAt(usize),
+    /// Open the editor on the selected hymn at this slide. The right click
+    /// on a thumbnail and the Edit button.
+    EditHymn(usize),
     /// Add what the current tab previews to the program.
     AddToProgram,
     FocusSearch,
@@ -144,6 +149,8 @@ pub enum Msg {
     /// Make the output preset at this index active.
     ProjectorPreset(usize),
     ProjectorClosed(window::Id),
+    /// The close button of a window that has `exit_on_close_request` off.
+    CloseRequested(window::Id),
     Tick(Instant),
     /// The index generation the worker was started with, then its result.
     /// A result below `core.index_gen` lost to a newer start and is dropped.
@@ -166,6 +173,7 @@ pub enum Msg {
     Bible(BibleMsg),
     Program(ProgramMsg),
     Downloads(DownloadsMsg),
+    Editor(EditorMsg),
     Explorer(ExplorerMsg),
     Themes(ThemesMsg),
     Settings(SettingsMsg),

@@ -125,7 +125,7 @@ Four crates. Logic lives in the core. The renderer knows nothing about Iced.
 The app stays thin.
 
 - **`crates/sda-core`**: no UI, no GPU, unit tested. Modules: `asis`, `bible`
-  with `names` and `reference`, `deck`, `downloader`, `fit`, `fold`,
+  with `names` and `reference`, `deck`, `downloader`, `edits`, `fit`, `fold`,
   `history`, `hymnal`, `i18n`, `index`, `library`, `media`, `model`,
   `overrides`, `pptx`, `present`, `program`, `refresh`, `resolve`, `search`, `songtxt`,
   `store`, `sync`, `theme`, `update`.
@@ -161,30 +161,32 @@ main.rs          calls sda_app::run
 lib.rs           run: flexi_logger file logs, panic hook, iced::daemon, bundled fonts
 app.rs           App, boot, update, view(window_id), subscription, theme
 msg.rs           Msg, Tab, Handoff, BgTarget, BackgroundAsset
-msg/             bible.rs, downloads.rs, explorer.rs, hymnals.rs, present.rs,
-                 program.rs, settings.rs, themes.rs
+msg/             bible.rs, downloads.rs, editor.rs, explorer.rs, hymnals.rs,
+                 present.rs, program.rs, settings.rs, themes.rs
 state/           core.rs, live.rs, present.rs, bible.rs, hymnals.rs,
-                 program.rs, downloads.rs, explorer.rs, themes.rs,
+                 program.rs, downloads.rs, editor.rs, explorer.rs, themes.rs,
                  settings.rs, projector.rs
 view/            shell.rs, live_strip.rs, present.rs, bible.rs, hymnals.rs,
-                 program.rs, downloads.rs, explorer.rs, themes.rs,
+                 program.rs, downloads.rs, editor.rs, explorer.rs, themes.rs,
                  theme_form.rs, settings.rs,
                  screen_picker.rs, projector.rs, placeholder.rs
 widgets/         scene_view.rs, card.rs, segmented.rs, color_picker.rs
 ui_theme.rs      palette, container and button styles
 shortcuts.rs     event filter
 displays.rs      display-info wrapper and `resolve` for saved screens
-workers.rs       Task builders for boot, sync, reindex, update, gpu probe,
+workers.rs       Task builders for boot, sync, reindex, editor_save,
+                 editor_reset, update, gpu probe,
                  backgrounds, converter detect, fonts list, open_video,
                  live_video, deck loaders load_image, video_meta,
                  audio_meta, deck_pptx, deck_pptx_render, explorer_start,
-                 explorer_list, explorer_picture
+                 explorer_list, explorer_picture. `searcher` builds the
+                 `Handoff<Searcher>` the index builders end in
 ```
 
 `Core` in `state/core.rs` holds config, strings, searcher, themes, history,
 overrides, download records, and the detected converter. `Paths` lists the
 small JSON state files: `history.json`, `overrides.json`, `downloads.json`,
-`window.json`, the `bibles` dir, the `hymnals` dir, the `programs` dir, and the `asis` cache
+`window.json`, the `bibles` dir, the `hymnals` dir, the `edits` dir, the `programs` dir, and the `asis` cache
 dir. Config is loaded once in `Core::load` and written only by
 `Core::save_cfg`. The other files are written by `save_history`, `save_overrides`, and `save_downloads`.
 
@@ -216,6 +218,11 @@ Top level messages in `msg.rs` include `Indexed`, `Synced`, `Reindexed`,
   index cache through `refresh::force_clean_installed`, downloads them
   again and ends in `Msg::Synced`. It never touches a user folder.
 - Library folder edits, `workers::reindex`: ends in `Msg::Reindexed`.
+- `workers::searcher` is the one way a worker builds a `Searcher`. Boot,
+  sync, force sync and reindex all use it. It runs `edits::overlay` on the
+  hymns after the index cache is written, so the cache keeps the hymnal
+  text and a Reset brings it back. `install_searcher` runs
+  `present::refresh_live` only for the reindex in `PresentState.live_swap`.
 - `workers::gpu_probe` calls `sda_render::headless::device()` and ends in
   `Msg::GpuProbed(false)` when there is no wgpu adapter. The app shows a
   fallback banner.
@@ -227,7 +234,7 @@ Top level messages in `msg.rs` include `Indexed`, `Synced`, `Reindexed`,
 
 `App::subscription` listens to `shortcuts::filter`, window geometry events,
 file drop and file hover events of the operator window, and
-`window::close_events`. It adds `window::frames` as `Msg::Tick` only while
+`window::close_events` and `window::close_requests`. It adds `window::frames` as `Msg::Tick` only while
 `live.animating()` is true or the Program preview needs it. The preview needs
 it while its video plays or while it waits for its first frame. Idle frames
 cost nothing.
@@ -275,7 +282,14 @@ cost nothing.
   `state/projector.rs` holds `outputs`, `retarget`, `choose_display`,
   `choose_preset`, `display_of`, `Target`, `targets` and `active_target`.
   A close request only comes from the OS and `Msg::ProjectorClosed` forgets
-  that window. The others stay open. Stop closes every window.
+  that window. The others stay open. Stop closes every window. A projector
+  keeps the default `exit_on_close_request`, so Iced closes it itself.
+- The operator window and the editor window set `exit_on_close_request`
+  off. Their close button sends `Msg::CloseRequested`. On the operator
+  window a changed editor holds the quit. The editor asks Quit Lumen
+  without saving and gets the focus. Otherwise `App::quit` releases the
+  media and ends Lumen. On the editor window it asks first when the text
+  changed.
 - Each projector window draws the scene under its own key and at the size of
   its own display. `program::projector_size` is the largest output.
 - App palettes live in `ui_theme.rs` as `AppTheme` variants: Graphite,
@@ -452,6 +466,41 @@ cost nothing.
   on the music pauses those two first. A video background of a theme and
   the Themes preview do not count. Music and video share one volume.
 
+### Hymn editor
+
+- A right click on a thumbnail of the Hymns tab or the Edit button opens
+  the editor window on the selected hymn, as `Msg::EditHymn`. It opens next
+  to the operator window, never centered, so it never lands on a
+  projector. One editor at a time lives in `App.editor`. A second open of a
+  clean editor loads the other hymn in the same window. A changed one loads
+  nothing and shows `editor_busy`.
+- The editor has one box per lyric slide. A title slide the reader made
+  gets no box. It focuses the box of the chosen slide and scrolls to it
+  through `scroll_y`. A title slide lands on the first box.
+- The letters row comes from `state::editor::letters` for the language of
+  the hymnal, the part of its code before `_`. A library with no code
+  takes the app language. Romanian gets the comma below forms and the
+  apostrophe. Italian gets its accented vowels. English gets no row. A
+  letter goes in at the cursor of the box that had the focus last.
+- The Hymns actions row wraps, so Go Live, Add to program and Edit show at
+  the smallest window in every language. Below `ACTIONS_TOGGLE_W` the
+  Original toggle wraps with the buttons.
+- A worked save or reset closes the editor, shows a chip in the top bar
+  and runs `workers::reindex`. It keeps that index generation and the
+  hymn in `PresentState.live_swap`. When that searcher or a newer one
+  lands, `present::refresh_live` swaps the live styled slides of that hymn
+  at the same slide with no transition. Every other reindex and every sync
+  leaves the live slides as they are. With Original on a save or a reset
+  never swaps the live slides, loaded pages or not. A hymn whose slide
+  count changed is not swapped either.
+- Known limit: on macOS Cmd+Q quits Lumen at once. It never asks about
+  unsaved text in the editor. The default menu of winit 0.30 binds Quit to
+  `terminate:`. No close request reaches the app. iced_winit 0.14 does not
+  expose the menu. The close button of a window does ask. Do not try to
+  fix it in code.
+- A fixed hymn shows a pencil in its search row and the Edited tag in the
+  Preview head and in the editor header.
+
 ### Keyboard
 
 `shortcuts::TABLE` is the one list of shortcuts. `filter` matches key
@@ -463,6 +512,13 @@ Escape, modifier changes, and left button releases are forwarded before the
 captured check, Escape so it clears while the Bible bar has focus.
 Cmd/Ctrl+L is forwarded too on the Program tab. `widgets::cmd_key` keeps it
 from the add box, since a macOS text field types the letter of a Cmd key.
+
+`filter` takes the editor window id. Every event of that window stops
+there and never reaches the table, so nothing typed in the editor moves
+the projector. Modifier changes and left releases of that window are
+dropped too. `editor_key` gives the editor its own keys, focused box or
+not: Escape cancels, Tab and Shift+Tab move between the boxes,
+Cmd/Ctrl+S saves and Cmd/Ctrl+W closes.
 
 | Key | Action |
 |---|---|
@@ -567,6 +623,29 @@ dragging selects a range. A press that is canceled never presents. `shortcuts::f
   temp file and a rename.
 - `overrides.rs` keeps per hymn choices outside the hymn files. Today that is
   the as-is flag per path.
+- `edits.rs` keeps local fixes of hymn texts. A downloaded hymnal is
+  replaced on every update, so a fix never goes into the hymn file. A fix
+  is a text song under `library::edits_dir`, the `edits` folder of the
+  app data dir. Each library has its own folder named by `edits::key`. A
+  hymnal uses its code. A user folder uses `folder-` and a hash of its
+  path. The fix keeps the path of its hymn under the library with a
+  `.txt` extension. `save` reads the text back first and refuses it when
+  the slides differ. It then writes through a temp file and a rename.
+  `reset` deletes the fix. Sync, force sync and `refresh::remove` never
+  touch the edits folder.
+- `overlay` puts each fix over the slides of its hymn and gives the paths
+  it fixed to `Searcher::with_edited`. `Searcher::is_edited` reads them. A
+  fix with another slide count than its hymn is skipped. A fix whose hymn
+  moved relinks by the number and the title of its own headers. The
+  title must match exactly. A fix with no title header never relinks.
+  Two fixes for one hymn leave it alone. A fix of a disabled library stays
+  on disk.
+- Limits of a fix. A pptx whose title slide has two lines cannot be fixed.
+  Save refuses it. A fix of a pptx hymn is plain text with the look of the
+  theme. Original still shows the pptx file. `edits::lossy` is true for a
+  text song with chords, since the reader drops chords and the fix is
+  written from what it read. Such a hymn opens no editor and the status
+  line says why.
 - A library is a downloaded hymnal or a user folder. A hymnal has a `code`
   such as `ro_ic920`, a language and an abbreviation. The part of the code
   before `_` is the language code. Library names are unique and a `Hymn`
@@ -780,7 +859,11 @@ dragging selects a range. A press that is canceled never presents. `shortcuts::f
   `projector_test.rs` covers the windows of a preset, the pick list and the
   fallback. `settings_test.rs` covers the Presets group and its edits.
   `hymnals_test.rs`
-  covers the picker, the scope switch and the dialog. The simulator does
+  covers the picker, the scope switch and the dialog. `editor_test.rs`
+  covers the editor window: the key wall, the close questions of both
+  windows, the letters row, save and reset, the live swap and the Edit
+  button at the smallest window. `edits_test.rs` in the core covers the
+  fix files, the overlay and the relink. The simulator does
   not see the text of a pick list and the Hymnals button is an icon, so
   those tests find them by container id.
 

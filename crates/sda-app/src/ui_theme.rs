@@ -3,7 +3,7 @@
 //! the active [`AppTheme`] through [`palette`].
 
 use iced::theme::{Palette as IcedPalette, palette as iced_palette};
-use iced::widget::{button, container, pick_list, rule, text_input};
+use iced::widget::{button, container, pick_list, rule, text_editor, text_input};
 use iced::{Border, Color, Shadow, Theme, Vector};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -860,6 +860,29 @@ pub fn field_input(theme: &Theme, status: text_input::Status) -> text_input::Sty
             radius: (RADIUS - 2.0).into(),
         },
         ..base
+    }
+}
+
+/// A slide box of the editor. `field_input` for a `text_editor`, with a
+/// warning edge while the box is empty.
+pub fn editor_box(empty: bool) -> impl Fn(&Theme, text_editor::Status) -> text_editor::Style {
+    move |theme, status| {
+        let p = palette();
+        let color = match status {
+            _ if empty => p.warning,
+            text_editor::Status::Focused { .. } => p.accent,
+            text_editor::Status::Hovered => p.muted,
+            _ => edge(),
+        };
+        text_editor::Style {
+            background: p.bg.into(),
+            border: Border {
+                color,
+                width: 1.0,
+                radius: (RADIUS - 2.0).into(),
+            },
+            ..text_editor::default(theme, status)
+        }
     }
 }
 

@@ -2,7 +2,9 @@
 //! core call on a tokio blocking thread and ends in exactly one `Msg`.
 
 use crate::msg::explorer::Picture;
-use crate::msg::{BackgroundAsset, BgTarget, ExplorerMsg, Handoff, HymnalsMsg, Msg, SettingsMsg};
+use crate::msg::{
+    BackgroundAsset, BgTarget, EditorMsg, ExplorerMsg, Handoff, HymnalsMsg, Msg, SettingsMsg,
+};
 use crate::state::core::Core;
 use crate::state::live::LiveState;
 use iced::Task;
@@ -110,8 +112,15 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
         .map_err(|e| format!("worker failed: {e}"))
 }
 
-fn searcher(hymns: Vec<sda_core::model::Hymn>) -> Handoff<Searcher> {
-    Handoff::new(Searcher::new(hymns))
+/// The one way a worker builds a searcher. It lays the local fixes over
+/// the hymns after the index cache is written.
+pub fn searcher(
+    mut hymns: Vec<sda_core::model::Hymn>,
+    libraries: &[sda_core::library::Library],
+    edits: &Path,
+) -> Handoff<Searcher> {
+    let edited = sda_core::edits::overlay(&mut hymns, libraries, edits);
+    Handoff::new(Searcher::new(hymns).with_edited(edited))
 }
 
 /// Index from disk, then bring the hymnals up to date, then check for a
@@ -123,11 +132,12 @@ pub fn boot(core: &mut Core) -> Task<Msg> {
     let generation = core.next_index_gen();
     let cfg = core.cfg.clone();
     let hymnals_dir = core.paths.hymnals_dir.clone();
+    let edits = core.paths.edits_dir.clone();
     let index = {
-        let cfg = cfg.clone();
+        let (cfg, edits) = (cfg.clone(), edits.clone());
         Task::perform(
-            blocking(move || refresh::index_enabled(&cfg, false)),
-            move |r| Msg::Indexed(generation, r.map(searcher)),
+            blocking(move || searcher(refresh::index_enabled(&cfg, false), &cfg.libraries, &edits)),
+            move |r| Msg::Indexed(generation, r),
         )
     };
     // A first run has no saved index to compare with.
@@ -141,8 +151,10 @@ pub fn boot(core: &mut Core) -> Task<Msg> {
         sync_task(generation, move || {
             let (outcome, error) = refresh::sync_installed(&cfg);
             let changed = outcome == SyncOutcome::Downloaded;
-            let searcher = changed.then(|| Searcher::new(refresh::index_enabled(&cfg, false)));
-            (searcher, error)
+            let fresh = changed
+                .then(|| searcher(refresh::index_enabled(&cfg, false), &cfg.libraries, &edits))
+                .and_then(|h| h.take());
+            (fresh, error)
         })
     } else {
         let lang = core.language.code();
@@ -221,14 +233,13 @@ fn sync_task(
 pub fn force_sync(core: &mut Core) -> Task<Msg> {
     let generation = core.next_index_gen();
     let cfg = core.cfg.clone();
+    let edits = core.paths.edits_dir.clone();
     sync_task(generation, move || {
         let cache = sda_core::library::index_cache_path();
         refresh::force_clean_installed(&cfg, cache.as_deref());
         let (_, error) = refresh::sync_installed(&cfg);
-        (
-            Some(Searcher::new(refresh::index_enabled(&cfg, true))),
-            error,
-        )
+        let hymns = refresh::index_enabled(&cfg, true);
+        (searcher(hymns, &cfg.libraries, &edits).take(), error)
     })
 }
 
@@ -236,10 +247,70 @@ pub fn force_sync(core: &mut Core) -> Task<Msg> {
 pub fn reindex(core: &mut Core) -> Task<Msg> {
     let generation = core.next_index_gen();
     let cfg = core.cfg.clone();
+    let edits = core.paths.edits_dir.clone();
     Task::perform(
-        blocking(move || refresh::index_enabled(&cfg, false)),
-        move |r| Msg::Reindexed(generation, r.map(searcher)),
+        blocking(move || searcher(refresh::index_enabled(&cfg, false), &cfg.libraries, &edits)),
+        move |r| Msg::Reindexed(generation, r),
     )
+}
+
+/// Write the fix of `hymn` under the edits folder. `linked` is the fix
+/// the searcher shows for it.
+pub fn editor_save(
+    edits: PathBuf,
+    lib: sda_core::library::Library,
+    hymn: sda_core::model::Hymn,
+    draft: sda_core::edits::Draft,
+    linked: Option<PathBuf>,
+    strings: sda_core::i18n::Strings,
+) -> Task<Msg> {
+    Task::perform(
+        blocking(move || save_fix(&edits, &lib, &hymn, &draft, linked.as_deref(), &strings)),
+        |r| Msg::Editor(EditorMsg::Saved(r.and_then(|inner| inner))),
+    )
+}
+
+/// The blocking part of `editor_save`.
+pub fn save_fix(
+    edits: &Path,
+    lib: &sda_core::library::Library,
+    hymn: &sda_core::model::Hymn,
+    draft: &sda_core::edits::Draft,
+    linked: Option<&Path>,
+    strings: &sda_core::i18n::Strings,
+) -> Result<(), String> {
+    sda_core::edits::save(edits, lib, hymn, draft, linked)
+        .map_err(|e| crate::state::editor::save_error(strings, &e))
+}
+
+/// Delete the fix of the hymn at `hymn`. `missing` is the error when no
+/// fix was there.
+pub fn editor_reset(
+    edits: PathBuf,
+    lib: sda_core::library::Library,
+    hymn: PathBuf,
+    linked: Option<PathBuf>,
+    missing: String,
+) -> Task<Msg> {
+    Task::perform(
+        blocking(move || reset_fix(&edits, &lib, &hymn, linked.as_deref(), missing)),
+        |r| Msg::Editor(EditorMsg::ResetDone(r.and_then(|inner| inner))),
+    )
+}
+
+/// The blocking part of `editor_reset`.
+pub fn reset_fix(
+    edits: &Path,
+    lib: &sda_core::library::Library,
+    hymn: &Path,
+    linked: Option<&Path>,
+    missing: String,
+) -> Result<(), String> {
+    match sda_core::edits::reset(edits, lib, hymn, linked) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(missing),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 /// Read the hymnal catalog.

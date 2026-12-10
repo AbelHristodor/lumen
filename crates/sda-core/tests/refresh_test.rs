@@ -119,6 +119,28 @@ fn remove_and_force_clean_never_touch_a_user_folder() {
     assert!(folder.join("1.txt").is_file());
 }
 
+/// Guard: the fixes live beside the hymnals and no hymnal clean reaches them.
+#[test]
+fn remove_and_force_clean_never_touch_the_edits_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hymnals");
+    let fix = tmp.path().join("edits/ro_ic/001.txt");
+    fs::create_dir_all(fix.parent().unwrap()).unwrap();
+    fs::write(&fix, SONG).unwrap();
+    let hymnal = install(&catalog(), &info(), &dir).unwrap();
+    let cfg = Config {
+        libraries: vec![hymnal.clone()],
+        ..Config::default()
+    };
+    force_clean_installed(&cfg, Some(&tmp.path().join("index.bin")));
+    assert!(!dir.join("ro_ic").exists());
+    assert!(fix.is_file());
+    let hymnal = install(&catalog(), &info(), &dir).unwrap();
+    remove(&hymnal);
+    assert!(!dir.join("ro_ic").exists());
+    assert!(fix.is_file());
+}
+
 #[test]
 fn sync_installed_downloads_what_is_missing_and_goes_on_after_a_failure() {
     let tmp = tempfile::tempdir().unwrap();

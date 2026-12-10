@@ -5,7 +5,8 @@ use crate::msg::{BgTarget, Handoff, Msg, Tab};
 use crate::state::core::{Core, Paths};
 use crate::state::live::LiveState;
 use crate::state::{
-    self, bible, downloads, explorer, hymnals, present, program, projector, settings, themes,
+    self, bible, downloads, editor, explorer, hymnals, present, program, projector, settings,
+    themes,
 };
 use crate::{shortcuts, ui_theme, view, workers};
 use iced::widget::operation;
@@ -109,6 +110,8 @@ pub struct App {
     pub modifiers: iced::keyboard::Modifiers,
     /// The shortcut sheet is open over the current tab.
     pub show_shortcuts: bool,
+    /// The editor window, when one is open.
+    pub editor: Option<editor::EditorState>,
 }
 
 impl App {
@@ -143,6 +146,7 @@ impl App {
             now: Instant::now(),
             modifiers: iced::keyboard::Modifiers::empty(),
             show_shortcuts: false,
+            editor: None,
         };
         app.program.volume = app.core.cfg.video_volume;
         program::load(&mut app);
@@ -169,6 +173,8 @@ impl App {
             min_size: Some(Size::new(960.0, 640.0)),
             icon: window::icon::from_file_data(include_bytes!("../../../assets/icon.png"), None)
                 .ok(),
+            // A changed editor may hold the quit, see `Msg::CloseRequested`.
+            exit_on_close_request: false,
             ..window::Settings::default()
         });
         // Optimistic until the probe answers, so a working machine never
@@ -208,6 +214,12 @@ impl App {
         self.program.music = None;
         self.themes.preview.player = None;
         self.themes.preview.video = None;
+    }
+
+    /// Release the media and end Lumen with every window.
+    pub fn quit(&mut self) -> Task<Msg> {
+        self.release_media();
+        iced::exit()
     }
 
     /// An app with no window, no GPU, and the four fixture hymns indexed.
@@ -259,7 +271,9 @@ impl App {
     }
 
     pub fn title(&self, id: window::Id) -> String {
-        if self.projectors.iter().any(|(w, _)| *w == id) {
+        if let Some(e) = self.editor.as_ref().filter(|e| e.window == id) {
+            editor::title(self, e)
+        } else if self.projectors.iter().any(|(w, _)| *w == id) {
             "Lumen Projector".into()
         } else {
             "Lumen".into()
@@ -267,7 +281,9 @@ impl App {
     }
 
     pub fn view(&self, id: window::Id) -> Element<'_, Msg> {
-        if self.projectors.iter().any(|(w, _)| *w == id) {
+        if let Some(e) = self.editor.as_ref().filter(|e| e.window == id) {
+            view::editor::show(self, e)
+        } else if self.projectors.iter().any(|(w, _)| *w == id) {
             view::projector::show(self, id)
         } else if let Some(n) = projector::identify_number(self, id) {
             view::projector::identify(n)
@@ -281,19 +297,31 @@ impl App {
         view::shell::show(self)
     }
 
+    /// The editor window content. Tests render this.
+    pub fn view_editor(&self) -> Element<'_, Msg> {
+        match &self.editor {
+            Some(e) => view::editor::show(self, e),
+            None => iced::widget::Space::new().into(),
+        }
+    }
+
     pub fn subscription(&self) -> Subscription<Msg> {
         // The projector has no decorations, so a close request only comes
         // from the OS. The default `exit_on_close_request` lets Iced close
         // that window itself and `close_events` then clears our state.
-        // `listen_with` takes a plain fn, so the tab rides along through
-        // `with` and the shortcut filter runs in a non capturing closure.
+        // `listen_with` takes a plain fn, so the tab and the editor window
+        // ride along through `with` and the shortcut filter runs in a non
+        // capturing closure.
         let shortcuts = event::listen_with(|e, status, id| Some((e, status, id)))
-            .with(self.tab)
-            .filter_map(|(tab, (e, status, id))| shortcuts::filter(e, status, id, tab));
+            .with((self.tab, self.editor.as_ref().map(|e| e.window)))
+            .filter_map(|((tab, editor), (e, status, id))| {
+                shortcuts::filter(e, status, id, tab, editor)
+            });
         let mut subs = vec![
             shortcuts,
             event::listen_with(window_events),
             window::close_events().map(Msg::ProjectorClosed),
+            window::close_requests().map(Msg::CloseRequested),
         ];
         if self.live.animating() || state::program::preview_playing(self) {
             subs.push(window::frames().map(Msg::Tick));
@@ -311,15 +339,24 @@ impl App {
         ui_theme::theme()
     }
 
-    /// Swap in a searcher a worker built and refresh the hit list. `None`
-    /// when the handoff was already taken, so the status stays as it is.
-    fn install_searcher(&mut self, handoff: &Handoff<Searcher>) -> Option<usize> {
+    /// Swap in a searcher a worker built for index generation `g` and
+    /// refresh the hit list. `None` when the handoff was already taken, so
+    /// the status stays as it is.
+    fn install_searcher(&mut self, handoff: &Handoff<Searcher>, g: u64) -> Option<usize> {
         let searcher = handoff.take()?;
         let len = searcher.len();
         self.core.searcher = Some(searcher);
         present::relink_history(self);
         present::run_search(self);
         program::refresh_hymns(self);
+        // Only the fix the operator saved reaches the projector. A sync or
+        // another reindex leaves the live slides as they are.
+        if let Some((want, _)) = &self.present.live_swap
+            && g >= *want
+            && let Some((_, path)) = self.present.live_swap.take()
+        {
+            present::refresh_live(self, &path);
+        }
         Some(len)
     }
 
@@ -412,6 +449,12 @@ impl App {
                 }
                 present::go_live(self, i);
                 return present::pending_load(self);
+            }
+            Msg::EditHymn(i) => {
+                if let Some((_, hymn)) = present::selected_hymn(self) {
+                    let path = hymn.path.clone();
+                    return editor::update(self, crate::msg::EditorMsg::OpenHymn(path, i));
+                }
             }
             Msg::AddToProgram => {
                 if self.tab == Tab::Hymns
@@ -531,10 +574,24 @@ impl App {
             Msg::ProjectorPreset(i) => return projector::choose_preset(self, i),
             Msg::ProjectorClosed(id) => {
                 if id == self.operator {
-                    self.release_media();
-                    return iced::exit();
+                    return self.quit();
                 }
                 projector::closed(self, id);
+            }
+            // Only the operator and the editor windows send it. A projector
+            // keeps `exit_on_close_request` and Iced closes it itself.
+            Msg::CloseRequested(id) => {
+                if id == self.operator {
+                    if editor::holds_quit(self)
+                        && let Some(e) = &self.editor
+                    {
+                        return window::gain_focus(e.window);
+                    }
+                    return self.quit();
+                }
+                if self.editor.as_ref().is_some_and(|e| e.window == id) {
+                    return editor::update(self, crate::msg::EditorMsg::CloseAsked);
+                }
             }
             Msg::Tick(now) => {
                 self.live.tick_video();
@@ -559,9 +616,9 @@ impl App {
             Msg::Indexed(g, _) | Msg::Reindexed(g, _) if !self.core.index_current(g) => {
                 log::debug!("dropping stale index result {g} < {}", self.core.index_gen);
             }
-            Msg::Indexed(_, r) | Msg::Reindexed(_, r) => match r {
+            Msg::Indexed(g, r) | Msg::Reindexed(g, r) => match r {
                 Ok(h) => {
-                    if let Some(n) = self.install_searcher(&h) {
+                    if let Some(n) = self.install_searcher(&h, g) {
                         self.status.library = s.status_indexed_fmt.replace("{}", &n.to_string());
                         self.status.library_error = false;
                         self.status.library_detail = None;
@@ -574,11 +631,11 @@ impl App {
                     self.status.library_detail = Some(e);
                 }
             },
-            Msg::Synced(_, r) => {
+            Msg::Synced(g, r) => {
                 self.status.sync_busy = false;
                 match r {
                     Ok(Some(h)) => {
-                        if self.install_searcher(&h).is_some() {
+                        if self.install_searcher(&h, g).is_some() {
                             self.status.library = s.status_synced.clone();
                             self.status.library_error = false;
                             self.status.library_detail = None;
@@ -655,6 +712,7 @@ impl App {
                 return Task::batch([task, workers::live_video(&mut self.live, max)]);
             }
             Msg::Downloads(m) => return state::downloads::update(self, m),
+            Msg::Editor(m) => return editor::update(self, m),
             Msg::Explorer(m) => return explorer::update(self, m),
             Msg::Themes(m) => return state::themes::update(self, m),
             Msg::Settings(m) => return state::settings::update(self, m),
