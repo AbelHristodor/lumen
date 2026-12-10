@@ -774,6 +774,32 @@ fn a_right_click_on_a_thumbnail_and_the_edit_button_open_the_editor() {
 }
 
 #[test]
+fn the_edit_button_opens_the_editor_at_the_smallest_window_in_every_language() {
+    use sda_core::i18n::Language;
+    let size = iced::Size::new(960.0, 640.0);
+    for lang in [Language::En, Language::It, Language::Ro] {
+        let (_d, mut app) = text_app();
+        app.core.strings = sda_core::i18n::Strings::for_language(lang);
+        let s = app.core.strings.clone();
+        for label in [&s.go_live, &s.program_add_to] {
+            let mut ui = Simulator::with_size(iced::Settings::default(), size, app.view_operator());
+            ui.click(label.as_str()).unwrap();
+            assert!(
+                ui.into_messages().next().is_some(),
+                "{lang:?} {label} is cut"
+            );
+        }
+        let mut ui = Simulator::with_size(iced::Settings::default(), size, app.view_operator());
+        ui.click(s.edit.as_str()).unwrap();
+        let msgs: Vec<Msg> = ui.into_messages().collect();
+        for m in msgs {
+            let _ = app.update(m);
+        }
+        assert!(app.editor.is_some(), "{lang:?} Edit is cut");
+    }
+}
+
+#[test]
 fn a_right_click_never_moves_the_projector() {
     let (_d, mut app) = text_app();
     let _ = app.update(Msg::GoLive);

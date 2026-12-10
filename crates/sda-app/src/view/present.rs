@@ -267,7 +267,7 @@ fn center_panel(app: &App) -> Element<'_, Msg> {
                 preview_head(app),
                 container(preview(app, w, h)).width(Fill).center_x(Fill),
                 thumbs(app),
-                actions(app),
+                actions(app, avail.width),
             ]
             .spacing(SPACING),
         )
@@ -432,7 +432,12 @@ fn thumbs(app: &App) -> Element<'_, Msg> {
     .into()
 }
 
-fn actions(app: &App) -> Element<'_, Msg> {
+/// Below this panel width the Original toggle wraps with the buttons. It is
+/// the panel at a page of 1128, where the widest button still fits beside it.
+const ACTIONS_TOGGLE_W: f32 = 480.0;
+
+/// The buttons wrap so none is cut on a narrow page. `w` is the panel width.
+fn actions(app: &App, w: f32) -> Element<'_, Msg> {
     let s = &app.core.strings;
     let p = &app.present;
     let selected = st::selected_hymn(app).map(|(_, h)| h);
@@ -459,33 +464,44 @@ fn actions(app: &App) -> Element<'_, Msg> {
         .padding([0, 14])
         .style(ui_theme::outline_button)
         .on_press_maybe(selected.map(|_| Msg::EditHymn(p.preview_slide)));
-    let mut actions = row![go_live, add, edit]
+    let mut buttons = row![go_live, add, edit]
         .spacing(8)
         .align_y(Alignment::Center);
     if p.as_is_busy {
-        actions = actions.push(
+        buttons = buttons.push(
             container(text(&s.status_rendering).size(12))
                 .padding([4, 10])
                 .style(ui_theme::chip),
         );
     }
-    actions = actions.push(space::horizontal());
-    if let Some(hymn) = selected.filter(|h| st::as_is_available(app, h)) {
-        let on = st::as_is_on(app, hymn);
-        let toggle = toggler(on)
-            .label(s.original.as_str())
-            .size(18)
-            .text_size(14)
-            .on_toggle(|b| Msg::Present(crate::msg::PresentMsg::AsIsToggle(b)));
-        actions = actions.push(tooltip(
-            toggle,
-            container(text(&s.original_hint).size(12))
-                .padding(8)
-                .max_width(280)
-                .style(ui_theme::card),
-            tooltip::Position::Top,
-        ));
-    }
+    let toggle = selected
+        .filter(|h| st::as_is_available(app, h))
+        .map(|hymn| {
+            let on = st::as_is_on(app, hymn);
+            let toggle = toggler(on)
+                .label(s.original.as_str())
+                .size(18)
+                .text_size(14)
+                .on_toggle(|b| Msg::Present(crate::msg::PresentMsg::AsIsToggle(b)));
+            tooltip(
+                toggle,
+                container(text(&s.original_hint).size(12))
+                    .padding(8)
+                    .max_width(280)
+                    .style(ui_theme::card),
+                tooltip::Position::Top,
+            )
+            .into()
+        });
+    // A wrapping row puts a `Fill` child on a line of its own, so the toggle
+    // keeps the right edge from outside the wrap.
+    let actions: Element<'_, Msg> = match toggle {
+        Some(t) if w >= ACTIONS_TOGGLE_W => row![buttons.width(Fill).wrap().vertical_spacing(4), t]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .into(),
+        t => buttons.extend(t).wrap().vertical_spacing(4).into(),
+    };
     let mut col = column![actions].spacing(4);
     if let Some(err) = &p.as_is_error {
         let danger = ui_theme::theme().palette().danger;
