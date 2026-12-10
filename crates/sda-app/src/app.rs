@@ -112,6 +112,8 @@ pub struct App {
     pub show_shortcuts: bool,
     /// The editor window, when one is open.
     pub editor: Option<editor::EditorState>,
+    /// `quit` ran. No new background worker starts after it.
+    quitting: bool,
 }
 
 impl App {
@@ -147,6 +149,7 @@ impl App {
             modifiers: iced::keyboard::Modifiers::empty(),
             show_shortcuts: false,
             editor: None,
+            quitting: false,
         };
         app.program.volume = app.core.cfg.video_volume;
         program::load(&mut app);
@@ -218,6 +221,7 @@ impl App {
 
     /// Release the media and end Lumen with every window.
     pub fn quit(&mut self) -> Task<Msg> {
+        self.quitting = true;
         self.release_media();
         iced::exit()
     }
@@ -392,8 +396,13 @@ impl App {
         present::follow_live(self);
         // After every message, so a video that starts on any path pauses the music.
         program::one_sound(self);
-        // A text point or its end can change the shown background on any path.
-        let background = workers::background(BgTarget::Live, &mut self.live);
+        // A text point or its end can change the shown background on any
+        // path. A quit released the media and must not start an ffmpeg child.
+        let background = if self.quitting {
+            Task::none()
+        } else {
+            workers::background(BgTarget::Live, &mut self.live)
+        };
         Task::batch([task, explorer::resume(self), background])
     }
 

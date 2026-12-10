@@ -986,3 +986,28 @@ fn the_live_pane_shows_the_blank_chip_while_blank() {
     let _ = app.update(Msg::LiveBlank);
     assert!(program_at(&app, 1280.0, 800.0).find(chip()).is_ok());
 }
+
+#[test]
+fn a_quit_starts_no_new_video_background() {
+    use sda_app::msg::{BackgroundAsset, BgTarget};
+    use sda_core::theme::{Background, Theme};
+    use sda_render::FrameSource;
+    let mut app = app();
+    let theme = Theme {
+        background: Background::Video {
+            path: "/tmp/bg.mp4".into(),
+        },
+        ..Theme::default()
+    };
+    app.live.set_theme(theme.clone());
+    let _ = app.update(Msg::BackgroundReady(
+        BgTarget::Live,
+        theme.background,
+        Ok(BackgroundAsset::Video(FrameSource::new((16, 9)))),
+    ));
+    assert!(app.live.video.is_some());
+    let _ = app.update(Msg::CloseRequested(app.operator));
+    assert!(app.live.video.is_none(), "the quit released the decoder");
+    // Pending means no worker was started for it, so no ffmpeg child.
+    assert!(app.live.background_pending(), "a new decoder was started");
+}
