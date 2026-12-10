@@ -21,6 +21,14 @@
 - The explorer tiles show a picture of each photo, video and slide file.
 - Only LibreOffice draws the first page of a slide file in the explorer. Browsing never opens PowerPoint.
 - The explorer opens the last folder again at the next start.
+- Fix the text of a hymn on your own computer. Right click a slide in the Hymns tab or click Edit.
+- The editor opens in its own window on the chosen slide. It has one box per slide and a row of buttons for Romanian or Italian letters.
+- Keys typed in the editor never move the projector.
+- A saved fix shows at once. A live hymn changes on the same slide with no transition. A hymn live with Original on keeps its pages.
+- A fixed hymn shows a pencil in the list and an Edited tag. Search finds the fixed words.
+- A fix stays when the hymnal updates or syncs again. Reset brings back the hymnal text.
+- Closing the editor or the main window with unsaved text asks first.
+- The Go Live, Add to program and Edit buttons wrap so each one shows at the smallest window.
 
 ## v2.5.0
 

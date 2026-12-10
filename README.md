@@ -49,6 +49,8 @@ search box. Type `plecati`, press Enter, and *Plecaţi-vă* is on the wall.
   PowerPoint or LibreOffice on the computer. Lumen remembers the choice for
   each hymn.
 - The last 50 hymns you opened stay in a history list.
+- Fix a typo in a hymn on your own computer. The fix stays when the hymnal
+  updates.
 
 ### Bible verses
 
@@ -188,6 +190,29 @@ focus.
 | Cmd/Ctrl+O | projector on or off |
 | Cmd/Ctrl+K | focus search |
 | Cmd/Ctrl+/ | show every shortcut |
+
+## Fixing a hymn text
+
+Right click a slide in the Hymns tab, or click **Edit**. An editor window
+opens on that slide. It has one box per slide. A Romanian or Italian hymnal
+gets a row of buttons for its letters. Press Cmd/Ctrl+S to save. Escape
+closes the editor and asks first when you changed something. Keys you type
+there never move the projector.
+
+A saved fix shows everywhere at once, also on the projector when the hymn is
+live. The hymn gets a pencil in the list and an Edited tag. Search finds the
+new words. **Reset** in the editor brings back the hymnal text.
+
+The fix is a text file in the `edits` folder of the app data folder. The
+hymnal files stay as they are, so a hymnal update keeps your fix. Some
+limits:
+
+- A hymn with chords cannot be fixed. The fix would drop them.
+- A fixed `.pptx` hymn turns into plain text with the look of your theme.
+  Original still shows the file.
+- A `.pptx` whose title slide has two lines cannot be saved.
+- When a hymnal update renames a hymn file, the fix follows it only when
+  the number and the title stay the same.
 
 ## Song files
 
