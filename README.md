@@ -86,6 +86,7 @@ search box. Type `plecati`, press Enter, and *Plecaţi-vă* is on the wall.
   is or shows the theme background. Its player sits in the Live strip on
   every tab.
 - A point whose file is gone shows a warning. Point it at the new file.
+- Type a notice as a text slide with bold and color words.
 - Save a YouTube video to a folder in Settings. Paste the link and pick a
   quality. Then add it to the program.
 
@@ -217,6 +218,25 @@ your fix unused. The hymn then shows the new hymnal text. Some limits:
   the number and the title stay the same.
 - On macOS Cmd+Q quits Lumen at once. It does not ask about unsaved text in
   the editor. Close the window with its button to be asked first.
+
+## Text slides
+
+A text slide shows a notice or any words you type. Type a title in the add
+box of the Program tab and pick **New text slide**. An editor window opens.
+It has a box for the title and a box for the text. Select a few words and
+press **Bold** or pick a color. Press Cmd/Ctrl+B for bold. The title shows
+larger and in bold. Long lines wrap on the screen.
+
+Pick what shows behind the words: the live theme, another theme or a
+picture. The next point shows under your active theme again. Press
+**Add to program** to save. Edit or a right click on the row opens it again.
+A save while the slide is live changes the projector at once.
+
+A slide whose picture or theme is gone warns on its row. It still goes live
+on the live theme. **Locate** under the Preview picks a new picture.
+
+The boxes have no undo. A text slide is one slide. It has no font choice
+and no text position.
 
 ## Song files
 

@@ -127,7 +127,8 @@ The app stays thin.
 - **`crates/sda-core`**: no UI, no GPU, unit tested. Modules: `asis`, `bible`
   with `names` and `reference`, `deck`, `downloader`, `edits`, `fit`, `fold`,
   `history`, `hymnal`, `i18n`, `index`, `library`, `media`, `model`,
-  `overrides`, `pptx`, `present`, `program`, `refresh`, `resolve`, `search`, `songtxt`,
+  `overrides`, `pptx`, `present`, `program`, `refresh`, `resolve`, `richtext`,
+  `search`, `songtxt`,
   `store`, `sync`, `theme`, `update`.
 - **`crates/sda-render`**: wgpu scene renderer, tested headless with golden
   PNGs. Modules: `background`, `composite`, `fonts`, `headless`, `layer`,
@@ -258,7 +259,8 @@ cost nothing.
 - A slide is resolved by `sda_core::resolve` from a `Theme` plus a
   `SlideContent`. `SlideContent` is `Styled` for parsed hymns, text songs
   and pptx, `Verses` for Bible verses, `Bitmap` for as-is pages, `Image`
-  for a picture of the program, or `Video` for a video file. Theme properties are `Prop<T>`.
+  for a picture of the program, `Video` for a video file, or `Text` for a
+  text point. Theme properties are `Prop<T>`.
   `Set` wins, `Inherit` takes the pptx value when the file has one, and the
   fallback otherwise.
 - A preset is a name plus a list of saved screens. A saved screen is a
@@ -277,6 +279,16 @@ cost nothing.
 - `LiveState` holds the `Presentation`, the theme, the outgoing slide, and the
   transition clock. The Live strip and the projector both build their `Scene`
   from it.
+- `LiveState.own` is the theme of a live text point. It wins over `theme`
+  while set. `shown_theme` gives `own`, else `theme`, and every drawing
+  place and the background worker read it. `LiveState.look` keeps the
+  `Look` of the live text point apart from its row. So a removed or
+  cleared live text point still follows a change of the active theme
+  through `program::restyle_live`. `go`, `go_deck` and `stop` drop both,
+  so the background cuts hard. `set_own` keeps the video decoder of the
+  active theme running under a picture. `video_for` names the background
+  the decoder belongs to. The next hymn then shows its video with no black
+  frame. A text point whose own theme has a video swaps the decoder.
 - The projector is one Iced window per output display with no decorations.
   `App.projectors` lists each window id and its display index.
   `state/projector.rs` holds `outputs`, `retarget`, `choose_display`,
@@ -308,9 +320,9 @@ cost nothing.
   `ThemesMsg::PickerHsv`. The picker keeps the alpha the field had. Escape
   or a click outside closes it.
 - The Program tab runs a service from one saved list. A program is a named
-  ordered list of points. A point is a hymn, a Bible selection or a file:
-  an image, a video, a pptx or a sound. `sda_core::program` holds the saved
-  model: `Program`, `Point` and `Screen`. Each program is one JSON file in
+  ordered list of points. A point is a hymn, a Bible selection, a file or a
+  text slide. A file is an image, a video, a pptx or a sound. `sda_core::program` holds the saved
+  model: `Program`, `Point`, `Screen` and `Look`. Each program is one JSON file in
   the `programs` dir, named by its id and written only by `program::save`.
   A file that does not parse is skipped and left on disk. There is always
   one program. `Config.program` names the open one.
@@ -343,6 +355,10 @@ cost nothing.
   hymns, up to five verses whose text holds the query, then up to three
   files of the download folder. A hymn of the current hymnal comes first.
   Verse text needs three letters and a query that is not a reference.
+  `AddHit::NewText` comes last after a divider when there are other
+  results. With no match the no match card offers it. A blank query
+  offers nothing. Its pick opens the text editor with the trimmed query
+  as title.
   Bible results use the main version. Typing opens the results. Escape
   closes them or the no match card and keeps the text, a second Escape
   clears it. Up or Down
@@ -386,6 +402,28 @@ cost nothing.
   cannot go live and has a Locate button. Locate on a file opens the file
   dialog. Locate on a hymn or Bible point sets `AddBox.replace` and the
   pick replaces the point in place.
+- A text point is `Point::Text` with a title, a body and a `Look`. Title
+  and body are `richtext::Block`: the text plus spans of bold and color.
+  Offsets count characters, not bytes. Spans never overlap, are sorted, are
+  never empty and never reach past the text. `Block::retext` moves them
+  around a typed change. `Block.text` and `spans` have a serde default, so
+  a block with no text field loads as empty. `load_all` repairs the spans
+  of a hand edited file.
+- `refresh_texts` gives a text point one `SlideContent::Text` slide, or
+  none while title and body are blank. A point with no slide cannot go
+  live. It runs on load, a program switch, an add, Undo, a theme list
+  change and a save of the editor. `resolve` makes the title the first
+  line, bold and `TEXT_TITLE_SCALE` times the body. A span wins over the
+  bold and the color of the theme. Font, shadow, outline and opacity
+  come from the theme. Long lines wrap under the `VERSE_MAX_PT` cap and a
+  typed line break is kept.
+- `Look` is `LiveTheme`, `Theme` by name or `Picture` over the live
+  theme. `look_theme` gives the theme to draw under. `Config.active_theme`
+  never changes because of a text point. A picture that is gone warns on
+  the row with `picture_missing_row`. A named theme that was deleted warns
+  with `theme_missing_row`. Both still go live on the live theme. Locate
+  for a missing picture sits in the action row under the Preview, not on
+  the row. It takes only a file whose kind is Image.
 - A sound point has no slide. Selecting it loads nothing. Go Live opens it
   in the one music slot, `ProgramState.music`, and plays it. Its `Screen`
   says what the projector shows meanwhile: `Black`, `Keep` or `Theme`.
@@ -493,6 +531,9 @@ cost nothing.
   leaves the live slides as they are. With Original on a save or a reset
   never swaps the live slides, loaded pages or not. A hymn whose slide
   count changed is not swapped either.
+- `EditorState` holds `Content::Hymn` or `Content::Text`. `EditorState::hymn` and
+  `text` read them. Every `text_editor` uses `box_keys`, so a Cmd key
+  types no letter. The title box also drops Enter.
 - Known limit: on macOS Cmd+Q quits Lumen at once. It never asks about
   unsaved text in the editor. The default menu of winit 0.30 binds Quit to
   `terminate:`. No close request reaches the app. iced_winit 0.14 does not
@@ -500,6 +541,28 @@ cost nothing.
   fix it in code.
 - A fixed hymn shows a pencil in its search row and the Edited tag in the
   Preview head and in the editor header.
+
+### Text slide editor
+
+- New text slide in the add box, Edit, or a right click on a text row or
+  on its Preview opens the text editor in the editor window. A double
+  click stays Go Live. The window is 860 by 620.
+- The left column has the title box, a row with Bold, six colors and
+  Plain, the letters row of the app language and the body box. A format
+  button acts on the selection of the box with the cursor, or the whole
+  box with no selection. `editor::selection` turns the byte columns of
+  Iced into character offsets. A highlighter draws bold and color in the
+  boxes.
+- The right column has the Preview under `look_theme` and the Background
+  choice: Live theme, Theme or Picture.
+- Save of a new slide adds it after the selected row. Save of an existing
+  slide goes through `program::set_text`. When the point is live, Save
+  swaps its slide on the projector in place with no transition and gives
+  it its new look. A point that is not live leaves the projector alone.
+- `check_gone` runs after every update. Once the point left the deck the
+  editor says so and Save is off.
+- Known limits: no undo in the boxes, one slide per text point, no font
+  choice and no text position.
 
 ### Keyboard
 
@@ -518,7 +581,8 @@ there and never reaches the table, so nothing typed in the editor moves
 the projector. Modifier changes and left releases of that window are
 dropped too. `editor_key` gives the editor its own keys, focused box or
 not: Escape cancels, Tab and Shift+Tab move between the boxes,
-Cmd/Ctrl+S saves and Cmd/Ctrl+W closes.
+Cmd/Ctrl+S saves, Cmd/Ctrl+W closes and Cmd/Ctrl+B sets bold in a text
+slide.
 
 | Key | Action |
 |---|---|
@@ -863,7 +927,16 @@ dragging selects a range. A press that is canceled never presents. `shortcuts::f
   covers the editor window: the key wall, the close questions of both
   windows, the letters row, save and reset, the live swap and the Edit
   button at the smallest window. `edits_test.rs` in the core covers the
-  fix files, the overlay and the relink. The simulator does
+  fix files, the overlay and the relink. `program_text_test.rs` covers the
+  text point: its row and slide, the save, the look of a picture or a
+  theme, the warnings, the fallback and the restyle on a theme change.
+  `editor_text_test.rs` covers the text editor: the spans under typing,
+  the selection offsets, the format buttons, Save in place and live, the
+  gone point, Cmd/Ctrl+B, the right click and Locate. `richtext_test.rs`
+  in the core covers the spans. `resolve_test.rs` and `program_test.rs`
+  cover the resolve and the file of a text point. The goldens
+  `text_slide_title_bold_and_color` and `text_slide_long_line_wraps` cover
+  the drawing. The simulator does
   not see the text of a pick list and the Hymnals button is an icon, so
   those tests find them by container id.
 

@@ -29,6 +29,13 @@
 - A fix stays when the hymnal updates or syncs again. A fix is not used when an update changes the number of slides of the hymn. Reset brings back the hymnal text.
 - Closing the editor or the main window with unsaved text asks first.
 - The Go Live, Add to program and Edit buttons wrap so each one shows at the smallest window.
+- A program can hold a text slide. Type a title in the add box and pick New text slide.
+- The text slide editor has a title box and a body box. Bold and six colors work on the selected words.
+- A text slide shows under the live theme, under a theme you pick or over a picture. The next point shows under the active theme again.
+- Saving a live text slide changes the projector in place.
+- A text slide whose picture or theme is gone warns on its row and still goes live on the live theme. Locate picks a new picture.
+- An older Lumen skips a program file that holds a text slide.
+- Known limits: the boxes have no undo. A text slide is one slide. It has no font choice and no text position.
 
 ## v2.5.0
 
