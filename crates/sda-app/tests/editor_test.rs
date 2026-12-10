@@ -1026,3 +1026,40 @@ fn a_save_of_a_hymn_gone_from_the_index_says_so_in_the_app_language() {
         Some(app.core.strings.editor_not_indexed.as_str())
     );
 }
+
+#[test]
+fn a_close_while_saving_asks_nothing_and_discard_waits() {
+    let (_d, mut app) = opened();
+    type_in_box(&mut app, 0, "x");
+    let _ = app.update(ed(EditorMsg::Save));
+    for msg in [EditorMsg::CloseAsked, EditorMsg::Cancel] {
+        let _ = app.update(ed(msg));
+        assert!(app.editor.as_ref().unwrap().ask.is_none());
+    }
+    // Save and close from the question keeps the question up while saving.
+    let (_d, mut app) = opened();
+    type_in_box(&mut app, 0, "x");
+    let _ = app.update(ed(EditorMsg::CloseAsked));
+    let _ = app.update(ed(EditorMsg::SaveAndClose));
+    assert!(app.editor.as_ref().unwrap().saving);
+    let s = app.core.strings.clone();
+    let mut ui = Simulator::new(app.view_editor());
+    let _ = ui.click(s.editor_discard.as_str());
+    assert!(
+        ui.into_messages()
+            .all(|m| !matches!(m, Msg::Editor(EditorMsg::Discard)))
+    );
+    let _ = app.update(ed(EditorMsg::Discard));
+    assert!(app.editor.is_some(), "the save is still running");
+}
+
+#[test]
+fn a_save_that_lands_after_the_editor_is_gone_still_reindexes() {
+    let (_d, mut app) = opened();
+    type_in_box(&mut app, 0, "x");
+    let _ = app.update(ed(EditorMsg::Save));
+    app.editor = None;
+    let before = app.core.index_gen;
+    let _ = app.update(ed(EditorMsg::Saved(Ok(()))));
+    assert!(app.core.index_gen > before, "a reindex started");
+}

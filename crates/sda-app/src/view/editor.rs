@@ -292,7 +292,7 @@ fn ask_close<'a>(app: &'a App, e: &'a EditorState, question: &'a str) -> Element
         button(text(&s.editor_discard).size(13))
             .padding([6, 12])
             .style(ui_theme::danger_ghost_button)
-            .on_press(ed(EditorMsg::Discard)),
+            .on_press_maybe((!e.saving).then_some(ed(EditorMsg::Discard))),
         button(text(&s.editor_save_close).size(13).font(ui_theme::BOLD))
             .padding([6, 12])
             .style(ui_theme::accent_button)

@@ -111,9 +111,11 @@ pub fn holds_quit(app: &mut App) -> bool {
     }
 }
 
-/// Close a clean editor. A changed one asks first.
+/// Close a clean editor. A changed one asks first. A running save is
+/// never cut off.
 fn ask_close(app: &mut App) -> Task<Msg> {
     match &mut app.editor {
+        Some(e) if e.saving => Task::none(),
         Some(e) if dirty(e) => {
             e.ask = Some(Ask::Close);
             Task::none()
@@ -156,6 +158,7 @@ pub fn update(app: &mut App, msg: EditorMsg) -> Task<Msg> {
                 e.ask = None;
             }
         }
+        EditorMsg::Discard if app.editor.as_ref().is_some_and(|e| e.saving) => {}
         EditorMsg::Discard => return close(app),
         // The question stays so a worked save closes through `close` and
         // quits after `Ask::Quit`. A failed save keeps the editor open.
@@ -290,7 +293,11 @@ fn reset(app: &mut App) -> Task<Msg> {
 /// in the top bar and reindexes so the fix shows everywhere.
 fn done(app: &mut App, r: Result<(), String>, toast: &str) -> Task<Msg> {
     let Some(e) = &mut app.editor else {
-        return Task::none();
+        // The fix is on disk, so it must show even with no editor left.
+        return match r {
+            Ok(()) => workers::reindex(&mut app.core),
+            Err(_) => Task::none(),
+        };
     };
     e.saving = false;
     if let Err(err) = r {
