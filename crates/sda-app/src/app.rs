@@ -173,6 +173,8 @@ impl App {
             min_size: Some(Size::new(960.0, 640.0)),
             icon: window::icon::from_file_data(include_bytes!("../../../assets/icon.png"), None)
                 .ok(),
+            // A changed editor may hold the quit, see `Msg::CloseRequested`.
+            exit_on_close_request: false,
             ..window::Settings::default()
         });
         // Optimistic until the probe answers, so a working machine never
@@ -212,6 +214,12 @@ impl App {
         self.program.music = None;
         self.themes.preview.player = None;
         self.themes.preview.video = None;
+    }
+
+    /// Release the media and end Lumen with every window.
+    pub fn quit(&mut self) -> Task<Msg> {
+        self.release_media();
+        iced::exit()
     }
 
     /// An app with no window, no GPU, and the four fixture hymns indexed.
@@ -305,6 +313,7 @@ impl App {
             shortcuts,
             event::listen_with(window_events),
             window::close_events().map(Msg::ProjectorClosed),
+            window::close_requests().map(Msg::CloseRequested),
         ];
         if self.live.animating() || state::program::preview_playing(self) {
             subs.push(window::frames().map(Msg::Tick));
@@ -542,10 +551,24 @@ impl App {
             Msg::ProjectorPreset(i) => return projector::choose_preset(self, i),
             Msg::ProjectorClosed(id) => {
                 if id == self.operator {
-                    self.release_media();
-                    return iced::exit();
+                    return self.quit();
                 }
                 projector::closed(self, id);
+            }
+            // Only the operator and the editor windows send it. A projector
+            // keeps `exit_on_close_request` and Iced closes it itself.
+            Msg::CloseRequested(id) => {
+                if id == self.operator {
+                    if editor::holds_quit(self)
+                        && let Some(e) = &self.editor
+                    {
+                        return window::gain_focus(e.window);
+                    }
+                    return self.quit();
+                }
+                if self.editor.as_ref().is_some_and(|e| e.window == id) {
+                    return editor::update(self, crate::msg::EditorMsg::CloseAsked);
+                }
             }
             Msg::Tick(now) => {
                 self.live.tick_video();

@@ -146,6 +146,8 @@ pub enum Msg {
     /// Make the output preset at this index active.
     ProjectorPreset(usize),
     ProjectorClosed(window::Id),
+    /// The close button of a window that has `exit_on_close_request` off.
+    CloseRequested(window::Id),
     Tick(Instant),
     /// The index generation the worker was started with, then its result.
     /// A result below `core.index_gen` lost to a newer start and is dropped.

@@ -55,11 +55,38 @@ pub fn title(app: &App, e: &EditorState) -> String {
 
 /// The operator window was asked to close. True when the editor took the
 /// question and the app must not quit.
-///
-/// Task 4 completes it with the close rules. Until then the app quits as
-/// today.
-pub fn holds_quit(_app: &mut App) -> bool {
-    false
+pub fn holds_quit(app: &mut App) -> bool {
+    match &mut app.editor {
+        Some(e) if dirty(e) => {
+            e.ask = Some(Ask::Quit);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Close a clean editor. A changed one asks first.
+fn ask_close(app: &mut App) -> Task<Msg> {
+    match &mut app.editor {
+        Some(e) if dirty(e) => {
+            e.ask = Some(Ask::Close);
+            Task::none()
+        }
+        Some(_) => close(app),
+        None => Task::none(),
+    }
+}
+
+/// Drop the editor and its window. After `Ask::Quit` Lumen quits too.
+/// A worked save ends here as well.
+pub fn close(app: &mut App) -> Task<Msg> {
+    let Some(e) = app.editor.take() else {
+        return Task::none();
+    };
+    if matches!(e.ask, Some(Ask::Quit)) {
+        return app.quit();
+    }
+    window::close(e.window)
 }
 
 pub fn update(app: &mut App, msg: EditorMsg) -> Task<Msg> {
@@ -73,16 +100,21 @@ pub fn update(app: &mut App, msg: EditorMsg) -> Task<Msg> {
                 e.focus = i;
             }
         }
+        EditorMsg::CloseAsked | EditorMsg::Cancel => return ask_close(app),
+        EditorMsg::Keep => {
+            if let Some(e) = &mut app.editor {
+                e.ask = None;
+            }
+        }
+        EditorMsg::Discard => return close(app),
+        // The question stays so a worked save closes through `close` and
+        // quits after `Ask::Quit`. A failed save keeps the editor open.
+        EditorMsg::SaveAndClose => return update(app, EditorMsg::Save),
         // Later tasks own these.
         EditorMsg::Letter(_)
         | EditorMsg::Focus(_)
         | EditorMsg::Save
         | EditorMsg::Saved(_)
-        | EditorMsg::Cancel
-        | EditorMsg::CloseAsked
-        | EditorMsg::Keep
-        | EditorMsg::Discard
-        | EditorMsg::SaveAndClose
         | EditorMsg::ResetAsk
         | EditorMsg::Reset
         | EditorMsg::ResetDone(_) => {}

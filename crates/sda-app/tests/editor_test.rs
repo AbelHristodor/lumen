@@ -2,7 +2,7 @@ use iced::keyboard::key::Named;
 use iced::widget::text_editor;
 use iced::{Event, event, keyboard, mouse, window};
 use sda_app::msg::{BibleMsg, EditorMsg, ProgramMsg};
-use sda_app::state::editor;
+use sda_app::state::editor::{self, Ask};
 use sda_app::{App, Msg, Tab, shortcuts};
 use sda_core::edits;
 use sda_core::library::Library;
@@ -361,4 +361,70 @@ fn a_hymn_with_chords_opens_no_editor() {
         app.status.notice.as_deref(),
         Some(app.core.strings.editor_lossy.as_str())
     );
+}
+
+#[test]
+fn closing_a_clean_editor_closes_it() {
+    let (_d, mut app) = opened();
+    let _ = app.update(ed(EditorMsg::CloseAsked));
+    assert!(app.editor.is_none());
+}
+
+#[test]
+fn closing_a_changed_editor_asks_and_keep_goes_back() {
+    let (_d, mut app) = opened();
+    type_in_box(&mut app, 0, "x");
+    for msg in [EditorMsg::CloseAsked, EditorMsg::Cancel] {
+        let _ = app.update(ed(msg));
+        assert!(matches!(app.editor.as_ref().unwrap().ask, Some(Ask::Close)));
+        let _ = app.update(ed(EditorMsg::Keep));
+        let e = app.editor.as_ref().unwrap();
+        assert!(e.ask.is_none() && editor::dirty(e));
+    }
+}
+
+#[test]
+fn discard_closes_the_editor_and_writes_nothing() {
+    let (_d, mut app) = opened();
+    type_in_box(&mut app, 0, "x");
+    let _ = app.update(ed(EditorMsg::CloseAsked));
+    let _ = app.update(ed(EditorMsg::Discard));
+    assert!(app.editor.is_none());
+    assert!(
+        !app.core.paths.edits_dir.exists()
+            || std::fs::read_dir(&app.core.paths.edits_dir)
+                .unwrap()
+                .next()
+                .is_none()
+    );
+}
+
+#[test]
+fn closing_the_main_window_with_a_changed_editor_does_not_quit() {
+    let (_d, mut app) = opened();
+    type_in_box(&mut app, 0, "x");
+    assert!(editor::holds_quit(&mut app));
+    assert!(matches!(app.editor.as_ref().unwrap().ask, Some(Ask::Quit)));
+    let _ = app.update(ed(EditorMsg::Keep));
+    assert!(app.editor.as_ref().unwrap().ask.is_none());
+}
+
+#[test]
+fn closing_the_main_window_with_a_clean_editor_or_none_quits_as_today() {
+    let (_d, mut app) = opened();
+    assert!(!editor::holds_quit(&mut app));
+    let mut app = App::for_test();
+    assert!(!editor::holds_quit(&mut app));
+}
+
+#[test]
+fn a_close_request_of_each_window_reaches_the_editor() {
+    let (_d, mut app) = opened();
+    type_in_box(&mut app, 0, "x");
+    let _ = app.update(Msg::CloseRequested(app.operator));
+    assert!(matches!(app.editor.as_ref().unwrap().ask, Some(Ask::Quit)));
+    let (_d, mut app) = opened();
+    let id = app.editor.as_ref().unwrap().window;
+    let _ = app.update(Msg::CloseRequested(id));
+    assert!(app.editor.is_none());
 }
