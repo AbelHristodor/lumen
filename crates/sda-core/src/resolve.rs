@@ -383,9 +383,11 @@ fn stacked_runs(theme: &Theme, verses: &[(u32, String)]) -> Vec<Vec<ResolvedRun>
 }
 
 /// The lines of a block, one per typed line. A span bold or color wins over
-/// the theme. `title` makes every run bold and the line larger.
+/// the theme. `title` makes every run bold and the line larger. A text
+/// slide is always centered.
 fn block_lines(text: &TextStyle, block: &Block, title: bool) -> Vec<ResolvedLine> {
     let empty = || ResolvedLine {
+        align: HAlign::Center,
         scale: if title { TEXT_TITLE_SCALE } else { 1.0 },
         runs: Vec::new(),
         ..plain_line(text, plain_run(text, String::new()))

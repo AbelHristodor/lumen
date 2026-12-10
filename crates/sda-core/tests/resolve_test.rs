@@ -91,12 +91,14 @@ fn set_overrides_pptx() {
 
 #[test]
 fn bitmap_resolves_to_none_and_footer_passes_through() {
-    assert!(resolve(
-        &Theme::default(),
-        &SlideContent::Bitmap("/a.png".into()),
-        None
-    )
-    .is_none());
+    assert!(
+        resolve(
+            &Theme::default(),
+            &SlideContent::Bitmap("/a.png".into()),
+            None
+        )
+        .is_none()
+    );
     let r = resolve(
         &Theme::default(),
         &slide(None, None, None),
@@ -663,4 +665,19 @@ fn a_span_on_a_romanian_word_covers_that_word() {
         .map(|x| x.text.as_str())
         .collect();
     assert_eq!(bold, ["ținem"]);
+}
+
+#[test]
+fn a_text_slide_is_centered_under_a_theme_set_to_left() {
+    let mut theme = bundled::all(std::path::Path::new("/photos")).remove(0);
+    theme.text.h_align = Prop::Set(HAlign::Left);
+    let body = Block {
+        text: "unu\ndoi".into(),
+        spans: vec![],
+    };
+    let r = resolve(&theme, &text_slide("Anunț", body), None).unwrap();
+    assert_eq!(lines(&r).len(), 3);
+    for l in lines(&r) {
+        assert_eq!(l.align, HAlign::Center);
+    }
 }
