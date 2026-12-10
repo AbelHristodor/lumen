@@ -1063,3 +1063,23 @@ fn a_save_that_lands_after_the_editor_is_gone_still_reindexes() {
     let _ = app.update(ed(EditorMsg::Saved(Ok(()))));
     assert!(app.core.index_gen > before, "a reindex started");
 }
+
+#[test]
+fn a_plain_reindex_leaves_the_live_hymn_as_it_is() {
+    let (d, mut app) = text_app();
+    let _ = app.update(Msg::GoLiveAt(1));
+    let before = app.live.present.slides.clone();
+    std::fs::write(
+        d.path().join("700.txt"),
+        "Title: Har\n\n[Verse 1]\nHar nou\n\n[Chorus]\nSlavă\n",
+    )
+    .unwrap();
+    reindex_now(&mut app);
+    let s = app.core.searcher.as_ref().unwrap();
+    let h = s.hymn_at(&selected_path(&app)).unwrap();
+    assert!(
+        h.slides[1].plain_text().starts_with("Har nou"),
+        "the index has the new text"
+    );
+    assert_eq!(app.live.present.slides, before);
+}

@@ -46,6 +46,9 @@ pub struct PresentState {
     pub as_is_error: Option<String>,
     /// The History card asks before it clears.
     pub history_clear: bool,
+    /// The reindex a save or a reset of the editor started and its hymn.
+    /// Only that searcher or a newer one swaps the live slides.
+    pub live_swap: Option<(u64, PathBuf)>,
     /// A bitmap load `go_live` could not start itself. `pending_load`
     /// turns it into a task.
     pending: Option<(PathBuf, Vec<PathBuf>)>,
@@ -67,6 +70,7 @@ impl Default for PresentState {
             as_is_busy: false,
             as_is_error: None,
             history_clear: false,
+            live_swap: None,
             pending: None,
             resolved: Mutex::new(HashMap::new()),
             samples: Mutex::new(HashMap::new()),
@@ -385,13 +389,16 @@ pub fn record_hymn(app: &mut App, hymn: &Hymn) {
     app.core.save_history();
 }
 
-/// Swap the live styled slides of a hymn for the ones of the searcher, at
-/// the same slide and with no transition. Original pages stay as they are,
-/// and so does a hymn whose slide count changed.
-pub fn refresh_live(app: &mut App) {
+/// Swap the live styled slides of the hymn at `saved` for the ones of the
+/// searcher, at the same slide and with no transition. Original pages stay
+/// as they are, and so does a hymn whose slide count changed.
+pub fn refresh_live(app: &mut App, saved: &Path) {
     let Source::Hymn(path) = &app.live.present.source else {
         return;
     };
+    if path != saved {
+        return;
+    }
     let Some(hymn) = app.core.searcher.as_ref().and_then(|s| s.hymn_at(path)) else {
         return;
     };

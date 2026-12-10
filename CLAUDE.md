@@ -485,11 +485,13 @@ cost nothing.
   the smallest window in every language. Below `ACTIONS_TOGGLE_W` the
   Original toggle wraps with the buttons.
 - A worked save or reset closes the editor, shows a chip in the top bar
-  and runs `workers::reindex`. When the new searcher lands,
-  `present::refresh_live` swaps the live styled slides of that hymn at the
-  same slide with no transition. A hymn live with Original on keeps its
-  pages. A save or a reset never swaps its live slides, loaded pages or
-  not. A hymn whose slide count changed is not swapped either.
+  and runs `workers::reindex`. It keeps that index generation and the
+  hymn in `PresentState.live_swap`. When that searcher or a newer one
+  lands, `present::refresh_live` swaps the live styled slides of that hymn
+  at the same slide with no transition. Every other reindex and every sync
+  leaves the live slides as they are. With Original on a save or a reset
+  never swaps the live slides, loaded pages or not. A hymn whose slide
+  count changed is not swapped either.
 - A fixed hymn shows a pencil in its search row and the Edited tag in the
   Preview head and in the editor header.
 

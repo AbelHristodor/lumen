@@ -339,16 +339,24 @@ impl App {
         ui_theme::theme()
     }
 
-    /// Swap in a searcher a worker built and refresh the hit list. `None`
-    /// when the handoff was already taken, so the status stays as it is.
-    fn install_searcher(&mut self, handoff: &Handoff<Searcher>) -> Option<usize> {
+    /// Swap in a searcher a worker built for index generation `g` and
+    /// refresh the hit list. `None` when the handoff was already taken, so
+    /// the status stays as it is.
+    fn install_searcher(&mut self, handoff: &Handoff<Searcher>, g: u64) -> Option<usize> {
         let searcher = handoff.take()?;
         let len = searcher.len();
         self.core.searcher = Some(searcher);
         present::relink_history(self);
         present::run_search(self);
         program::refresh_hymns(self);
-        present::refresh_live(self);
+        // Only the fix the operator saved reaches the projector. A sync or
+        // another reindex leaves the live slides as they are.
+        if let Some((want, _)) = &self.present.live_swap
+            && g >= *want
+            && let Some((_, path)) = self.present.live_swap.take()
+        {
+            present::refresh_live(self, &path);
+        }
         Some(len)
     }
 
@@ -608,9 +616,9 @@ impl App {
             Msg::Indexed(g, _) | Msg::Reindexed(g, _) if !self.core.index_current(g) => {
                 log::debug!("dropping stale index result {g} < {}", self.core.index_gen);
             }
-            Msg::Indexed(_, r) | Msg::Reindexed(_, r) => match r {
+            Msg::Indexed(g, r) | Msg::Reindexed(g, r) => match r {
                 Ok(h) => {
-                    if let Some(n) = self.install_searcher(&h) {
+                    if let Some(n) = self.install_searcher(&h, g) {
                         self.status.library = s.status_indexed_fmt.replace("{}", &n.to_string());
                         self.status.library_error = false;
                         self.status.library_detail = None;
@@ -623,11 +631,11 @@ impl App {
                     self.status.library_detail = Some(e);
                 }
             },
-            Msg::Synced(_, r) => {
+            Msg::Synced(g, r) => {
                 self.status.sync_busy = false;
                 match r {
                     Ok(Some(h)) => {
-                        if self.install_searcher(&h).is_some() {
+                        if self.install_searcher(&h, g).is_some() {
                             self.status.library = s.status_synced.clone();
                             self.status.library_error = false;
                             self.status.library_detail = None;

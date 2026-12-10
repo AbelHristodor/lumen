@@ -314,6 +314,7 @@ fn done(app: &mut App, r: Result<(), String>, toast: &str) -> Task<Msg> {
         .and_then(|s| s.hymn_at(&e.hymn))
         .map(|h| h.number.clone().unwrap_or_else(|| h.title.clone()))
         .unwrap_or_default();
+    let hymn = e.hymn.clone();
     let chip = program::show_toast(
         app,
         program::ToastKind::Added,
@@ -321,6 +322,7 @@ fn done(app: &mut App, r: Result<(), String>, toast: &str) -> Task<Msg> {
         program::ADDED_TOAST_SECS,
     );
     let reindex = workers::reindex(&mut app.core);
+    app.present.live_swap = Some((app.core.index_gen, hymn));
     Task::batch([chip, reindex, close(app)])
 }
 
