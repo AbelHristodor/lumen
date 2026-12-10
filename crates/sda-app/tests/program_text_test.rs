@@ -185,19 +185,32 @@ fn a_text_point_with_a_named_theme_shows_under_it() {
 #[test]
 fn the_point_after_a_text_point_shows_under_the_active_theme_again() {
     let d = tempfile::tempdir().unwrap();
-    let mut app = with(vec![
-        text_point(
-            "A",
-            "",
-            Look::Picture {
-                path: picture(d.path()),
-            },
-        ),
-        text_point("B", "", Look::LiveTheme),
-    ]);
+    let mut app = with(vec![text_point(
+        "A",
+        "",
+        Look::Picture {
+            path: picture(d.path()),
+        },
+    )]);
+    let hymn = {
+        let s = app.core.searcher.as_ref().unwrap();
+        let path = (0..s.len())
+            .map(|i| s.entry(i).unwrap().path.clone())
+            .next()
+            .unwrap();
+        program::hymn_point(s.hymn_at(&path).unwrap())
+    };
+    let _ = app.update(v(ProgramMsg::AddPoint(hymn)));
     let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    assert!(app.live.own.is_some(), "the picture look is live");
     let _ = app.update(v(ProgramMsg::NextPoint));
+    assert_eq!(app.live.present.point, Some(app.program.deck.items()[1].id));
     assert!(app.live.own.is_none());
+    assert_eq!(
+        app.live.shown_theme().background,
+        app.live.theme.background,
+        "the hymn shows on the background of the active theme"
+    );
     let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
     let _ = app.update(Msg::Search("150".into()));
     let _ = app.update(Msg::GoLive);
@@ -325,4 +338,31 @@ fn a_cleared_program_still_restyles_its_live_text_point() {
     activate_theme(&mut app, &other);
     assert_eq!(app.live.shown_theme().background, Background::Image(pic));
     assert_eq!(app.live.shown_theme().text, app.live.theme.text);
+}
+
+#[test]
+fn an_edit_of_the_named_theme_of_a_live_text_point_shows_at_once() {
+    use sda_app::msg::themes::DraftEdit;
+    use sda_core::theme::{Prop, Rgba};
+    let mut app = with(vec![]);
+    let _ = app.update(Msg::Themes(ThemesMsg::New));
+    let name = app.themes.draft.name.clone();
+    let _ = app.update(v(ProgramMsg::AddPoint(text_point(
+        "A",
+        "",
+        Look::Theme { name: name.clone() },
+    ))));
+    let _ = app.update(v(ProgramMsg::GoLiveAt(0)));
+    assert_eq!(app.live.shown_theme().name, name);
+    let red = Rgba::new(255, 0, 0, 255);
+    let _ = app.update(Msg::Themes(ThemesMsg::Draft(DraftEdit::ColorInherit(
+        false,
+    ))));
+    let _ = app.update(Msg::Themes(ThemesMsg::Draft(DraftEdit::Color(red))));
+    let _ = app.update(Msg::Themes(ThemesMsg::Save));
+    assert_eq!(
+        app.core.theme_named(&name).unwrap().text.color,
+        Prop::Set(red)
+    );
+    assert_eq!(app.live.shown_theme().text.color, Prop::Set(red));
 }
