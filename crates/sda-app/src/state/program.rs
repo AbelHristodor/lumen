@@ -446,6 +446,7 @@ fn point_title(point: &Point) -> String {
             &point_reference(*book, *chapter, verses),
             super::bible::version_language(version),
         ),
+        Point::Text { .. } => point.text_title().unwrap_or_default().to_string(),
     }
 }
 
@@ -840,6 +841,8 @@ pub fn kind_word(s: &sda_core::i18n::Strings, point: &Point) -> String {
             Kind::Audio => s.program_kind_sound.clone(),
             Kind::Pptx => s.program_kind_pptx.clone(),
         },
+        // Task 4 gives it its word.
+        Point::Text { .. } => String::new(),
     }
 }
 

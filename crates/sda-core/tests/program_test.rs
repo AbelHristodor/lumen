@@ -1,5 +1,6 @@
 use sda_core::media::Kind;
-use sda_core::program::{self, Point, Program, Screen};
+use sda_core::program::{self, Look, Point, Program, Screen};
+use sda_core::richtext::Block;
 use serde_json::json;
 
 #[test]
@@ -111,4 +112,77 @@ fn an_old_config_loads_with_no_open_program() {
     cfg.program = Some("p1".into());
     let back = sda_core::library::Config::from_toml(&cfg.to_toml().unwrap()).unwrap();
     assert_eq!(back.program.as_deref(), Some("p1"));
+}
+
+#[test]
+fn a_text_point_survives_a_save_and_a_load() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut body = Block {
+        text: "Ora 10\nSala mare".into(),
+        spans: vec![],
+    };
+    body.set_bold(0..6, true);
+    let p = Point::Text {
+        title: Block {
+            text: "Anunț".into(),
+            spans: vec![],
+        },
+        body,
+        look: Look::Picture {
+            path: "/p/a.jpg".into(),
+        },
+    };
+    let prog = Program {
+        id: "a".into(),
+        name: "A".into(),
+        points: vec![p.clone()],
+    };
+    program::save(dir.path(), &prog).unwrap();
+    let back = program::load_all(dir.path());
+    assert_eq!(back[0].points, [p]);
+}
+
+#[test]
+fn a_text_point_in_a_file_reads_with_defaults_and_repaired_spans() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("a.json"),
+        r#"{"name":"A","points":[
+            {"type":"text","title":{"text":"T"},"extra":1},
+            {"type":"text","body":{"text":"abc","spans":[{"start":1,"end":50,"bold":true}]}}
+        ]}"#,
+    )
+    .unwrap();
+    let back = program::load_all(dir.path());
+    assert_eq!(back.len(), 1);
+    match &back[0].points[0] {
+        Point::Text { title, body, look } => {
+            assert_eq!(title.text, "T");
+            assert!(body.is_empty());
+            assert_eq!(*look, Look::LiveTheme);
+        }
+        other => panic!("{other:?}"),
+    }
+    match &back[0].points[1] {
+        Point::Text { body, .. } => {
+            assert_eq!((body.spans[0].start, body.spans[0].end), (1, 3))
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn the_title_of_a_text_point_falls_back_to_its_first_body_line() {
+    assert_eq!(Point::text("Anunț").text_title(), Some("Anunț"));
+    let p = Point::Text {
+        title: Block::default(),
+        body: Block {
+            text: "Prima linie\nA doua".into(),
+            spans: vec![],
+        },
+        look: Look::LiveTheme,
+    };
+    assert_eq!(p.text_title(), Some("Prima linie"));
+    assert_eq!(Point::text("").text_title(), None);
+    assert!(Point::text("x").path().is_none());
 }

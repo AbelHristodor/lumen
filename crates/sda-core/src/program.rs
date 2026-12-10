@@ -2,6 +2,7 @@
 //! One JSON file per program in the `programs` folder, named by its id.
 
 use crate::media::Kind;
+use crate::richtext::Block;
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -14,6 +15,19 @@ pub enum Screen {
     Black,
     Keep,
     Theme,
+}
+
+/// What a text point shows behind its words.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Look {
+    /// The theme that is live.
+    #[default]
+    LiveTheme,
+    /// A theme by name.
+    Theme { name: String },
+    /// The live theme over this picture.
+    Picture { path: PathBuf },
 }
 
 /// One step of the service.
@@ -39,6 +53,15 @@ pub enum Point {
         #[serde(default)]
         screen: Screen,
     },
+    /// One slide of typed text.
+    Text {
+        #[serde(default)]
+        title: Block,
+        #[serde(default)]
+        body: Block,
+        #[serde(default)]
+        look: Look,
+    },
 }
 
 impl Point {
@@ -50,11 +73,32 @@ impl Point {
         }
     }
 
+    pub fn text(title: &str) -> Point {
+        Point::Text {
+            title: Block {
+                text: title.into(),
+                spans: vec![],
+            },
+            body: Block::default(),
+            look: Look::default(),
+        }
+    }
+
     pub fn path(&self) -> Option<&Path> {
         match self {
             Point::Hymn { path, .. } | Point::File { path, .. } => Some(path),
-            Point::Bible { .. } => None,
+            Point::Bible { .. } | Point::Text { .. } => None,
         }
+    }
+
+    /// The title, else the first line of the body, else `None`.
+    pub fn text_title(&self) -> Option<&str> {
+        let Point::Text { title, body, .. } = self else {
+            return None;
+        };
+        [title.text.as_str(), body.text.lines().next().unwrap_or("")]
+            .into_iter()
+            .find(|t| !t.trim().is_empty())
     }
 
     pub fn kind(&self) -> Option<Kind> {
@@ -99,6 +143,13 @@ pub fn load_all(dir: &Path) -> Vec<Program> {
         match parsed {
             Ok(mut p) => {
                 p.id = id.to_string();
+                // A hand edited or older file may hold spans past the text.
+                for point in &mut p.points {
+                    if let Point::Text { title, body, .. } = point {
+                        title.normalize();
+                        body.normalize();
+                    }
+                }
                 list.push(p);
             }
             Err(e) => log::warn!("skip program {}: {e}", path.display()),

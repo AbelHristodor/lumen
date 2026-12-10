@@ -630,6 +630,7 @@ fn kind_icon(point: &Point) -> Icon {
         Point::Hymn { .. } => Icon::Music,
         Point::Bible { .. } => Icon::BookOpen,
         Point::File { kind, .. } => file_icon(*kind),
+        Point::Text { .. } => Icon::Pencil,
     }
 }
 
@@ -639,6 +640,8 @@ fn missing_why<'a>(s: &'a Strings, point: &Point) -> &'a str {
         Point::File { .. } => &s.program_missing,
         Point::Hymn { .. } => &s.program_missing_hymn,
         Point::Bible { .. } => &s.program_missing_version,
+        // A text point is never missing.
+        Point::Text { .. } => "",
     }
 }
 
@@ -1233,6 +1236,7 @@ fn second_line(app: &App, item: &Item) -> String {
             }
             Kind::Pptx => vec![pages_label(s, item.slides.len())],
         },
+        Point::Text { .. } => vec![],
     };
     std::iter::once(program::kind_word(s, &item.point))
         .chain(facts.into_iter().flatten())
