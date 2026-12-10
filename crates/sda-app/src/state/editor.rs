@@ -210,16 +210,19 @@ pub fn update(app: &mut App, msg: EditorMsg) -> Task<Msg> {
     Task::none()
 }
 
-/// The hymn of the editor and its library, as the workers need them.
-fn source(app: &App, path: &Path) -> Option<(Hymn, Library)> {
-    let hymn = app.core.searcher.as_ref()?.hymn_at(path)?;
+/// The hymn of the editor, its library and the fix it shows, as the
+/// workers need them.
+fn source(app: &App, path: &Path) -> Option<(Hymn, Library, Option<PathBuf>)> {
+    let searcher = app.core.searcher.as_ref()?;
+    let hymn = searcher.hymn_at(path)?;
     let lib = app
         .core
         .cfg
         .libraries
         .iter()
         .find(|l| l.name == hymn.library)?;
-    Some((hymn.clone(), lib.clone()))
+    let linked = searcher.fix_of(path).map(Path::to_path_buf);
+    Some((hymn.clone(), lib.clone(), linked))
 }
 
 fn save(app: &mut App) -> Task<Msg> {
@@ -234,7 +237,7 @@ fn save(app: &mut App) -> Task<Msg> {
     let Some(e) = &mut app.editor else {
         return Task::none();
     };
-    let Some((hymn, lib)) = found else {
+    let Some((hymn, lib, linked)) = found else {
         e.error = Some(format!("{} is not indexed", e.hymn.display()));
         return Task::none();
     };
@@ -245,7 +248,7 @@ fn save(app: &mut App) -> Task<Msg> {
     }
     e.saving = true;
     e.error = None;
-    workers::editor_save(edits_dir, lib, hymn, e.draft.clone())
+    workers::editor_save(edits_dir, lib, hymn, e.draft.clone(), linked)
 }
 
 fn reset(app: &mut App) -> Task<Msg> {
@@ -257,17 +260,18 @@ fn reset(app: &mut App) -> Task<Msg> {
     }
     let found = source(app, &e.hymn);
     let edits_dir = app.core.paths.edits_dir.clone();
+    let missing = app.core.strings.editor_no_fix.clone();
     let Some(e) = &mut app.editor else {
         return Task::none();
     };
     e.ask = None;
-    let Some((_, lib)) = found else {
+    let Some((_, lib, linked)) = found else {
         e.error = Some(format!("{} is not indexed", e.hymn.display()));
         return Task::none();
     };
     e.saving = true;
     e.error = None;
-    workers::editor_reset(edits_dir, lib, e.hymn.clone())
+    workers::editor_reset(edits_dir, lib, e.hymn.clone(), linked, missing)
 }
 
 /// A save or a reset landed. A worked one closes the editor, shows `toast`
@@ -326,7 +330,12 @@ fn open_hymn(app: &mut App, path: &Path, slide: usize) -> Task<Msg> {
         log::warn!("edit: no library {} for {}", hymn.library, path.display());
         return Task::none();
     };
-    let draft = match edits::load(&app.core.paths.edits_dir, lib, hymn) {
+    let draft = match edits::load(
+        &app.core.paths.edits_dir,
+        lib,
+        hymn,
+        app.core.searcher.as_ref().and_then(|s| s.fix_of(path)),
+    ) {
         Ok(d) => d,
         Err(e) => {
             log::warn!("edit: loading {} failed: {e:#}", path.display());

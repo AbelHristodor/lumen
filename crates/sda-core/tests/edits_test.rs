@@ -4,7 +4,7 @@ use sda_core::model::Hymn;
 use sda_core::refresh;
 use sda_core::search::Searcher;
 use sda_core::songtxt;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 fn fixture(name: &str) -> PathBuf {
@@ -45,7 +45,7 @@ fn song_lib() -> (tempfile::TempDir, Library, Hymn) {
 #[test]
 fn a_draft_has_one_box_per_lyric_slide_with_its_label() {
     let (d, l, h) = song_lib();
-    let draft = edits::load(&d.path().join("edits"), &l, &h).unwrap();
+    let draft = edits::load(&d.path().join("edits"), &l, &h, None).unwrap();
     let b = edits::boxes(&draft);
     assert_eq!(b.len(), 3);
     assert_eq!(
@@ -67,11 +67,11 @@ fn a_draft_has_one_box_per_lyric_slide_with_its_label() {
 fn a_saved_fix_reads_back_with_the_same_slides_and_the_new_text() {
     let (d, l, h) = song_lib();
     let edits = d.path().join("edits");
-    let mut draft = edits::load(&edits, &l, &h).unwrap();
+    let mut draft = edits::load(&edits, &l, &h, None).unwrap();
     let mut texts: Vec<String> = edits::boxes(&draft).into_iter().map(|b| b.text).collect();
     texts[0] = "Cerul spune\n\nSlava Ta\n".into();
     edits::apply(&mut draft, &texts).unwrap();
-    edits::save(&edits, &l, &h, &draft).unwrap();
+    edits::save(&edits, &l, &h, &draft, None).unwrap();
     let fix = edits::fix_path(&edits, &l, &h.path).unwrap();
     assert_eq!(fix, edits.join("ro_x").join("150 Cerul.txt"));
     let back = songtxt::extract(&fix).unwrap();
@@ -82,7 +82,7 @@ fn a_saved_fix_reads_back_with_the_same_slides_and_the_new_text() {
         "the empty line is dropped"
     );
     assert_eq!(back.slides[1].label.as_deref(), Some("Strofa 1"));
-    let again = edits::load(&edits, &l, &h).unwrap();
+    let again = edits::load(&edits, &l, &h, None).unwrap();
     assert_eq!(edits::boxes(&again)[0].text, "Cerul spune\nSlava Ta");
 }
 
@@ -91,16 +91,16 @@ fn a_save_never_touches_the_source_file() {
     let (d, l, h) = song_lib();
     let before = std::fs::read(&h.path).unwrap();
     let edits = d.path().join("edits");
-    let mut draft = edits::load(&edits, &l, &h).unwrap();
+    let mut draft = edits::load(&edits, &l, &h, None).unwrap();
     edits::apply(&mut draft, &["a".into(), "b".into(), "c".into()]).unwrap();
-    edits::save(&edits, &l, &h, &draft).unwrap();
+    edits::save(&edits, &l, &h, &draft, None).unwrap();
     assert_eq!(std::fs::read(&h.path).unwrap(), before);
 }
 
 #[test]
 fn an_empty_box_is_refused() {
     let (d, l, h) = song_lib();
-    let mut draft = edits::load(&d.path().join("edits"), &l, &h).unwrap();
+    let mut draft = edits::load(&d.path().join("edits"), &l, &h, None).unwrap();
     let err = edits::apply(&mut draft, &["a".into(), " \n ".into(), "c".into()]).unwrap_err();
     assert_eq!(err, SaveError::Empty(2));
 }
@@ -110,13 +110,13 @@ fn a_line_that_reads_as_structure_is_refused_and_nothing_is_written() {
     for bad in ["[Refren]", "Refren:", "x2", "Title: x", "Number: 3"] {
         let (d, l, h) = song_lib();
         let edits = d.path().join("edits");
-        let mut draft = edits::load(&edits, &l, &h).unwrap();
+        let mut draft = edits::load(&edits, &l, &h, None).unwrap();
         edits::apply(
             &mut draft,
             &[format!("Cerul\n{bad}"), "b".into(), "c".into()],
         )
         .unwrap();
-        let err = edits::save(&edits, &l, &h, &draft).unwrap_err();
+        let err = edits::save(&edits, &l, &h, &draft, None).unwrap_err();
         assert_eq!(err, SaveError::Structure(1), "{bad}");
         assert!(
             !edits.exists() || edits::fix_path(&edits, &l, &h.path).is_none_or(|p| !p.exists()),
@@ -135,19 +135,19 @@ fn a_pptx_hymn_saves_as_a_text_song_with_the_same_slide_count() {
         let l = lib(&dir, None);
         let h = sda_core::index::refresh_index(&dir, "L", &[]).remove(0);
         let edits = d.path().join("edits");
-        let draft = edits::load(&edits, &l, &h).unwrap();
+        let draft = edits::load(&edits, &l, &h, None).unwrap();
         let fix = edits::fix_path(&edits, &l, &h.path).unwrap();
         assert!(fix.starts_with(edits.join(edits::key(&l))), "{name}");
         assert_eq!(fix.extension().unwrap(), "txt", "{name}");
         if name == "664b.pptx" {
             // Its first slide splits the title over two lines. A text song
             // only makes a one line title slide, so it cannot round trip.
-            let err = edits::save(&edits, &l, &h, &draft).unwrap_err();
+            let err = edits::save(&edits, &l, &h, &draft, None).unwrap_err();
             assert_eq!(err, SaveError::Structure(0), "{name}");
             assert!(!fix.exists(), "{name}");
             continue;
         }
-        edits::save(&edits, &l, &h, &draft).unwrap();
+        edits::save(&edits, &l, &h, &draft, None).unwrap();
         let back = songtxt::extract(&fix).unwrap();
         assert_eq!(back.slides.len(), h.slides.len(), "{name}");
         for (a, b) in back.slides.iter().zip(&h.slides) {
@@ -218,10 +218,10 @@ fn a_unix_folder_keeps_its_case_and_drops_a_trailing_slash() {
 fn reset_deletes_the_fix_and_says_if_there_was_one() {
     let (d, l, h) = song_lib();
     let edits = d.path().join("edits");
-    assert!(!edits::reset(&edits, &l, &h.path).unwrap());
-    let draft = edits::load(&edits, &l, &h).unwrap();
-    edits::save(&edits, &l, &h, &draft).unwrap();
-    assert!(edits::reset(&edits, &l, &h.path).unwrap());
+    assert!(!edits::reset(&edits, &l, &h.path, None).unwrap());
+    let draft = edits::load(&edits, &l, &h, None).unwrap();
+    edits::save(&edits, &l, &h, &draft, None).unwrap();
+    assert!(edits::reset(&edits, &l, &h.path, None).unwrap());
     assert!(!edits::fix_path(&edits, &l, &h.path).unwrap().exists());
 }
 
@@ -229,15 +229,15 @@ fn reset_deletes_the_fix_and_says_if_there_was_one() {
 fn romanian_letters_and_the_apostrophe_survive_a_save_and_a_load() {
     let (d, l, h) = song_lib();
     let edits = d.path().join("edits");
-    let mut draft = edits::load(&edits, &l, &h).unwrap();
+    let mut draft = edits::load(&edits, &l, &h, None).unwrap();
     let texts = [
         "Văd cerul, şi ţara, și țara\nÎnălţăm ’nainte-I".to_string(),
         "ÂÎȘȚĂ âîșță".into(),
         "Veniţi ’nainte".into(),
     ];
     edits::apply(&mut draft, &texts).unwrap();
-    edits::save(&edits, &l, &h, &draft).unwrap();
-    let again = edits::load(&edits, &l, &h).unwrap();
+    edits::save(&edits, &l, &h, &draft, None).unwrap();
+    let again = edits::load(&edits, &l, &h, None).unwrap();
     let back: Vec<String> = edits::boxes(&again).into_iter().map(|b| b.text).collect();
     assert_eq!(back, texts);
 }
@@ -276,8 +276,8 @@ fn chords_do_not_survive_a_save_so_the_hymn_is_lossy() {
         "Title: Slava\n\n[Verse]\n[G]Slavă [D/F#]Ție\n[Em]Doam[C]ne\n",
     );
     let edits = d.path().join("edits");
-    let draft = edits::load(&edits, &l, &h).unwrap();
-    edits::save(&edits, &l, &h, &draft).unwrap();
+    let draft = edits::load(&edits, &l, &h, None).unwrap();
+    edits::save(&edits, &l, &h, &draft, None).unwrap();
     let fix = std::fs::read_to_string(edits::fix_path(&edits, &l, &h.path).unwrap()).unwrap();
     assert!(fix.contains("Slavă Ție"), "{fix}");
     assert!(!fix.contains("[G]"), "the writer drops chords: {fix}");
@@ -287,7 +287,7 @@ fn chords_do_not_survive_a_save_so_the_hymn_is_lossy() {
 }
 
 /// Index `l` the way the app does and overlay the fixes.
-fn indexed(l: &Library, edits: &Path, cache: &Path) -> (Vec<Hymn>, HashSet<PathBuf>) {
+fn indexed(l: &Library, edits: &Path, cache: &Path) -> (Vec<Hymn>, HashMap<PathBuf, PathBuf>) {
     let cfg = Config {
         libraries: vec![l.clone()],
         ..Config::default()
@@ -298,11 +298,11 @@ fn indexed(l: &Library, edits: &Path, cache: &Path) -> (Vec<Hymn>, HashSet<PathB
 }
 
 fn fix_first_box(edits_dir: &Path, l: &Library, h: &Hymn, text: &str) {
-    let mut draft = edits::load(edits_dir, l, h).unwrap();
+    let mut draft = edits::load(edits_dir, l, h, None).unwrap();
     let mut texts: Vec<String> = edits::boxes(&draft).into_iter().map(|b| b.text).collect();
     texts[0] = text.into();
     edits::apply(&mut draft, &texts).unwrap();
-    edits::save(edits_dir, l, h, &draft).unwrap();
+    edits::save(edits_dir, l, h, &draft, None).unwrap();
 }
 
 #[test]
@@ -315,7 +315,7 @@ fn a_fix_with_another_slide_count_is_not_loaded() {
     std::fs::write(&h.path, src).unwrap();
     let (hymns, edited) = indexed(&l, &edits_dir, &d.path().join("fresh.bin"));
     assert!(edited.is_empty(), "the overlay skips the stale fix");
-    let draft = edits::load(&edits_dir, &l, &hymns[0]).unwrap();
+    let draft = edits::load(&edits_dir, &l, &hymns[0], None).unwrap();
     let texts: Vec<String> = edits::boxes(&draft).into_iter().map(|b| b.text).collect();
     assert_eq!(
         texts,
@@ -333,10 +333,10 @@ fn a_fix_with_another_slide_count_is_not_loaded() {
 fn a_changed_title_or_number_in_the_draft_never_reaches_the_fix() {
     let (d, l, h) = song_lib();
     let edits_dir = d.path().join("edits");
-    let mut draft = edits::load(&edits_dir, &l, &h).unwrap();
+    let mut draft = edits::load(&edits_dir, &l, &h, None).unwrap();
     draft.song.number = Some("999".into());
     draft.song.title = "Altul".into();
-    edits::save(&edits_dir, &l, &h, &draft).unwrap();
+    edits::save(&edits_dir, &l, &h, &draft, None).unwrap();
     let back = songtxt::extract(&edits::fix_path(&edits_dir, &l, &h.path).unwrap()).unwrap();
     assert_eq!(back.number, h.number);
     assert_eq!(back.title, h.title);
@@ -346,7 +346,7 @@ fn a_changed_title_or_number_in_the_draft_never_reaches_the_fix() {
 fn save_and_load(d: &tempfile::TempDir, l: &Library, h: &Hymn) -> Vec<String> {
     let edits_dir = d.path().join("edits");
     fix_first_box(&edits_dir, l, h, "Cerul spune");
-    let draft = edits::load(&edits_dir, l, h).unwrap();
+    let draft = edits::load(&edits_dir, l, h, None).unwrap();
     edits::boxes(&draft).into_iter().map(|b| b.text).collect()
 }
 
@@ -384,7 +384,7 @@ fn a_fix_replaces_the_slides_and_keeps_the_source_path() {
     assert_eq!(hymns[0].slides[1].plain_text(), "Cerul spune");
     assert_eq!(hymns[0].path, h.path);
     assert_eq!(hymns[0].slides.len(), h.slides.len());
-    assert!(edited.contains(&h.path));
+    assert!(edited.contains_key(&h.path));
 }
 
 #[test]
@@ -393,7 +393,7 @@ fn reset_after_a_reindex_brings_the_hymnal_text_back() {
     let (edits_dir, cache) = (d.path().join("edits"), d.path().join("index.bin"));
     fix_first_box(&edits_dir, &l, &h, "Cerul spune");
     let _ = indexed(&l, &edits_dir, &cache);
-    edits::reset(&edits_dir, &l, &h.path).unwrap();
+    edits::reset(&edits_dir, &l, &h.path, None).unwrap();
     let (hymns, edited) = indexed(&l, &edits_dir, &cache);
     assert_eq!(hymns[0].slides[1].plain_text(), "Ceurl spune\nSlava Ta");
     assert!(edited.is_empty());
@@ -427,7 +427,7 @@ fn a_fix_follows_a_renamed_file_by_number_and_title() {
     let (hymns, edited) = indexed(&l, &edits_dir, &cache);
     assert_eq!(hymns[0].path, moved);
     assert_eq!(hymns[0].slides[1].plain_text(), "Cerul spune");
-    assert!(edited.contains(&moved));
+    assert!(edited.contains_key(&moved));
 }
 
 /// `extract` takes a missing title from the file name or the first line.
@@ -619,14 +619,14 @@ fn every_real_hymn_saves_unchanged() {
             if edits::lossy(&h) {
                 note(3, &h, String::new());
             }
-            let draft = match edits::load(&edits, &l, &h) {
+            let draft = match edits::load(&edits, &l, &h, None) {
                 Ok(d) => d,
                 Err(e) => {
                     note(2, &h, format!("load: {e:#}"));
                     continue;
                 }
             };
-            match edits::save(&edits, &l, &h, &draft) {
+            match edits::save(&edits, &l, &h, &draft, None) {
                 Ok(()) => {
                     let back =
                         songtxt::extract(&edits::fix_path(&edits, &l, &h.path).unwrap()).unwrap();
@@ -701,7 +701,7 @@ fn real_hymnals_show_only_the_fixed_hymns() {
     for l in &libraries {
         for h in base.iter().filter(|h| h.library == l.name) {
             let word = format!("Qzxfix{}", fixed.len());
-            let Ok(mut draft) = edits::load(&edits_dir, l, h) else {
+            let Ok(mut draft) = edits::load(&edits_dir, l, h, None) else {
                 continue;
             };
             let mut texts: Vec<String> = edits::boxes(&draft).into_iter().map(|b| b.text).collect();
@@ -710,7 +710,7 @@ fn real_hymnals_show_only_the_fixed_hymns() {
             }
             texts[0] = format!("{word} {}", texts[0]);
             if edits::apply(&mut draft, &texts).is_ok()
-                && edits::save(&edits_dir, l, h, &draft).is_ok()
+                && edits::save(&edits_dir, l, h, &draft, None).is_ok()
             {
                 fixed.push((h.path.clone(), word));
                 break;
@@ -720,7 +720,7 @@ fn real_hymnals_show_only_the_fixed_hymns() {
     assert_eq!(fixed.len(), libraries.len(), "one fix per hymnal");
     let (hymns, edited, t_all) = timed(&edits_dir);
     let want: HashSet<PathBuf> = fixed.iter().map(|(p, _)| p.clone()).collect();
-    assert_eq!(edited, want);
+    assert_eq!(edited.keys().cloned().collect::<HashSet<_>>(), want);
     let paths = |v: &[Hymn]| v.iter().map(|h| h.path.clone()).collect::<Vec<_>>();
     assert_eq!(paths(&hymns), paths(&base));
     let changed: HashSet<PathBuf> = hymns
@@ -747,7 +747,7 @@ fn real_hymnals_show_only_the_fixed_hymns() {
             .iter()
             .find(|l| path.starts_with(&l.path))
             .unwrap();
-        edits::reset(&edits_dir, l, path).unwrap();
+        edits::reset(&edits_dir, l, path, None).unwrap();
     }
     let (_, two, t_two) = timed(&edits_dir);
     assert_eq!(two.len(), 2);

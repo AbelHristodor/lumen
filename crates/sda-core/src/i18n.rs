@@ -428,6 +428,7 @@ pub struct Strings {
     pub restored_toast_fmt: String,
     pub slide_fmt: String,
     pub editor_lossy: String,
+    pub editor_no_fix: String,
 }
 
 impl Strings {
@@ -805,6 +806,7 @@ impl Strings {
             &self.restored_toast_fmt,
             &self.slide_fmt,
             &self.editor_lossy,
+            &self.editor_no_fix,
         ]
     }
 
@@ -1173,6 +1175,7 @@ impl Strings {
             restored_toast_fmt: "Restored {}".into(),
             slide_fmt: "Slide {}".into(),
             editor_lossy: "This hymn has chords. A fix would drop them.".into(),
+            editor_no_fix: "No saved fix was found.".into(),
         }
     }
 
@@ -1541,6 +1544,7 @@ impl Strings {
             restored_toast_fmt: "Ripristinato {}".into(),
             slide_fmt: "Diapositiva {}".into(),
             editor_lossy: "Questo inno ha degli accordi. Una correzione li toglierebbe.".into(),
+            editor_no_fix: "Nessuna correzione salvata trovata.".into(),
         }
     }
 
@@ -1909,6 +1913,7 @@ impl Strings {
             restored_toast_fmt: "Restaurat {}".into(),
             slide_fmt: "Diapozitivul {}".into(),
             editor_lossy: "Acest imn are acorduri. O corectură le-ar pierde.".into(),
+            editor_no_fix: "Nu s-a găsit nicio corectură salvată.".into(),
         }
     }
 }

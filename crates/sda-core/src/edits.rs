@@ -86,10 +86,24 @@ pub fn fix_path(edits: &Path, lib: &Library, hymn: &Path) -> Option<PathBuf> {
     Some(edits.join(key(lib)).join(rel).with_extension("txt"))
 }
 
+/// The fix file of `hymn`: `linked` when the overlay linked one, else its
+/// own place.
+fn fix_file(edits: &Path, lib: &Library, hymn: &Path, linked: Option<&Path>) -> Option<PathBuf> {
+    linked
+        .map(Path::to_path_buf)
+        .or_else(|| fix_path(edits, lib, hymn))
+}
+
 /// The draft of `hymn`: from its fix when one exists and fits the hymn,
-/// else from its source.
-pub fn load(edits: &Path, lib: &Library, hymn: &Hymn) -> anyhow::Result<Draft> {
-    let fix = fix_path(edits, lib, &hymn.path)
+/// else from its source. `linked` is the fix the overlay used, see
+/// `overlay`.
+pub fn load(
+    edits: &Path,
+    lib: &Library,
+    hymn: &Hymn,
+    linked: Option<&Path>,
+) -> anyhow::Result<Draft> {
+    let fix = fix_file(edits, lib, &hymn.path, linked)
         .filter(|p| p.exists())
         .filter(|p| read_fix(p).is_some_and(|song| fits(p, &song, hymn)));
     let text_source = fix.as_deref().or(is_txt(&hymn.path).then_some(&*hymn.path));
@@ -158,7 +172,14 @@ pub fn apply(draft: &mut Draft, texts: &[String]) -> Result<(), SaveError> {
 }
 
 /// Check by reading back, then write through a temp file and a rename.
-pub fn save(edits: &Path, lib: &Library, hymn: &Hymn, draft: &Draft) -> Result<(), SaveError> {
+/// A `linked` fix in another place is deleted after, so one fix is left.
+pub fn save(
+    edits: &Path,
+    lib: &Library,
+    hymn: &Hymn,
+    draft: &Draft,
+    linked: Option<&Path>,
+) -> Result<(), SaveError> {
     let path = fix_path(edits, lib, &hymn.path)
         .ok_or_else(|| SaveError::Io(format!("{} is not in its library", hymn.path.display())))?;
     let boxes = boxes(draft);
@@ -205,14 +226,31 @@ pub fn save(edits: &Path, lib: &Library, hymn: &Hymn, draft: &Draft) -> Result<(
     if let Some(i) = (0..count).find(|&i| want.get(i) != got.get(i)) {
         return Err(SaveError::Structure(i.min(want.len().saturating_sub(1))));
     }
-    crate::store::text_save(&path, &text).map_err(|e| SaveError::Io(format!("{e:#}")))
+    crate::store::text_save(&path, &text).map_err(|e| SaveError::Io(format!("{e:#}")))?;
+    match linked.filter(|old| *old != path) {
+        Some(old) => remove(old)
+            .map(|_| ())
+            .map_err(|e| SaveError::Io(format!("{}: {e}", old.display()))),
+        None => Ok(()),
+    }
 }
 
-/// Delete the fix. True when one existed.
-pub fn reset(edits: &Path, lib: &Library, hymn: &Path) -> std::io::Result<bool> {
-    let Some(path) = fix_path(edits, lib, hymn) else {
-        return Ok(false);
-    };
+/// Delete the fix, the `linked` one when the overlay linked one. True when
+/// one existed.
+pub fn reset(
+    edits: &Path,
+    lib: &Library,
+    hymn: &Path,
+    linked: Option<&Path>,
+) -> std::io::Result<bool> {
+    match fix_file(edits, lib, hymn, linked) {
+        Some(path) => remove(&path),
+        None => Ok(false),
+    }
+}
+
+/// Delete `path`. True when it existed.
+fn remove(path: &Path) -> std::io::Result<bool> {
     match std::fs::remove_file(path) {
         Ok(()) => Ok(true),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
@@ -220,11 +258,16 @@ pub fn reset(edits: &Path, lib: &Library, hymn: &Path) -> std::io::Result<bool> 
     }
 }
 
-/// Put the fixes over the slides of `hymns` and give the source paths of
-/// the hymns that got one. Run it after the index cache is written, so a
-/// Reset brings the hymnal text back.
-pub fn overlay(hymns: &mut [Hymn], libraries: &[Library], edits: &Path) -> HashSet<PathBuf> {
-    let mut edited = HashSet::new();
+/// Put the fixes over the slides of `hymns`. Gives the source path of each
+/// hymn that got one with the fix file it got, which is not its own place
+/// after a relink. Run it after the index cache is written, so a Reset
+/// brings the hymnal text back.
+pub fn overlay(
+    hymns: &mut [Hymn],
+    libraries: &[Library],
+    edits: &Path,
+) -> HashMap<PathBuf, PathBuf> {
+    let mut edited = HashMap::new();
     if !edits.is_dir() {
         return edited;
     }
@@ -298,12 +341,17 @@ fn read_fix(fix: &Path) -> Option<crate::model::ParsedSong> {
         .ok()
 }
 
-fn put(hymn: &mut Hymn, fix: &Path, song: crate::model::ParsedSong, edited: &mut HashSet<PathBuf>) {
+fn put(
+    hymn: &mut Hymn,
+    fix: &Path,
+    song: crate::model::ParsedSong,
+    edited: &mut HashMap<PathBuf, PathBuf>,
+) {
     if !fits(fix, &song, hymn) {
         return;
     }
     hymn.slides = song.slides;
-    edited.insert(hymn.path.clone());
+    edited.insert(hymn.path.clone(), fix.to_path_buf());
 }
 
 /// True when the fix has as many slides as the hymn. The overlay and the

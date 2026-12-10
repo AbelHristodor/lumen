@@ -254,31 +254,60 @@ pub fn reindex(core: &mut Core) -> Task<Msg> {
     )
 }
 
-/// Write the fix of `hymn` under the edits folder.
+/// Write the fix of `hymn` under the edits folder. `linked` is the fix
+/// the searcher shows for it.
 pub fn editor_save(
     edits: PathBuf,
     lib: sda_core::library::Library,
     hymn: sda_core::model::Hymn,
     draft: sda_core::edits::Draft,
+    linked: Option<PathBuf>,
 ) -> Task<Msg> {
     Task::perform(
-        blocking(move || {
-            sda_core::edits::save(&edits, &lib, &hymn, &draft).map_err(|e| e.to_string())
-        }),
+        blocking(move || save_fix(&edits, &lib, &hymn, &draft, linked.as_deref())),
         |r| Msg::Editor(EditorMsg::Saved(r.and_then(|inner| inner))),
     )
 }
 
-/// Delete the fix of the hymn at `hymn`.
-pub fn editor_reset(edits: PathBuf, lib: sda_core::library::Library, hymn: PathBuf) -> Task<Msg> {
+/// The blocking part of `editor_save`.
+pub fn save_fix(
+    edits: &Path,
+    lib: &sda_core::library::Library,
+    hymn: &sda_core::model::Hymn,
+    draft: &sda_core::edits::Draft,
+    linked: Option<&Path>,
+) -> Result<(), String> {
+    sda_core::edits::save(edits, lib, hymn, draft, linked).map_err(|e| e.to_string())
+}
+
+/// Delete the fix of the hymn at `hymn`. `missing` is the error when no
+/// fix was there.
+pub fn editor_reset(
+    edits: PathBuf,
+    lib: sda_core::library::Library,
+    hymn: PathBuf,
+    linked: Option<PathBuf>,
+    missing: String,
+) -> Task<Msg> {
     Task::perform(
-        blocking(move || {
-            sda_core::edits::reset(&edits, &lib, &hymn)
-                .map(|_| ())
-                .map_err(|e| e.to_string())
-        }),
+        blocking(move || reset_fix(&edits, &lib, &hymn, linked.as_deref(), missing)),
         |r| Msg::Editor(EditorMsg::ResetDone(r.and_then(|inner| inner))),
     )
+}
+
+/// The blocking part of `editor_reset`.
+pub fn reset_fix(
+    edits: &Path,
+    lib: &sda_core::library::Library,
+    hymn: &Path,
+    linked: Option<&Path>,
+    missing: String,
+) -> Result<(), String> {
+    match sda_core::edits::reset(edits, lib, hymn, linked) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(missing),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 /// Read the hymnal catalog.

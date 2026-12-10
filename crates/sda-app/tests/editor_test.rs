@@ -550,8 +550,8 @@ fn run_editor_save(app: &mut App) {
         .unwrap()
         .clone();
     let lib = app.core.cfg.libraries[0].clone();
-    let r =
-        edits::save(&app.core.paths.edits_dir, &lib, &hymn, &e.draft).map_err(|e| e.to_string());
+    let linked = app.core.searcher.as_ref().unwrap().fix_of(&e.hymn);
+    let r = workers::save_fix(&app.core.paths.edits_dir, &lib, &hymn, &e.draft, linked);
     let _ = app.update(ed(EditorMsg::Saved(r)));
 }
 
@@ -559,9 +559,9 @@ fn run_editor_save(app: &mut App) {
 fn run_editor_reset(app: &mut App) {
     let e = app.editor.as_ref().unwrap();
     let lib = app.core.cfg.libraries[0].clone();
-    let r = edits::reset(&app.core.paths.edits_dir, &lib, &e.hymn)
-        .map(|_| ())
-        .map_err(|e| e.to_string());
+    let linked = app.core.searcher.as_ref().unwrap().fix_of(&e.hymn);
+    let missing = app.core.strings.editor_no_fix.clone();
+    let r = workers::reset_fix(&app.core.paths.edits_dir, &lib, &e.hymn, linked, missing);
     let _ = app.update(ed(EditorMsg::ResetDone(r)));
 }
 
@@ -906,4 +906,87 @@ fn a_cmd_key_types_no_letter_into_a_box() {
         box_press("ș", altgr),
         Some(text_editor::Binding::Insert('ș'))
     ));
+}
+
+/// Every file under `dir`.
+fn files_under(dir: &Path) -> Vec<PathBuf> {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    rd.flatten()
+        .flat_map(|e| {
+            let p = e.path();
+            if p.is_dir() { files_under(&p) } else { vec![p] }
+        })
+        .collect()
+}
+
+/// Fix hymn 700, then move its file as a hymnal update would and reindex.
+fn fixed_then_moved() -> (tempfile::TempDir, App, PathBuf) {
+    let (d, mut app) = opened();
+    let path = app.editor.as_ref().unwrap().hymn.clone();
+    type_in_box(&mut app, 0, "Zz ");
+    save_now(&mut app);
+    let moved = d.path().join("700-799").join("700.txt");
+    std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
+    std::fs::rename(&path, &moved).unwrap();
+    reindex_now(&mut app);
+    assert!(app.core.searcher.as_ref().unwrap().is_edited(&moved));
+    (d, app, moved)
+}
+
+#[test]
+fn a_fix_that_followed_a_moved_file_opens_and_resets() {
+    let (_d, mut app, moved) = fixed_then_moved();
+    let _ = app.update(ed(EditorMsg::OpenHymn(moved.clone(), 1)));
+    let e = app.editor.as_ref().unwrap();
+    assert!(
+        e.boxes[0].text().starts_with("Zz "),
+        "the editor shows the fix"
+    );
+    let _ = app.update(ed(EditorMsg::ResetAsk));
+    let _ = app.update(ed(EditorMsg::Reset));
+    run_editor_reset(&mut app);
+    reindex_now(&mut app);
+    assert!(app.editor.is_none());
+    let s = app.core.searcher.as_ref().unwrap();
+    assert!(!s.is_edited(&moved));
+    assert!(
+        !s.hymn_at(&moved).unwrap().slides[1]
+            .plain_text()
+            .starts_with("Zz ")
+    );
+    assert!(files_under(&app.core.paths.edits_dir).is_empty());
+}
+
+#[test]
+fn a_new_save_of_a_moved_fix_leaves_one_fix() {
+    let (_d, mut app, moved) = fixed_then_moved();
+    let _ = app.update(ed(EditorMsg::OpenHymn(moved.clone(), 1)));
+    type_in_box(&mut app, 0, "Yy ");
+    save_now(&mut app);
+    assert_eq!(files_under(&app.core.paths.edits_dir).len(), 1);
+    let s = app.core.searcher.as_ref().unwrap();
+    assert!(
+        s.hymn_at(&moved).unwrap().slides[1]
+            .plain_text()
+            .starts_with("Yy Zz ")
+    );
+}
+
+#[test]
+fn a_reset_that_finds_no_fix_says_so_and_keeps_the_editor() {
+    let (_d, mut app, moved) = fixed_then_moved();
+    let _ = app.update(ed(EditorMsg::OpenHymn(moved, 1)));
+    for f in files_under(&app.core.paths.edits_dir) {
+        std::fs::remove_file(f).unwrap();
+    }
+    let _ = app.update(ed(EditorMsg::ResetAsk));
+    let _ = app.update(ed(EditorMsg::Reset));
+    run_editor_reset(&mut app);
+    let e = app.editor.as_ref().unwrap();
+    assert_eq!(
+        e.error.as_deref(),
+        Some(app.core.strings.editor_no_fix.as_str())
+    );
 }

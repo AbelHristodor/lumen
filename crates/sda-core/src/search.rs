@@ -2,7 +2,7 @@ use crate::fold::fold;
 use crate::model::{Hymn, MatchField, SearchHit};
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32String};
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// One searchable field: the folded text plus its UTF-32 encoding, so a
@@ -38,7 +38,8 @@ pub struct Searcher {
     items: Vec<Indexed>,
     matcher: Matcher,
     /// Source paths of the hymns whose slides come from a local fix.
-    edited: HashSet<PathBuf>,
+    /// Source path of each fixed hymn to its fix file.
+    edited: HashMap<PathBuf, PathBuf>,
 }
 
 /// Sort key for a hymn number that orders numerically with a letter suffix as
@@ -106,17 +107,22 @@ impl Searcher {
         Searcher {
             items,
             matcher: Matcher::new(Config::DEFAULT),
-            edited: HashSet::new(),
+            edited: HashMap::new(),
         }
     }
 
-    pub fn with_edited(self, edited: HashSet<PathBuf>) -> Self {
+    pub fn with_edited(self, edited: HashMap<PathBuf, PathBuf>) -> Self {
         Searcher { edited, ..self }
     }
 
     /// True when the hymn at `path` shows a local fix.
     pub fn is_edited(&self, path: &Path) -> bool {
-        self.edited.contains(path)
+        self.edited.contains_key(path)
+    }
+
+    /// The fix file the hymn at `path` shows.
+    pub fn fix_of(&self, path: &Path) -> Option<&Path> {
+        self.edited.get(path).map(PathBuf::as_path)
     }
 
     /// Number of indexed hymns.
