@@ -2,8 +2,9 @@
 
 use crate::app::App;
 use crate::msg::settings::Section;
-use crate::msg::{Msg, Tab, TourMsg};
+use crate::msg::{BibleMsg, Msg, ProgramMsg, Tab, TourMsg};
 use crate::shortcuts::Action;
+use crate::state::{bible, program};
 use iced::Task;
 use iced::advanced::widget::{operate, operation::focusable};
 use sda_core::i18n::{TOUR_LEN, TourStrings, TourText};
@@ -161,7 +162,7 @@ pub const STEPS: [Step; TOUR_LEN] = [
     step(
         Bible,
         T::BibleVerses,
-        Left,
+        Right,
         &[A::Present, A::AddToProgram, A::Clear, A::PreviewNext],
         |s| &s.bible_select,
     ),
@@ -191,8 +192,12 @@ pub fn update(app: &mut App, msg: TourMsg) -> Task<Msg> {
             at: 0,
             from: app.tab,
         });
+        // A dialog or a menu would draw over the rings.
+        let bible = bible::update(app, BibleMsg::ManageClose);
+        app.program.menu = None;
+        let results = program::update(app, ProgramMsg::ResultsClose);
         // A focused text field would swallow the keys the tour shows.
-        return Task::batch([go(app, 0), operate(focusable::unfocus())]);
+        return Task::batch([bible, results, go(app, 0), operate(focusable::unfocus())]);
     };
     match msg {
         TourMsg::Open => Task::none(),

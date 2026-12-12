@@ -786,6 +786,8 @@ impl App {
                     return self.save_window_later();
                 }
             }
+            // A drop would leave the tour card over the wrong tab.
+            Msg::FileDropped(..) | Msg::FilesHover(..) if self.tour.is_some() => {}
             Msg::FileDropped(id, path) => {
                 if id == self.operator {
                     self.end_drags();

@@ -233,7 +233,7 @@ Top level messages in `msg.rs` include `Indexed`, `Synced`, `Reindexed`,
 - Downloads, Bible index and version downloads, and as-is conversion send
   their own tab messages.
 
-`App::subscription` listens to `shortcuts::filter`, window geometry events,
+`App::subscription` listens to `shortcuts::route`, window geometry events,
 file drop and file hover events of the operator window, and
 `window::close_events` and `window::close_requests`. It adds `window::frames` as `Msg::Tick` only while
 `live.animating()` is true or the Program preview needs it. The preview needs
@@ -588,7 +588,9 @@ cost nothing.
   shortcuts. `TourState` holds the step and the tab to go back to.
   `TourMsg::Open` does nothing while a projector window is open. It
   takes the focus from any text field through
-  `iced::advanced::widget::operate`. Close goes back to that tab.
+  `iced::advanced::widget::operate`. It closes the Bibles dialog, the
+  program menu and the add results. Close goes back to that tab. A file
+  drop does nothing while the tour is open.
 - The text of each step lives in `TourStrings` in `i18n.rs`. To add a
   step, add a field to `TourStrings` and to `texts`, give it a `TourText`
   in all three languages, bump `TOUR_LEN` and add a row to `STEPS`. A new target gets a `Target`

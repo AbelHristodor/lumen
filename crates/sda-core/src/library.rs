@@ -126,7 +126,7 @@ pub struct Config {
     /// Last folder of the media explorer. `None` => the home folder.
     #[serde(default)]
     pub media_dir: Option<String>,
-    /// True once the first start tour was finished or skipped.
+    /// True once the tour opened on its own at a first start.
     #[serde(default)]
     pub tour_seen: bool,
 }

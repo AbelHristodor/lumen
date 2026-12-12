@@ -432,3 +432,80 @@ fn the_bible_versions_step_rings_the_bibles_button_too() {
         "{rings:?}"
     );
 }
+
+fn rings_of(ui: &mut Simulator<'_, Msg>) -> Vec<iced::Rectangle> {
+    let ring = iced::widget::Id::new(RING_ID);
+    let mut rings = Vec::new();
+    // A selector that never matches walks the whole tree and keeps every ring.
+    let _ = ui.find(|c: iced_test::selector::Candidate<'_>| {
+        if c.id() == Some(&ring) {
+            rings.push(c.bounds());
+        }
+        None::<()>
+    });
+    rings
+}
+
+fn area(r: iced::Rectangle) -> f32 {
+    r.width * r.height
+}
+
+#[test]
+fn the_card_covers_at_most_a_third_of_each_ring() {
+    let mut bad = Vec::new();
+    for (w, h) in [(960.0, 640.0), (1280.0, 800.0)] {
+        let mut app = App::for_test();
+        app.bible.bible = Some(mini());
+        app.bible.version = Some("bible_mini".into());
+        app.bible.installed = vec!["bible_mini".into()];
+        let _ = app.update(Msg::Tab(Tab::Hymns));
+        let _ = app.update(Msg::Search("150".into()));
+        let _ = app.update(Msg::Select(0));
+        let _ = app.update(t(TourMsg::Open));
+        for (i, step) in STEPS.iter().enumerate() {
+            let mut ui = ui(&app, w, h);
+            let card = ui.find(selector::id(CARD_ID)).expect("card").bounds();
+            for ring in rings_of(&mut ui) {
+                let over = card.intersection(&ring).map_or(0.0, area);
+                let share = over / area(ring);
+                println!("{w}x{h} step {i} {:?} share {share:.3}", step.target);
+                if share > 1.0 / 3.0 {
+                    bad.push(format!("{w}x{h} step {i} share {share:.3}"));
+                }
+            }
+            drop(ui);
+            let _ = app.update(t(TourMsg::Next));
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+#[test]
+fn a_dropped_file_does_nothing_during_the_tour() {
+    let mut app = open();
+    while app.tab != Tab::Hymns {
+        let _ = app.update(t(TourMsg::Next));
+    }
+    let operator = app.operator;
+    let _ = app.update(Msg::FilesHover(operator, true));
+    let _ = app.update(Msg::FileDropped(operator, "a.jpg".into()));
+    assert_eq!(app.tab, Tab::Hymns);
+    assert_eq!(app.program.deck.len(), 0);
+    assert!(!app.program.hover);
+}
+
+#[test]
+fn open_closes_the_bibles_dialog_the_menu_and_the_add_results() {
+    use sda_app::msg::{BibleMsg, ProgramMsg};
+    let mut app = App::for_test();
+    let _ = app.update(Msg::Bible(BibleMsg::ManageOpen));
+    let _ = app.update(Msg::Program(ProgramMsg::MenuToggle));
+    let _ = app.update(Msg::Program(ProgramMsg::Query("zzz".into())));
+    assert!(app.bible.manage_open);
+    assert!(app.program.menu.is_some());
+    assert!(app.program.add.open);
+    let _ = app.update(t(TourMsg::Open));
+    assert!(!app.bible.manage_open);
+    assert!(app.program.menu.is_none());
+    assert!(!app.program.add.open);
+}
