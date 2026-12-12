@@ -10,6 +10,7 @@ pub mod present;
 pub mod program;
 pub mod settings;
 pub mod themes;
+pub mod tour;
 
 pub use bible::BibleMsg;
 pub use downloads::DownloadsMsg;
@@ -20,6 +21,7 @@ pub use present::PresentMsg;
 pub use program::ProgramMsg;
 pub use settings::SettingsMsg;
 pub use themes::ThemesMsg;
+pub use tour::TourMsg;
 
 use crate::displays::Display;
 use iced::{Point, Size, window};
@@ -177,6 +179,7 @@ pub enum Msg {
     Explorer(ExplorerMsg),
     Themes(ThemesMsg),
     Settings(SettingsMsg),
+    Tour(TourMsg),
     DisplaysListed(Vec<Display>),
     FontsListed(Vec<String>),
     WindowMoved(window::Id, Point),

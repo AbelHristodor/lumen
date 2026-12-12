@@ -10,3 +10,4 @@ pub mod program;
 pub mod projector;
 pub mod settings;
 pub mod themes;
+pub mod tour;

@@ -1,12 +1,12 @@
 //! The one app state Iced owns, its message handler, and window routing.
 
 use crate::displays::{self, Display};
-use crate::msg::{BgTarget, Handoff, Msg, Tab};
+use crate::msg::{BgTarget, Handoff, Msg, Tab, TourMsg};
 use crate::state::core::{Core, Paths};
 use crate::state::live::LiveState;
 use crate::state::{
     self, bible, downloads, editor, explorer, hymnals, present, program, projector, settings,
-    themes,
+    themes, tour,
 };
 use crate::{shortcuts, ui_theme, view, workers};
 use iced::widget::operation;
@@ -112,6 +112,8 @@ pub struct App {
     pub show_shortcuts: bool,
     /// The editor window, when one is open.
     pub editor: Option<editor::EditorState>,
+    /// The open tour, when one is open.
+    pub tour: Option<tour::TourState>,
     /// `quit` ran. No new background worker starts after it.
     quitting: bool,
 }
@@ -149,6 +151,7 @@ impl App {
             modifiers: iced::keyboard::Modifiers::empty(),
             show_shortcuts: false,
             editor: None,
+            tour: None,
             quitting: false,
         };
         app.program.volume = app.core.cfg.video_volume;
@@ -410,29 +413,42 @@ impl App {
         Task::batch([task, explorer::resume(self), background])
     }
 
+    /// Switch to tab `t` and run what opening it needs.
+    pub(crate) fn open_tab(&mut self, t: Tab) -> Task<Msg> {
+        self.end_drags();
+        state::hymnals::close(self);
+        self.tab = t;
+        match t {
+            Tab::Bible => bible::opened(self),
+            Tab::Themes => themes::opened(self),
+            Tab::Program => {
+                program::refresh_files(self);
+                // A picture of a text point may have come back or vanished.
+                program::refresh_texts(self);
+                Task::batch([program::load_next(self), explorer::opened(self)])
+            }
+            Tab::Settings => {
+                self.core.prune_downloads();
+                Task::none()
+            }
+            _ => Task::none(),
+        }
+    }
+
+    /// Open the tour once, on the first start that has not seen it.
+    pub fn first_run_tour(&mut self) -> Task<Msg> {
+        if self.core.cfg.tour_seen {
+            return Task::none();
+        }
+        self.core.cfg.tour_seen = true;
+        self.core.save_cfg();
+        tour::update(self, TourMsg::Open)
+    }
+
     fn update_inner(&mut self, msg: Msg) -> Task<Msg> {
         let s = self.core.strings.clone();
         match msg {
-            Msg::Tab(t) => {
-                self.end_drags();
-                state::hymnals::close(self);
-                self.tab = t;
-                return match t {
-                    Tab::Bible => bible::opened(self),
-                    Tab::Themes => themes::opened(self),
-                    Tab::Program => {
-                        program::refresh_files(self);
-                        // A picture of a text point may have come back or vanished.
-                        program::refresh_texts(self);
-                        Task::batch([program::load_next(self), explorer::opened(self)])
-                    }
-                    Tab::Settings => {
-                        self.core.prune_downloads();
-                        Task::none()
-                    }
-                    _ => Task::none(),
-                };
-            }
+            Msg::Tab(t) => return self.open_tab(t),
             Msg::Modifiers(m) => self.modifiers = m,
             Msg::Search(q) => {
                 self.present.query = q;
@@ -734,6 +750,7 @@ impl App {
             Msg::Explorer(m) => return explorer::update(self, m),
             Msg::Themes(m) => return state::themes::update(self, m),
             Msg::Settings(m) => return state::settings::update(self, m),
+            Msg::Tour(m) => return tour::update(self, m),
             Msg::DisplaysListed(list) => {
                 let saved = self
                     .core
