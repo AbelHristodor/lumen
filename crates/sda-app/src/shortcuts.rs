@@ -8,7 +8,7 @@
 //! Events of the editor window never reach the table. That window has its
 //! own few keys, so nothing typed there moves the projector.
 
-use crate::msg::{BibleMsg, EditorMsg, Msg, ProgramMsg, Tab};
+use crate::msg::{BibleMsg, EditorMsg, Msg, ProgramMsg, Tab, TourMsg};
 use iced::keyboard::key::Named;
 use iced::keyboard::{self, Key};
 use iced::{Event, event, window};
@@ -313,6 +313,62 @@ pub fn filter(
         });
     }
     None
+}
+
+/// What `App::subscription` calls for every event. While the tour is open
+/// only its own keys pass, so nothing moves the projector. The editor
+/// window keeps its keys.
+pub fn route(
+    event: Event,
+    status: event::Status,
+    id: window::Id,
+    tab: Tab,
+    editor: Option<window::Id>,
+    tour: bool,
+) -> Option<Msg> {
+    if !tour || editor == Some(id) {
+        return filter(event, status, id, tab, editor);
+    }
+    let key = match event {
+        Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => return Some(Msg::Modifiers(m)),
+        Event::Keyboard(keyboard::Event::KeyPressed { key, .. }) => key,
+        _ => return None,
+    };
+    let msg = match key {
+        Key::Named(Named::ArrowRight | Named::Enter | Named::Space) => TourMsg::Next,
+        Key::Named(Named::ArrowLeft) => TourMsg::Back,
+        Key::Named(Named::Escape) => TourMsg::Close,
+        _ => return None,
+    };
+    Some(Msg::Tour(msg))
+}
+
+impl Shortcut {
+    /// A key press that matches this row. Tests use it to walk the table.
+    #[doc(hidden)]
+    pub fn press(&self) -> Event {
+        let key = match self.key {
+            KeyDef::Char(c) => Key::Character(c.into()),
+            KeyDef::Named(n) => Key::Named(n),
+            KeyDef::Digit | KeyDef::TabDigit => Key::Character("1".into()),
+        };
+        let modifiers = if self.cmd {
+            keyboard::Modifiers::COMMAND
+        } else {
+            keyboard::Modifiers::default()
+        };
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key: key.clone(),
+            modified_key: key,
+            physical_key: keyboard::key::Physical::Unidentified(
+                keyboard::key::NativeCode::Unidentified,
+            ),
+            location: keyboard::Location::Standard,
+            modifiers,
+            text: None,
+            repeat: false,
+        })
+    }
 }
 
 /// The keys of the editor window. They work while a box has the focus, so

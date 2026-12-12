@@ -316,13 +316,17 @@ impl App {
         // The projector has no decorations, so a close request only comes
         // from the OS. The default `exit_on_close_request` lets Iced close
         // that window itself and `close_events` then clears our state.
-        // `listen_with` takes a plain fn, so the tab and the editor window
-        // ride along through `with` and the shortcut filter runs in a non
-        // capturing closure.
+        // `listen_with` takes a plain fn, so the tab, the editor window and
+        // the tour flag ride along through `with` and the router runs in a
+        // non capturing closure.
         let shortcuts = event::listen_with(|e, status, id| Some((e, status, id)))
-            .with((self.tab, self.editor.as_ref().map(|e| e.window)))
-            .filter_map(|((tab, editor), (e, status, id))| {
-                shortcuts::filter(e, status, id, tab, editor)
+            .with((
+                self.tab,
+                self.editor.as_ref().map(|e| e.window),
+                self.tour.is_some(),
+            ))
+            .filter_map(|((tab, editor, tour), (e, status, id))| {
+                shortcuts::route(e, status, id, tab, editor, tour)
             });
         let mut subs = vec![
             shortcuts,
