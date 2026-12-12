@@ -165,9 +165,30 @@ fn right_column<'a>(app: &'a App, c: &Columns) -> Element<'a, Msg> {
 /// A picture of what the projector shows. It takes no input.
 fn live_pane<'a>(app: &'a App, c: &Columns) -> Element<'a, Msg> {
     let s = &app.core.strings;
+    let picture = live_picture(
+        app,
+        c.right - 2.0 * ui_theme::SPACING,
+        c.picture_h,
+        "program_live",
+    );
+    card(column![container(live_tag(s)).height(22).center_y(22), picture].spacing(10))
+        .id(LIVE_PANE_ID)
+        .width(Fill)
+        .style(ui_theme::live_card)
+        .into()
+}
+
+/// The live picture `w` by `h` drawn under the scene key `key`, with every
+/// state of the projector.
+pub(crate) fn live_picture<'a>(
+    app: &'a App,
+    w: f32,
+    h: f32,
+    key_name: &'static str,
+) -> Element<'a, Msg> {
+    let s = &app.core.strings;
     let pal = ui_theme::palette();
     let live = &app.live;
-    let (w, h) = (c.right - 2.0 * ui_theme::SPACING, c.picture_h);
     let note = |t: &str, color| -> Element<'a, Msg> {
         text(t.to_string()).size(13).color(color).center().into()
     };
@@ -192,7 +213,7 @@ fn live_pane<'a>(app: &'a App, c: &Columns) -> Element<'a, Msg> {
     } else if app.gpu_ok {
         // Twice the drawn size so text stays sharp on a dense screen.
         let size = ((2.0 * w) as u32, (2.0 * h) as u32);
-        scene_view(key("program_live"), live.scene(size, app.now))
+        scene_view(key(key_name), live.scene(size, app.now))
     } else {
         let counter = format!(
             "{} / {}",
@@ -219,14 +240,10 @@ fn live_pane<'a>(app: &'a App, c: &Columns) -> Element<'a, Msg> {
                 .height(Fill),
         );
     }
-    let picture = container(picture)
+    container(picture)
         .width(w)
         .height(h)
-        .style(ui_theme::thumb_frame);
-    card(column![container(live_tag(s)).height(22).center_y(22), picture].spacing(10))
-        .id(LIVE_PANE_ID)
-        .width(Fill)
-        .style(ui_theme::live_card)
+        .style(ui_theme::thumb_frame)
         .into()
 }
 

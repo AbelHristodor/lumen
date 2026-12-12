@@ -466,6 +466,9 @@ fn present(app: &mut App, record: bool) {
         ..Presentation::default()
     });
     app.live.read(b, app.bible.book, app.bible.chapter);
+    if let Some(r) = &mut app.live.reading {
+        r.picked = app.bible.selected.clone();
+    }
 }
 
 /// A click in the live chapter shows verse `n` alone and makes it the selection.
@@ -588,6 +591,10 @@ fn follow_reading(app: &mut App) {
         app.bible.selection_changed();
     }
     if let Some(r) = &mut app.live.reading {
+        // The picked numbers belong to the chapter that went live first.
+        if chapter != seen {
+            r.picked.clear();
+        }
         r.seen_chapter = chapter;
     }
 }
@@ -617,6 +624,13 @@ pub fn chapter_is_live(app: &App) -> bool {
     r.bible.code == b.code
         && r.book == app.bible.book
         && r.chapters.get(app.live.present.index) == Some(&app.bible.chapter)
+}
+
+/// The Preview shows the live picture: the live chapter is shown and the
+/// selection is empty or the one that went live.
+pub fn follows_live(app: &App) -> bool {
+    let picked = app.live.reading.as_ref().map(|r| &r.picked);
+    chapter_is_live(app) && (app.bible.selected.is_empty() || picked == Some(&app.bible.selected))
 }
 
 /// The verse numbers on the live slide while `chapter_is_live` holds.

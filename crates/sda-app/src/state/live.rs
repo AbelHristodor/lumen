@@ -10,7 +10,7 @@ use sda_core::resolve::{ResolvedSlide, SlideContent, resolve};
 use sda_core::theme::{Background, Rgba, Theme, TransitionKind};
 use sda_media::{Player, State as PlayState};
 use sda_render::{BackgroundState, FrameSource, Layer, Scene};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -27,6 +27,8 @@ pub struct Reading {
     pub seen_chapter: u32,
     /// How many slides were added in front of the first slide that went live.
     pub before: usize,
+    /// The selection when this reading went live. Empty after a chapter change.
+    pub picked: BTreeSet<u32>,
 }
 
 pub struct LiveState {
@@ -513,6 +515,7 @@ impl LiveState {
             stepped: false,
             seen_chapter: chapter,
             before: 0,
+            picked: BTreeSet::new(),
         });
     }
 

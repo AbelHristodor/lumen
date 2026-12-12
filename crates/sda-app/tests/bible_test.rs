@@ -1681,3 +1681,109 @@ fn a_press_that_slides_off_and_back_stays_canceled() {
     let _ = app.update(m(BibleMsg::Release));
     assert_eq!(app.live.present, before);
 }
+
+use sda_app::view::bible::{PREVIEW_LIVE_ID, PREVIEW_NEXT_ID};
+
+/// The Preview card shows the live tag.
+fn preview_is_live(app: &App) -> bool {
+    let mut ui = Simulator::new(app.view_operator());
+    ui.find(selector::id(PREVIEW_LIVE_ID)).is_ok()
+}
+
+/// John 3:16-18 live on three slides, one verse each.
+fn john3_three_slides() -> App {
+    let mut app = app();
+    app.live.theme.verses.min_size = 60.0;
+    app.live.theme.text.margin = Prop::Set(0.45);
+    app.bible.book = 42;
+    app.bible.chapter = 3;
+    app.bible.selected = BTreeSet::from([16, 17, 18]);
+    let _ = app.update(m(BibleMsg::Present));
+    assert_eq!(app.live.present.slides.len(), 3);
+    app
+}
+
+#[test]
+fn the_preview_shows_the_live_slide_after_next() {
+    let mut app = john3_three_slides();
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(app.live.present.index, 1);
+    assert!(pane::follows_live(&app));
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(selector::id(PREVIEW_LIVE_ID)).is_ok());
+    assert!(ui.find("live slide 2 of 3").is_ok());
+    // The Live strip reads 2 / 3 too, so only the pager could read 1 / 3.
+    assert!(
+        ui.find("1 / 3").is_err(),
+        "pager reads the preview position"
+    );
+}
+
+#[test]
+fn a_command_click_stops_following_and_clear_follows_again() {
+    let mut app = john3_live(&[16]);
+    assert!(preview_is_live(&app));
+    let _ = app.update(Msg::Modifiers(Modifiers::COMMAND));
+    click(&mut app, 5);
+    let _ = app.update(Msg::Modifiers(Modifiers::empty()));
+    assert!(!pane::follows_live(&app));
+    assert!(!preview_is_live(&app));
+    let _ = app.update(m(BibleMsg::ClearSelection));
+    assert!(pane::follows_live(&app));
+    assert!(preview_is_live(&app));
+}
+
+#[test]
+fn removing_a_presented_verse_from_the_selection_stops_following() {
+    let mut app = john3_live(&[16, 17, 18]);
+    assert!(preview_is_live(&app));
+    let _ = app.update(Msg::Modifiers(Modifiers::COMMAND));
+    click(&mut app, 17);
+    assert_eq!(app.bible.selected, BTreeSet::from([16, 18]));
+    assert!(!pane::follows_live(&app));
+    assert!(!preview_is_live(&app));
+}
+
+#[test]
+fn reading_on_keeps_following_and_a_new_chapter_forgets_the_picked_verses() {
+    let mut app = john3_live(&[16]);
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(live_verses(&app), [17]);
+    assert!(pane::follows_live(&app));
+
+    let mut app = nt_app();
+    app.bible.book = 39;
+    app.bible.chapter = 1;
+    click(&mut app, 3);
+    let _ = app.update(m(BibleMsg::Present));
+    let _ = app.update(Msg::LiveNext);
+    assert_eq!(app.bible.chapter, 3);
+    assert!(pane::follows_live(&app));
+    assert!(preview_is_live(&app));
+    let _ = app.update(Msg::Modifiers(Modifiers::COMMAND));
+    click(&mut app, 3);
+    assert_eq!(app.bible.selected, BTreeSet::from([3]));
+    assert!(!pane::follows_live(&app));
+}
+
+#[test]
+fn the_preview_next_chevron_moves_the_live_slide() {
+    let mut app = john3_three_slides();
+    let mut ui = Simulator::new(app.view_operator());
+    ui.click(selector::id(PREVIEW_NEXT_ID))
+        .expect("next chevron");
+    let msgs: Vec<Msg> = ui.into_messages().collect();
+    assert!(msgs.iter().any(|m| matches!(m, Msg::LiveNext)));
+    for msg in msgs {
+        let _ = app.update(msg);
+    }
+    assert_eq!(app.live.present.index, 1);
+}
+
+#[test]
+fn a_plain_press_in_the_live_chapter_keeps_following() {
+    let mut app = john3_live(&[16]);
+    let _ = app.update(m(BibleMsg::Press(5)));
+    assert!(pane::follows_live(&app));
+    assert!(preview_is_live(&app));
+}

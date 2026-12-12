@@ -33,6 +33,13 @@ pub const ADD_VERSION_ID: &str = "bible-add-version";
 /// Id around the separator picker.
 pub const SEPARATOR_ID: &str = "bible-separator";
 
+/// Id around the LIVE tag of the Preview while it follows the projector.
+pub const PREVIEW_LIVE_ID: &str = "bible-preview-live";
+/// Id around the previous chevron of the Preview pager.
+pub const PREVIEW_PREV_ID: &str = "bible-preview-prev";
+/// Id around the next chevron of the Preview pager.
+pub const PREVIEW_NEXT_ID: &str = "bible-preview-next";
+
 const CHAPTER_COLUMNS: usize = 6;
 /// Widest the verse column grows. Longer lines are hard to read.
 const VERSE_COLUMN_MAX_W: f32 = 760.0;
@@ -535,7 +542,9 @@ fn preview_pane(app: &App) -> Element<'_, Msg> {
     let count = slides.len();
     let i = st.preview_slide.min(count.saturating_sub(1));
     let w = PREVIEW_WIDTH - 2.0 * ui_theme::SPACING;
+    let follow = crate::state::bible::follows_live(app);
     let frame: Element<'_, Msg> = match slides.get(i) {
+        _ if follow => space::horizontal().into(),
         None => center(
             text(&s.bible_preview_empty)
                 .size(13)
@@ -564,20 +573,37 @@ fn preview_pane(app: &App) -> Element<'_, Msg> {
         }
         Some(_) => space::horizontal().into(),
     };
-    let frame = container(frame)
-        .width(w)
-        .height(PREVIEW_H)
-        .align_x(Alignment::Center)
-        .align_y(Alignment::Center)
-        .style(ui_theme::thumb_frame);
-    let nav = |glyph: Icon, target: Option<usize>, tip: &str| {
+    let frame: Element<'_, Msg> = if follow {
+        crate::view::program::live_picture(app, w, PREVIEW_H, "bible_preview")
+    } else {
+        container(frame)
+            .width(w)
+            .height(PREVIEW_H)
+            .align_x(Alignment::Center)
+            .align_y(Alignment::Center)
+            .style(ui_theme::thumb_frame)
+            .into()
+    };
+    let live = &app.live.present;
+    let (at, of, prev, next) = if follow {
+        let n = live.slide_count();
+        (live.index, n, Some(Msg::LivePrev), Some(Msg::LiveNext))
+    } else {
+        let prev = (i > 0).then(|| b(BibleMsg::PreviewSlide(i - 1)));
+        let next = (i + 1 < count).then(|| b(BibleMsg::PreviewSlide(i + 1)));
+        (i, count, prev, next)
+    };
+    let nav = |glyph: Icon, target: Option<Msg>, tip: &str, id: &'static str| {
         tooltip(
-            button(container(icon(glyph, 16.0)).center(Fill))
-                .width(30)
-                .height(30)
-                .padding(0)
-                .style(ui_theme::bare_button)
-                .on_press_maybe(target.map(|t| b(BibleMsg::PreviewSlide(t)))),
+            container(
+                button(container(icon(glyph, 16.0)).center(Fill))
+                    .width(30)
+                    .height(30)
+                    .padding(0)
+                    .style(ui_theme::bare_button)
+                    .on_press_maybe(target),
+            )
+            .id(id),
             container(text(tip.to_string()).size(12))
                 .padding(6)
                 .style(ui_theme::card),
@@ -585,9 +611,9 @@ fn preview_pane(app: &App) -> Element<'_, Msg> {
         )
     };
     let pager = row![
-        nav(Icon::ChevronLeft, (i > 0).then(|| i - 1), &s.page_prev),
+        nav(Icon::ChevronLeft, prev, &s.page_prev, PREVIEW_PREV_ID),
         container(
-            text(format!("{} / {}", i + 1, count.max(1)))
+            text(format!("{} / {}", at + 1, of.max(1)))
                 .size(12)
                 .font(ui_theme::BOLD)
         )
@@ -595,11 +621,7 @@ fn preview_pane(app: &App) -> Element<'_, Msg> {
         .padding([0, 9])
         .center_y(24)
         .style(ui_theme::page_chip),
-        nav(
-            Icon::ChevronRight,
-            (i + 1 < count).then_some(i + 1),
-            &s.page_next
-        ),
+        nav(Icon::ChevronRight, next, &s.page_next, PREVIEW_NEXT_ID),
     ]
     .spacing(4)
     .align_y(Alignment::Center);
@@ -669,7 +691,33 @@ fn preview_pane(app: &App) -> Element<'_, Msg> {
         row![add, clear].spacing(8).align_y(Alignment::Center),
     ]
     .spacing(8);
-    let mut col = column![heading(&s.preview), frame, actions].spacing(ui_theme::SPACING);
+    let mut head = row![heading(&s.preview)]
+        .spacing(10)
+        .align_y(Alignment::Center);
+    if follow {
+        let tag = if live.blank {
+            crate::view::program::blank_tag(s)
+        } else {
+            crate::view::program::live_tag(s)
+        };
+        let slide = s
+            .program_live_slide_fmt
+            .replacen("{}", &(live.index + 1).to_string(), 1)
+            .replacen("{}", &live.slide_count().to_string(), 1);
+        head = head.push(container(tag).id(PREVIEW_LIVE_ID)).push(
+            container(
+                text(slide)
+                    .size(13)
+                    .color(ui_theme::palette().muted)
+                    .wrapping(text::Wrapping::None),
+            )
+            .width(Fill)
+            .clip(true),
+        );
+    }
+    // A fixed height so the frame never moves when the chapter goes live.
+    let head = container(head).height(22).center_y(22);
+    let mut col = column![head, frame, actions].spacing(ui_theme::SPACING);
     if st.text_mode {
         let results = Column::with_children(st.results.iter().map(|(r, verse)| {
             button(
@@ -709,7 +757,10 @@ fn preview_pane(app: &App) -> Element<'_, Msg> {
     }
     // Text mode shows its hits under the preview and needs the height.
     // Otherwise the card hugs the preview and history takes the rest.
-    let card = card(col).width(Fill);
+    let mut card = card(col).width(Fill);
+    if follow {
+        card = card.style(ui_theme::live_card);
+    }
     if st.text_mode {
         card.height(Fill).into()
     } else {
