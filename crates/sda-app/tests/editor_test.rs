@@ -623,6 +623,38 @@ fn save_writes_the_fix_closes_the_editor_and_marks_the_hymn() {
     assert!(ui.find("Saved 700").is_ok(), "the chip in the top bar");
 }
 
+/// The text the preview scene of slide `slide` of the selected hymn draws.
+fn scene_text(app: &App, slide: usize) -> String {
+    let scene = sda_app::state::present::slide_scene(app, slide, (320, 180)).expect("a scene");
+    let Some(sda_render::Layer::Text(resolved)) = &scene.current else {
+        panic!("text layer");
+    };
+    resolved
+        .boxes
+        .iter()
+        .flat_map(|b| &b.lines)
+        .map(|l| l.runs.iter().map(|r| r.text.as_str()).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn the_preview_draws_the_saved_fix_and_the_hymnal_text_after_a_reset() {
+    let (_d, mut app) = opened();
+    let path = hymn(&app).hymn.clone();
+    let before = scene_text(&app, 1);
+    assert!(before.starts_with("Har mare"), "{before}");
+    type_in_box(&mut app, 0, "Zz ");
+    save_now(&mut app);
+    let saved = scene_text(&app, 1);
+    assert!(saved.starts_with("Zz "), "{saved}");
+    let _ = app.update(ed(EditorMsg::OpenHymn(path, 1)));
+    run_editor_reset(&mut app);
+    reindex_now(&mut app);
+    let reset = scene_text(&app, 1);
+    assert_eq!(reset, before);
+}
+
 #[test]
 fn a_fix_of_the_live_hymn_shows_at_once_on_the_same_slide_with_no_transition() {
     let (_d, mut app) = opened();

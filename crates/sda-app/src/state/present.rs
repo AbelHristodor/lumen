@@ -54,7 +54,7 @@ pub struct PresentState {
     pending: Option<(PathBuf, Vec<PathBuf>)>,
     /// Resolved slides for the preview. The renderer keys its textures by
     /// `Arc` address, so the view must hand it the same `Arc` every frame.
-    resolved: Mutex<HashMap<ResolvedKey, Arc<ResolvedSlide>>>,
+    pub(crate) resolved: Mutex<HashMap<ResolvedKey, Arc<ResolvedSlide>>>,
     /// Sample slide per theme key for the theme picker thumbnails.
     samples: Mutex<HashMap<u64, Arc<ResolvedSlide>>>,
 }
@@ -587,7 +587,9 @@ pub fn relink_history(app: &mut App) {
         if searcher.has_path(&e.path) {
             return None;
         }
-        searcher.path_of(e.number.as_deref(), &e.title).map(Path::to_path_buf)
+        searcher
+            .path_of(e.number.as_deref(), &e.title)
+            .map(Path::to_path_buf)
     });
     if moved {
         app.core.save_history();

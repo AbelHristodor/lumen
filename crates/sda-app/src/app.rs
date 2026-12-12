@@ -350,6 +350,10 @@ impl App {
         let searcher = handoff.take()?;
         let len = searcher.len();
         self.core.searcher = Some(searcher);
+        // A fix changes the slides of a hymn and keeps its path and mtime.
+        if let Ok(mut cache) = self.present.resolved.lock() {
+            cache.clear();
+        }
         present::relink_history(self);
         present::run_search(self);
         program::refresh_hymns(self);
