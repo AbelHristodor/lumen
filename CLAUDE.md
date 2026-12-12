@@ -163,14 +163,14 @@ lib.rs           run: flexi_logger file logs, panic hook, iced::daemon, bundled 
 app.rs           App, boot, update, view(window_id), subscription, theme
 msg.rs           Msg, Tab, Handoff, BgTarget, BackgroundAsset
 msg/             bible.rs, downloads.rs, editor.rs, explorer.rs, hymnals.rs,
-                 present.rs, program.rs, settings.rs, themes.rs
+                 present.rs, program.rs, settings.rs, themes.rs, tour.rs
 state/           core.rs, live.rs, present.rs, bible.rs, hymnals.rs,
                  program.rs, downloads.rs, editor.rs, explorer.rs, themes.rs,
-                 settings.rs, projector.rs
+                 settings.rs, projector.rs, tour.rs
 view/            shell.rs, live_strip.rs, present.rs, bible.rs, hymnals.rs,
                  program.rs, downloads.rs, editor.rs, explorer.rs, themes.rs,
                  theme_form.rs, settings.rs,
-                 screen_picker.rs, projector.rs, placeholder.rs
+                 screen_picker.rs, projector.rs, placeholder.rs, tour.rs
 widgets/         scene_view.rs, card.rs, segmented.rs, color_picker.rs
 ui_theme.rs      palette, container and button styles
 shortcuts.rs     event filter
@@ -576,6 +576,32 @@ cost nothing.
 - Known limits: no undo in the boxes, one slide per text point, no font
   choice and no text position.
 
+### Tour
+
+- The tour is a card over the operator window. It walks every tab in 22
+  steps and names the keys of each part. `App::boot` runs
+  `App::first_run_tour`, which opens it once and sets `Config.tour_seen`.
+  `App::for_test` never opens it. The Tour group in Settings General
+  opens it again. Its button is off while a projector window is open.
+- `STEPS` in `state/tour.rs` is the step table. A step names its tab, a
+  Settings section, its `Target`, the `Dock` of the card and up to six
+  shortcuts. `TourState` holds the step and the tab to go back to.
+  `TourMsg::Open` does nothing while a projector window is open. It
+  takes the focus from any text field through
+  `iced::advanced::widget::operate`. Close goes back to that tab.
+- The text of each step lives in `TourStrings` in `i18n.rs`. To add a
+  step, add a field to `TourStrings` and to `texts`, give it a `TourText`
+  in all three languages, bump `TOUR_LEN` and add a row to `STEPS`. A new target gets a `Target`
+  variant and a `ring` call around its widget.
+- `shortcuts::route` runs instead of `filter` while the tour is open.
+  Right, Enter and Space go to the next step, Left goes back and Escape
+  leaves. Every other key does nothing, even with a focused field. The
+  editor window keeps its own keys.
+- `view::tour::layer` draws a scrim and the card over the whole window,
+  so a click on the page under it does nothing. `view::tour::ring` draws
+  an accent ring around the widget of the open step.
+- The tour never sends a message that changes `LiveState`.
+
 ### Keyboard
 
 `shortcuts::TABLE` is the one list of shortcuts. `filter` matches key
@@ -746,7 +772,7 @@ dragging selects a range. A press that is canceled never presents. `shortcuts::f
   `Config` has `hymnals_url`, `bibles_url`, `hymnal`, `hymnal_only`, `libraries`,
   `download_dir`, `language`, `active_theme`, `output_display`,
   `output_presets`, `output_preset`, `bible_version`, `bible_extra`,
-  `bible_separator`, `program` and `media_dir`. `program` is the id of
+  `bible_separator`, `program`, `media_dir` and `tour_seen`. `program` is the id of
   the open program. `media_dir` is the last folder of the explorer. `output_display` stays the single display choice.
   `output_presets` is the list of presets. `output_preset` is the index of
   the active one. A pick of a single display clears `output_preset`.
@@ -943,6 +969,8 @@ dragging selects a range. A press that is canceled never presents. `shortcuts::f
   covers the music slot, the one sound rule and the strip player.
   `projector_test.rs` covers the windows of a preset, the pick list and the
   fallback. `settings_test.rs` covers the Presets group and its edits.
+  `tour_test.rs` covers the tour: the steps, the key wall, the card at the
+  smallest window, the rings and the Settings button.
   `hymnals_test.rs`
   covers the picker, the scope switch and the dialog. `editor_test.rs`
   covers the editor window: the key wall, the close questions of both

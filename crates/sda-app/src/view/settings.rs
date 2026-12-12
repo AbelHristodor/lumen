@@ -3,7 +3,7 @@
 use crate::app::App;
 use crate::displays;
 use crate::msg::settings::Section;
-use crate::msg::{HymnalsMsg, Msg, SettingsMsg};
+use crate::msg::{HymnalsMsg, Msg, SettingsMsg, TourMsg};
 use crate::state::settings::{data_dir, installed_bibles};
 use crate::state::tour::Target;
 use crate::ui_theme::{self, AppTheme};
@@ -21,6 +21,9 @@ use sda_core::library;
 
 #[path = "screen_picker.rs"]
 pub mod screen_picker;
+
+/// The container of the button that shows the tour again.
+pub const TOUR_AGAIN_ID: &str = "settings-tour";
 
 fn m(msg: SettingsMsg) -> Msg {
     Msg::Settings(msg)
@@ -154,14 +157,22 @@ fn general(app: &App) -> Column<'_, Msg> {
             app.projectors.is_empty().then_some(Msg::RestartForUpdate),
         ));
     }
+    let tour = group([
+        heading(&s.tour_heading),
+        container(ghost(
+            &s.tour_again,
+            app.projectors
+                .is_empty()
+                .then_some(Msg::Tour(TourMsg::Open)),
+        ))
+        .id(TOUR_AGAIN_ID)
+        .into(),
+        hint(&s.tour_again_hint),
+    ]);
     column![
-        // Stand in until the Tour group exists.
-        ring(
-            app,
-            Target::TourAgain,
-            group([heading(&s.language_heading), langs])
-        ),
+        group([heading(&s.language_heading), langs]),
         group([updates.into()]),
+        ring(app, Target::TourAgain, tour),
     ]
 }
 

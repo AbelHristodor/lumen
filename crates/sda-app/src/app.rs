@@ -190,7 +190,7 @@ impl App {
         // The boot worker writes hymnal files until it ends in `Synced` or
         // `Seeded`. Hymnal actions wait for it.
         app.status.sync_busy = true;
-        let task = Task::batch([open.discard(), app.start()]);
+        let task = Task::batch([open.discard(), app.start(), app.first_run_tour()]);
         (app, task)
     }
 

@@ -225,6 +225,7 @@ use iced::{Settings, Size};
 use iced_test::{Simulator, selector};
 use sda_app::msg::SettingsMsg;
 use sda_app::shortcuts::Action;
+use sda_app::view::settings::TOUR_AGAIN_ID;
 use sda_app::view::tour::{BACK_ID, CARD_ID, NEXT_ID, RING_ID, SKIP_ID};
 use sda_core::i18n::Language;
 
@@ -353,6 +354,50 @@ fn the_card_keeps_its_buttons_at_the_smallest_window_in_every_language() {
             let _ = app.update(t(TourMsg::Next));
         }
     }
+}
+
+#[test]
+fn the_settings_button_opens_the_tour_from_the_first_step() {
+    let mut app = App::for_test();
+    let _ = app.update(Msg::Tab(Tab::Settings));
+    let _ = app.update(Msg::Settings(SettingsMsg::Section(Section::General)));
+    let got = click(&app, TOUR_AGAIN_ID);
+    assert!(matches!(got[..], [Msg::Tour(TourMsg::Open)]), "{got:?}");
+    for m in got {
+        let _ = app.update(m);
+    }
+    assert_eq!(at(&app), Some(0));
+    assert_eq!(app.tab, Tab::Program);
+}
+
+#[test]
+fn the_tour_button_is_off_while_the_projector_is_on() {
+    let mut app = App::for_test();
+    let _ = app.update(Msg::Tab(Tab::Settings));
+    let _ = app.update(Msg::Settings(SettingsMsg::Section(Section::General)));
+    app.projectors.push((window::Id::unique(), 0));
+    let got = click(&app, TOUR_AGAIN_ID);
+    assert!(got.is_empty(), "{got:?}");
+}
+
+#[test]
+fn the_last_step_rings_the_tour_button() {
+    let mut app = open();
+    for _ in 1..TOUR_LEN {
+        let _ = app.update(t(TourMsg::Next));
+    }
+    assert_eq!(at(&app), Some(TOUR_LEN - 1));
+    let mut ui = ui(&app, 1280.0, 800.0);
+    let button = ui
+        .find(selector::id(TOUR_AGAIN_ID))
+        .expect("tour button")
+        .bounds();
+    let ring = ui.find(selector::id(RING_ID)).expect("ring").bounds();
+    // The ring wraps the Tour group, so it holds the button.
+    assert!(
+        ring.contains(button.center()),
+        "ring {ring:?} button {button:?}"
+    );
 }
 
 #[test]
