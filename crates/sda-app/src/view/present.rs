@@ -7,11 +7,13 @@ use crate::msg::{Msg, PresentMsg, ProgramMsg, ThemesMsg};
 use crate::shortcuts::Action;
 use crate::state::present::{self as st, MAX_THUMBS};
 use crate::state::program;
+use crate::state::tour::Target;
 use crate::ui_theme::{self, SPACING};
 use crate::view::hymnals;
 use crate::view::program::{blank_tag, live_tag};
 use crate::view::shell::shorten;
 use crate::view::themes::theme_tile;
+use crate::view::tour::ring;
 use crate::widgets::card::card;
 use crate::widgets::hint::labeled;
 use crate::widgets::icon::{self, Icon};
@@ -57,8 +59,8 @@ const SCROLL_GUTTER: f32 = 10.0;
 
 pub fn show(app: &App) -> Element<'_, Msg> {
     let page = row![
-        container(search_panel(app)).width(LEFT_WIDTH),
-        center_panel(app),
+        container(ring(app, Target::HymnSearch, search_panel(app))).width(LEFT_WIDTH),
+        ring(app, Target::HymnPreview, center_panel(app)),
         container(side_panel(app)).width(RIGHT_WIDTH),
     ]
     .spacing(SPACING)
@@ -267,7 +269,7 @@ fn center_panel(app: &App) -> Element<'_, Msg> {
                 preview_head(app),
                 container(preview(app, w, h)).width(Fill).center_x(Fill),
                 thumbs(app),
-                actions(app, avail.width),
+                ring(app, Target::HymnActions, actions(app, avail.width)),
             ]
             .spacing(SPACING),
         )

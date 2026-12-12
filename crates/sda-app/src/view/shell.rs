@@ -3,8 +3,9 @@
 use crate::app::App;
 use crate::msg::{HymnalsMsg, Msg, Tab};
 use crate::shortcuts::{self, Action};
+use crate::state::tour::Target;
 use crate::ui_theme;
-use crate::view::{self, live_strip};
+use crate::view::{self, live_strip, tour};
 use crate::widgets::hint;
 use crate::widgets::icon::{Icon, icon};
 use crate::widgets::segmented::segmented;
@@ -13,6 +14,7 @@ use iced::widget::{
     tooltip,
 };
 use iced::{Alignment, Element, Fill};
+use sda_core::i18n::Strings;
 use std::sync::OnceLock;
 
 /// Longest chip text. The tooltip and the Settings Library section show
@@ -46,13 +48,16 @@ pub fn show(app: &App) -> Element<'_, Msg> {
                     .bottom(ui_theme::SPACING),
             ),
         )
-        .push(live_strip::show(app))
+        .push(tour::ring(app, Target::LiveStrip, live_strip::show(app)))
         .into();
+    let mut layers = stack![page];
     if app.show_shortcuts {
-        stack![page, opaque(shortcut_sheet(app))].into()
-    } else {
-        page
+        layers = layers.push(opaque(shortcut_sheet(app)));
     }
+    if app.tour.is_some() {
+        layers = layers.push(tour::layer(app));
+    }
+    layers.into()
 }
 
 /// Every shortcut from the table, one row per action.
@@ -70,20 +75,8 @@ fn shortcut_sheet(app: &App) -> Element<'_, Msg> {
     ]
     .spacing(ui_theme::SPACING / 2.0)
     .align_y(Alignment::Center);
-    let rows = Column::with_children(shortcuts::actions().into_iter().map(|a| {
-        row![
-            container(text(shortcuts::hints(a)).size(13).font(ui_theme::BOLD))
-                .width(130)
-                .align_x(iced::Right),
-            text(shortcuts::label(a, s))
-                .size(13)
-                .color(ui_theme::palette().text),
-        ]
-        .spacing(ui_theme::SPACING)
-        .align_y(Alignment::Center)
-        .into()
-    }))
-    .spacing(8);
+    let rows =
+        Column::with_children(shortcuts::actions().into_iter().map(|a| key_row(a, s))).spacing(8);
     let dim = |_: &iced::Theme| container::Style {
         background: Some(iced::Color::from_rgba(0.0, 0.0, 0.0, 0.6).into()),
         ..container::Style::default()
@@ -100,6 +93,21 @@ fn shortcut_sheet(app: &App) -> Element<'_, Msg> {
         .style(dim),
     )
     .on_press(Msg::ToggleShortcuts)
+    .into()
+}
+
+/// One shortcut: its keys, then what it does. The sheet and the tour card share it.
+pub(crate) fn key_row(a: Action, s: &Strings) -> Element<'_, Msg> {
+    row![
+        container(text(shortcuts::hints(a)).size(13).font(ui_theme::BOLD))
+            .width(130)
+            .align_x(iced::Right),
+        text(shortcuts::label(a, s))
+            .size(13)
+            .color(ui_theme::palette().text),
+    ]
+    .spacing(ui_theme::SPACING)
+    .align_y(Alignment::Center)
     .into()
 }
 
@@ -128,7 +136,7 @@ fn top_bar(app: &App) -> Element<'_, Msg> {
     // Equal side columns keep the tabs centered whatever the chips say.
     row![
         container(brand).width(Fill),
-        tabs,
+        tour::ring(app, Target::Tabs, tabs),
         container(status_chips(app))
             .width(Fill)
             .align_x(iced::Right),

@@ -6,7 +6,9 @@ use crate::msg::themes::Sample;
 use crate::msg::{Msg, ThemesMsg};
 use crate::shortcuts::Action;
 use crate::state::themes::{PICKER_SURFACE_ID, PREVIEW_SAMPLE, Picker, sorted_themes, thumb_for};
+use crate::state::tour::Target;
 use crate::ui_theme;
+use crate::view::tour::ring;
 use crate::widgets::card::card;
 use crate::widgets::color_picker;
 use crate::widgets::hint;
@@ -36,11 +38,14 @@ const PREVIEW_MAX_H: f32 = 540.0;
 const SCROLL_GUTTER: f32 = 10.0;
 
 pub fn show(app: &App) -> Element<'_, Msg> {
-    let page: Element<'_, Msg> = row![theme_list(app), editor(app)]
-        .spacing(ui_theme::SPACING)
-        .padding([0, ui_theme::SPACING as u16])
-        .height(Fill)
-        .into();
+    let page: Element<'_, Msg> = row![
+        ring(app, Target::ThemeList, theme_list(app)),
+        ring(app, Target::ThemeEditor, editor(app)),
+    ]
+    .spacing(ui_theme::SPACING)
+    .padding([0, ui_theme::SPACING as u16])
+    .height(Fill)
+    .into();
     match &app.themes.picker {
         Some(p) => stack![page, opaque(picker_card(app, p))].into(),
         None => page,

@@ -11,3 +11,4 @@ pub mod projector;
 pub mod settings;
 pub mod shell;
 pub mod themes;
+pub mod tour;

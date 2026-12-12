@@ -3,8 +3,10 @@
 use crate::app::App;
 use crate::msg::{HymnalsMsg, Msg};
 use crate::shortcuts::Action;
+use crate::state::tour::Target;
 use crate::ui_theme;
 use crate::view::bible::{gutter, thin_scrollbar};
+use crate::view::tour::ring;
 use crate::widgets::card::card;
 use crate::widgets::hint::labeled;
 use crate::widgets::icon::{self, Icon, icon};
@@ -75,7 +77,7 @@ pub fn bar(app: &App) -> Element<'_, Msg> {
             |only| h(HymnalsMsg::Only(only)),
         ));
     }
-    col.into()
+    ring(app, Target::HymnalBar, col)
 }
 
 /// Catalog entries whose name, abbreviation, language or code contain the

@@ -6,8 +6,10 @@ use crate::msg::{Msg, ProgramMsg, SettingsMsg};
 use crate::shortcuts::{self, Action};
 use crate::state::present::{self, MAX_THUMBS};
 use crate::state::program::{self, AddHit, Group};
+use crate::state::tour::Target;
 use crate::ui_theme;
 use crate::view::shell::shorten;
+use crate::view::tour::ring;
 use crate::widgets::card::card;
 use crate::widgets::hint;
 use crate::widgets::icon::{Icon, icon};
@@ -121,11 +123,15 @@ pub fn show(app: &App) -> Element<'_, Msg> {
     let page: Element<'_, Msg> = responsive(move |size| {
         let c = columns(size);
         let narrow = size.width < WIDE_FROM;
-        row![deck(app), preview(app, narrow), right_column(app, &c)]
-            .spacing(ui_theme::SPACING)
-            .padding([0, ui_theme::SPACING as u16])
-            .height(Fill)
-            .into()
+        row![
+            ring(app, Target::ProgramList, deck(app)),
+            ring(app, Target::ProgramPreview, preview(app, narrow)),
+            right_column(app, &c),
+        ]
+        .spacing(ui_theme::SPACING)
+        .padding([0, ui_theme::SPACING as u16])
+        .height(Fill)
+        .into()
     })
     .into();
     let mut layers = stack![page];
@@ -717,7 +723,7 @@ fn header(app: &App) -> Element<'_, Msg> {
         ]
         .spacing(8)
         .align_y(Alignment::Center),
-        add_field(app),
+        ring(app, Target::ProgramAdd, add_field(app)),
     ]
     .spacing(8)
     .width(HEAD_W)

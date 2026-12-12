@@ -4,8 +4,10 @@
 use crate::app::App;
 use crate::msg::{ExplorerMsg, Msg};
 use crate::state::explorer::{self, Body, Tile};
+use crate::state::tour::Target;
 use crate::ui_theme;
 use crate::view::program::{file_icon, short_name, tip};
+use crate::view::tour::ring;
 use crate::widgets::card::card;
 use crate::widgets::icon::{Icon, icon};
 use crate::widgets::scene_view::{key, scene_view};
@@ -37,7 +39,8 @@ fn x(m: ExplorerMsg) -> Msg {
 pub fn show(app: &App, w: f32) -> Element<'_, Msg> {
     let inner = w - 2.0 * ui_theme::SPACING;
     let col = column![head(app), path_row(app, inner), body(app, inner)].spacing(8);
-    card(col).id(EXPLORER_ID).width(Fill).height(Fill).into()
+    let card = card(col).id(EXPLORER_ID).width(Fill).height(Fill);
+    ring(app, Target::ProgramExplorer, card)
 }
 
 fn icon_btn<'a>(glyph: Icon, msg: Option<Msg>) -> button::Button<'a, Msg> {

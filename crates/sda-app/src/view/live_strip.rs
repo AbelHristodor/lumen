@@ -7,9 +7,11 @@ use crate::msg::{Msg, ProgramMsg};
 use crate::shortcuts::Action;
 use crate::state::program::{self, music_player};
 use crate::state::projector::{self, Target};
+use crate::state::tour::Target as Tour;
 use crate::ui_theme;
 use crate::view::program::short_name;
 use crate::view::shell::shorten;
+use crate::view::tour::ring;
 use crate::widgets::hint::{labeled, labeled_end};
 use crate::widgets::icon::{Icon, icon};
 use crate::widgets::scene_view::{key, scene_view};
@@ -212,9 +214,12 @@ pub fn show(app: &App) -> Element<'_, Msg> {
         None => toggle.into(),
     };
 
-    let deck = column![nav, screen, row![picker, toggle].spacing(gap)]
-        .width(DECK_W)
-        .spacing(8);
+    let deck = column![
+        ring(app, Tour::LiveControls, column![nav, screen].spacing(8)),
+        ring(app, Tour::Projector, row![picker, toggle].spacing(gap)),
+    ]
+    .width(DECK_W)
+    .spacing(8);
 
     container(
         row![

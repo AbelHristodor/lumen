@@ -5,7 +5,9 @@ use crate::displays;
 use crate::msg::settings::Section;
 use crate::msg::{HymnalsMsg, Msg, SettingsMsg};
 use crate::state::settings::{data_dir, installed_bibles};
+use crate::state::tour::Target;
 use crate::ui_theme::{self, AppTheme};
+use crate::view::tour::ring;
 use crate::widgets::card::card;
 use crate::widgets::icon::{Icon, icon};
 use crate::widgets::segmented::segmented_on_card;
@@ -107,7 +109,7 @@ pub fn show(app: &App) -> Element<'_, Msg> {
         Section::About => about(app),
     };
     row![
-        card(nav).width(180).height(Fill),
+        ring(app, Target::SettingsNav, card(nav).width(180).height(Fill)),
         card(scrollable(body.spacing(ui_theme::SPACING * 2.0).width(Fill)).height(Fill))
             .width(Fill)
             .height(Fill),
@@ -153,7 +155,12 @@ fn general(app: &App) -> Column<'_, Msg> {
         ));
     }
     column![
-        group([heading(&s.language_heading), langs]),
+        // Stand in until the Tour group exists.
+        ring(
+            app,
+            Target::TourAgain,
+            group([heading(&s.language_heading), langs])
+        ),
         group([updates.into()]),
     ]
 }

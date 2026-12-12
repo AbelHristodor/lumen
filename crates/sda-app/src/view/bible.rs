@@ -4,7 +4,9 @@ use crate::app::App;
 use crate::msg::{BibleMsg, Msg};
 use crate::shortcuts::Action;
 use crate::state::bible::BibleState;
+use crate::state::tour::Target;
 use crate::ui_theme;
+use crate::view::tour::ring;
 use crate::widgets::card::card;
 use crate::widgets::hint::labeled;
 use crate::widgets::icon::{self, Icon, icon};
@@ -77,10 +79,14 @@ fn b(m: BibleMsg) -> Msg {
 pub fn show(app: &App) -> Element<'_, Msg> {
     let st = &app.bible;
     let body: Element<'_, Msg> = if st.bible.is_some() {
-        row![books_pane(app), verses_pane(app), side_pane(app)]
-            .spacing(ui_theme::SPACING)
-            .height(Fill)
-            .into()
+        row![
+            books_pane(app),
+            ring(app, Target::BibleVerses, verses_pane(app)),
+            side_pane(app),
+        ]
+        .spacing(ui_theme::SPACING)
+        .height(Fill)
+        .into()
     } else {
         empty_state(app)
     };
@@ -191,10 +197,15 @@ fn top_row(app: &App) -> Element<'_, Msg> {
     if !extra.is_empty() {
         versions = versions.push(separator_picker(app));
     }
-    row![versions, input, mode, manage]
-        .spacing(ui_theme::SPACING)
-        .align_y(Alignment::Center)
-        .into()
+    row![
+        ring(app, Target::BibleVersions, versions),
+        ring(app, Target::BibleInput, input),
+        mode,
+        manage,
+    ]
+    .spacing(ui_theme::SPACING)
+    .align_y(Alignment::Center)
+    .into()
 }
 
 /// An extra version with a button that removes it.
@@ -499,7 +510,7 @@ const PREVIEW_WIDTH: f32 = 380.0;
 /// theme and history cards of the Present tab. Text mode lists its hits
 /// under the preview instead and takes the whole column for them.
 fn side_pane(app: &App) -> Element<'_, Msg> {
-    let mut col = column![preview_pane(app)]
+    let mut col = column![ring(app, Target::BiblePreview, preview_pane(app))]
         .spacing(ui_theme::SPACING)
         .width(PREVIEW_WIDTH)
         .height(Fill);
