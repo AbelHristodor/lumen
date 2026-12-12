@@ -538,6 +538,9 @@ cost nothing.
   leaves the live slides as they are. With Original on a save or a reset
   never swaps the live slides, loaded pages or not. A hymn whose slide
   count changed is not swapped either.
+- `App::install_searcher` clears `PresentState.resolved`, the cache of
+  drawn preview slides. Its key is the path and the mtime of the hymn
+  file, and a fix changes neither.
 - `EditorState` holds `Content::Hymn` or `Content::Text`. `EditorState::hymn` and
   `text` read them. Every `text_editor` uses `box_keys`, so a Cmd key
   types no letter. The title box also drops Enter.
@@ -841,6 +844,15 @@ dragging selects a range. A press that is canceled never presents. `shortcuts::f
   `live_verses` gives its live verses. The pane marks them with a bar. Its
   header keeps a tag slot that is always there and the hint
   `bible_live_hint_fmt`, so the rows never move.
+- `follows_live` tells if the Preview card of the Bible tab shows the live
+  picture. It needs the live chapter on the tab and a selection that is
+  empty or equal to `Reading.picked`, the selection that went live. A
+  chapter change of the reading clears `picked`. The card then draws
+  `view::program::live_picture` under the key `bible_preview`, the same
+  picture as the Live pane of the Program tab, in the live card style
+  with the LIVE or Blank tag and the live slide number. Its pager shows
+  the live position and sends `Msg::LivePrev` and `Msg::LiveNext`. Any
+  other selection shows the packed selection as before.
 - A plain press in the live chapter sets `pressed`. Its release shows the
   verse alone through `verse_slide`. A move to another verse turns it into
   a drag that only selects. Leaving the pressed verse cancels the click. `LiveState.shown` counts every output change.
