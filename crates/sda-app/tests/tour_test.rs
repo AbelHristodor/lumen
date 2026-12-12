@@ -354,3 +354,36 @@ fn the_card_keeps_its_buttons_at_the_smallest_window_in_every_language() {
         }
     }
 }
+
+#[test]
+fn the_bible_versions_step_rings_the_bibles_button_too() {
+    let mut app = App::for_test();
+    app.bible.bible = Some(mini());
+    app.bible.version = Some("bible_mini".into());
+    app.bible.installed = vec!["bible_mini".into()];
+    let _ = app.update(t(TourMsg::Open));
+    // Step 14 is the bible_versions step.
+    for _ in 0..14 {
+        let _ = app.update(t(TourMsg::Next));
+    }
+    let mut ui = ui(&app, 1280.0, 800.0);
+    let input = ui
+        .find(selector::id(sda_app::view::bible::INPUT_ID))
+        .expect("input")
+        .bounds();
+    let ring = iced::widget::Id::new(RING_ID);
+    let mut rings = Vec::new();
+    // A selector that never matches walks the whole tree and keeps every ring.
+    let _ = ui.find(|c: iced_test::selector::Candidate<'_>| {
+        if c.id() == Some(&ring) {
+            rings.push(c.bounds());
+        }
+        None::<()>
+    });
+    assert_eq!(rings.len(), 2, "{rings:?}");
+    // The Bibles button is the last widget of the row, right of the input.
+    assert!(
+        rings.iter().any(|r| r.x >= input.x + input.width),
+        "{rings:?}"
+    );
+}

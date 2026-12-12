@@ -201,7 +201,7 @@ fn top_row(app: &App) -> Element<'_, Msg> {
         ring(app, Target::BibleVersions, versions),
         ring(app, Target::BibleInput, input),
         mode,
-        manage,
+        ring(app, Target::BibleVersions, manage),
     ]
     .spacing(ui_theme::SPACING)
     .align_y(Alignment::Center)
