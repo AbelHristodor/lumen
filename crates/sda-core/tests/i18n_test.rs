@@ -57,7 +57,7 @@ fn italian_and_romanian_are_translated_not_copied() {
 
 #[test]
 fn field_count_matches_struct() {
-    assert_eq!(Strings::for_language(Language::En).as_fields().len(), 382);
+    assert_eq!(Strings::for_language(Language::En).as_fields().len(), 433);
 }
 
 #[test]
@@ -93,5 +93,27 @@ fn romanian_uses_comma_below_not_cedilla() {
 fn the_up_to_date_chip_has_no_full_stop() {
     for lang in [Language::En, Language::It, Language::Ro] {
         assert!(!Strings::for_language(lang).update_up_to_date.ends_with('.'));
+    }
+}
+
+#[test]
+fn tour_bodies_fit_the_card() {
+    for lang in Language::all() {
+        let s = Strings::for_language(lang);
+        for (i, t) in s.tour.texts().iter().enumerate() {
+            let n = t.body.chars().count();
+            assert!(n <= 300, "{lang:?} step {i} body has {n} characters");
+        }
+    }
+}
+
+#[test]
+fn every_tour_step_is_translated() {
+    let en = Strings::for_language(Language::En);
+    for lang in [Language::It, Language::Ro] {
+        let s = Strings::for_language(lang);
+        for (i, (t, e)) in s.tour.texts().iter().zip(en.tour.texts()).enumerate() {
+            assert_ne!(t.body, e.body, "{lang:?} step {i}");
+        }
     }
 }

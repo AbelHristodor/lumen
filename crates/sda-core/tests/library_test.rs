@@ -34,3 +34,15 @@ fn config_media_dir_survives_a_save_and_an_old_file_loads_without_it() {
     std::fs::write(&path, "libraries = []\n").unwrap();
     assert_eq!(Config::load(&path).unwrap().media_dir, None);
 }
+
+#[test]
+fn a_config_with_no_tour_seen_loads_as_not_seen_and_keeps_a_saved_true() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("config.toml");
+    std::fs::write(&path, "libraries = []\n").unwrap();
+    let mut cfg = Config::load(&path).unwrap();
+    assert!(!cfg.tour_seen);
+    cfg.tour_seen = true;
+    cfg.save(&path).unwrap();
+    assert!(Config::load(&path).unwrap().tour_seen);
+}

@@ -58,6 +58,82 @@ impl Language {
     }
 }
 
+/// Steps of the first start tour, in the order the tour shows them.
+pub const TOUR_LEN: usize = 22;
+
+/// The title and the body of one tour step.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TourText {
+    pub title: String,
+    pub body: String,
+}
+
+impl TourText {
+    fn new(title: &str, body: &str) -> TourText {
+        TourText {
+            title: title.into(),
+            body: body.into(),
+        }
+    }
+}
+
+/// One text per tour step. Named fields make a missing step a compile error.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TourStrings {
+    pub welcome: TourText,
+    pub live_strip: TourText,
+    pub projector: TourText,
+    pub live_keys: TourText,
+    pub program: TourText,
+    pub program_add: TourText,
+    pub program_files: TourText,
+    pub program_live: TourText,
+    pub program_next: TourText,
+    pub program_edit: TourText,
+    pub hymns: TourText,
+    pub hymn_live: TourText,
+    pub hymn_actions: TourText,
+    pub hymnals: TourText,
+    pub bible_versions: TourText,
+    pub bible_find: TourText,
+    pub bible_select: TourText,
+    pub bible_read: TourText,
+    pub themes: TourText,
+    pub theme_edit: TourText,
+    pub settings: TourText,
+    pub done: TourText,
+}
+
+impl TourStrings {
+    /// Every step in tour order.
+    pub fn texts(&self) -> [&TourText; TOUR_LEN] {
+        [
+            &self.welcome,
+            &self.live_strip,
+            &self.projector,
+            &self.live_keys,
+            &self.program,
+            &self.program_add,
+            &self.program_files,
+            &self.program_live,
+            &self.program_next,
+            &self.program_edit,
+            &self.hymns,
+            &self.hymn_live,
+            &self.hymn_actions,
+            &self.hymnals,
+            &self.bible_versions,
+            &self.bible_find,
+            &self.bible_select,
+            &self.bible_read,
+            &self.themes,
+            &self.theme_edit,
+            &self.settings,
+            &self.done,
+        ]
+    }
+}
+
 /// One user-facing string per field. Named fields make adding a string a
 /// compile error until every language provides it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -447,6 +523,14 @@ pub struct Strings {
     pub editor_no_fix: String,
     pub editor_structure_fmt: String,
     pub editor_not_indexed: String,
+    pub tour_skip: String,
+    pub tour_back: String,
+    pub tour_next: String,
+    pub tour_done: String,
+    pub tour_heading: String,
+    pub tour_again: String,
+    pub tour_again_hint: String,
+    pub tour: TourStrings,
 }
 
 impl Strings {
@@ -460,7 +544,7 @@ impl Strings {
 
     /// All field values, for completeness checks.
     pub fn as_fields(&self) -> Vec<&str> {
-        vec![
+        let mut fields: Vec<&str> = vec![
             &self.app_title,
             &self.search_placeholder,
             &self.prev_slide,
@@ -843,7 +927,19 @@ impl Strings {
             &self.editor_no_fix,
             &self.editor_structure_fmt,
             &self.editor_not_indexed,
-        ]
+            &self.tour_skip,
+            &self.tour_back,
+            &self.tour_next,
+            &self.tour_done,
+            &self.tour_heading,
+            &self.tour_again,
+            &self.tour_again_hint,
+        ];
+        for t in self.tour.texts() {
+            fields.push(&t.title);
+            fields.push(&t.body);
+        }
+        fields
     }
 
     fn en() -> Strings {
@@ -1230,6 +1326,37 @@ impl Strings {
             editor_no_fix: "No saved fix was found.".into(),
             editor_structure_fmt: "Slide {} has a line that looks like a label or a mark.".into(),
             editor_not_indexed: "This hymn is not in the index.".into(),
+            tour_skip: "Skip".into(),
+            tour_back: "Back".into(),
+            tour_next: "Next".into(),
+            tour_done: "Done".into(),
+            tour_heading: "Tour".into(),
+            tour_again: "Show the tour".into(),
+            tour_again_hint: "A walk through every tab and its keys. It is off while the projector is on.".into(),
+            tour: TourStrings {
+                welcome: TourText::new("Welcome to Lumen", "Lumen shows hymns, Bible verses and media on a projector. This tour walks through each tab. Press Right for the next step and Left to go back. Press Esc to leave. You can start it again from Settings."),
+                live_strip: TourText::new("The Live strip", "The strip at the bottom shows what the projector shows. It stays on every tab. It also tells which point of the program is live."),
+                projector: TourText::new("Turn the projector on", "Pick the display or a preset of displays here. Then press the Projector button. What you put live shows on that display."),
+                live_keys: TourText::new("Move through the slides", "These buttons and keys work on every tab. Blank hides the slide and keeps your place. Stop clears the slide and closes the projector."),
+                program: TourText::new("The program", "A program is the list of a whole service: hymns, Bible verses, files and text slides. Each row is a point. Lumen saves it on every change. The menu at the top switches between programs."),
+                program_add: TourText::new("Add hymns and verses", "Type a hymn number or title, a Bible reference such as John 3 16, a few words of a verse or a file name. Move with the arrows and press Enter to add. The new point goes after the selected row."),
+                program_files: TourText::new("Add files", "Click a file in the explorer to add it. You can also drop files on the window. Lumen takes pictures, videos, sound and slide files such as PowerPoint. New text slide in the add box makes a slide you type yourself."),
+                program_live: TourText::new("Put a point live", "Select a row and press Enter or Go Live. A double click on a row does the same. A click on a page of the live point shows that page. A sound point plays on Go Live."),
+                program_next: TourText::new("Go to the next point", "Next point puts the following point live from any tab. The right arrow stops on the last slide of a point. A Bible point reads on to the following verses one at a time."),
+                program_edit: TourText::new("Change the order", "Drag a row to move it. Remove takes a point out and Undo brings the last one back. An edit never changes what the projector shows."),
+                hymns: TourText::new("Find a hymn", "Search by number, title or any words of the text. Accents do not matter. Pick the hymnal at the top. The switch next to it keeps the search inside that hymnal."),
+                hymn_live: TourText::new("Present a hymn", "Press Enter or Go Live. The preview then follows the projector. A click on a slide of the live hymn shows that slide. A click on another hymn only previews it."),
+                hymn_actions: TourText::new("Add it or fix it", "Add to program puts the hymn into the open program. Edit opens the text so you can fix a typo. A right click on a slide does the same. The fix stays on this computer and Reset brings the hymnal text back."),
+                hymnals: TourText::new("Get more hymnals", "The hymnals button lists the hymnals you can download. Lumen checks them for updates at every start. Add your own folders of hymns in Settings under Library."),
+                bible_versions: TourText::new("Get a Bible", "Open Bibles to download a version. There are versions in many languages. You can show more than one version on the same slide."),
+                bible_find: TourText::new("Find a passage", "Type a reference such as John 3 16 or mat 5 3-12. Lumen jumps there while you type. Switch to text search to find a verse by its words. You can also pick a book and a chapter on the left."),
+                bible_select: TourText::new("Choose the verses", "Click a verse to select it. Shift click or drag selects a range. With nothing selected the whole chapter is shown. Press Enter to put the selection live."),
+                bible_read: TourText::new("Keep reading", "Next on the last verse goes on to the following verse and into the next chapter. Once a chapter is live a click on a verse shows it at once. Hold Cmd or Ctrl and click to select instead. The preview shows the live slide."),
+                themes: TourText::new("Pick a theme", "A theme sets the font, the colors, the background and the transition of every slide. Choose the theme for the projector here."),
+                theme_edit: TourText::new("Make it yours", "Change the text, the background and the transition in the editor. The preview shows a hymn or a Bible verse with your changes."),
+                settings: TourText::new("Settings", "Set the language and the look of the app, the default display and display presets, your own hymn folders and the YouTube download. About shows the version and the data folder."),
+                done: TourText::new("You are set", "The question mark button in the top bar lists every shortcut. Start this tour again here at any time."),
+            },
         }
     }
 
@@ -1617,6 +1744,37 @@ impl Strings {
             editor_no_fix: "Nessuna correzione salvata trovata.".into(),
             editor_structure_fmt: "La diapositiva {} ha una riga che sembra un'etichetta o un segno.".into(),
             editor_not_indexed: "Questo inno non è nell'indice.".into(),
+            tour_skip: "Salta".into(),
+            tour_back: "Indietro".into(),
+            tour_next: "Avanti".into(),
+            tour_done: "Fine".into(),
+            tour_heading: "Guida".into(),
+            tour_again: "Mostra la guida".into(),
+            tour_again_hint: "Un giro di ogni scheda e dei suoi tasti. Non è attivo mentre il proiettore è acceso.".into(),
+            tour: TourStrings {
+                welcome: TourText::new("Benvenuto in Lumen", "Lumen mostra inni, versetti della Bibbia e media su un proiettore. Questa guida passa per ogni scheda. Premi Destra per il passo successivo e Sinistra per tornare indietro. Premi Esc per uscire. Puoi riaprirla dalle Impostazioni."),
+                live_strip: TourText::new("La barra Live", "La barra in basso mostra ciò che mostra il proiettore. Resta in ogni scheda. Indica anche quale punto del programma è in onda."),
+                projector: TourText::new("Accendi il proiettore", "Scegli qui lo schermo o un preset di schermi. Poi premi il pulsante Proiettore. Ciò che mandi in onda appare su quello schermo."),
+                live_keys: TourText::new("Scorri le diapositive", "Questi pulsanti e tasti funzionano in ogni scheda. Schermo nero nasconde la diapositiva e tiene il segno. Ferma toglie la diapositiva e chiude il proiettore."),
+                program: TourText::new("Il programma", "Un programma è la lista di un intero culto: inni, versetti della Bibbia, file e diapositive di testo. Ogni riga è un punto. Lumen lo salva a ogni modifica. Il menu in alto passa da un programma all'altro."),
+                program_add: TourText::new("Aggiungi inni e versetti", "Scrivi il numero o il titolo di un inno, un riferimento come Giovanni 3 16, alcune parole di un versetto o il nome di un file. Muoviti con le frecce e premi Invio per aggiungere. Il nuovo punto va dopo la riga selezionata."),
+                program_files: TourText::new("Aggiungi file", "Fai clic su un file nell'esploratore per aggiungerlo. Puoi anche trascinare i file sulla finestra. Lumen accetta immagini, video, audio e diapositive come PowerPoint. Nuova diapositiva di testo nella casella crea una diapositiva che scrivi tu."),
+                program_live: TourText::new("Manda in onda un punto", "Seleziona una riga e premi Invio o Manda in onda. Un doppio clic sulla riga fa lo stesso. Un clic su una pagina del punto in onda mostra quella pagina. Un punto audio parte con Manda in onda."),
+                program_next: TourText::new("Vai al punto successivo", "Punto successivo manda in onda il punto seguente da ogni scheda. La freccia destra si ferma sull'ultima diapositiva di un punto. Un punto della Bibbia continua con i versetti seguenti uno alla volta."),
+                program_edit: TourText::new("Cambia l'ordine", "Trascina una riga per spostarla. Rimuovi toglie un punto e Annulla riporta l'ultimo. Una modifica non cambia mai ciò che mostra il proiettore."),
+                hymns: TourText::new("Trova un inno", "Cerca per numero, titolo o parole del testo. Gli accenti non contano. Scegli l'innario in alto. L'interruttore accanto limita la ricerca a quell'innario."),
+                hymn_live: TourText::new("Presenta un inno", "Premi Invio o Manda in onda. L'anteprima poi segue il proiettore. Un clic su una diapositiva dell'inno in onda mostra quella diapositiva. Un clic su un altro inno ne mostra solo l'anteprima."),
+                hymn_actions: TourText::new("Aggiungilo o correggilo", "Aggiungi al programma mette l'inno nel programma aperto. Modifica apre il testo per correggere un errore. Un clic destro su una diapositiva fa lo stesso. La correzione resta su questo computer e Ripristina riporta il testo dell'innario."),
+                hymnals: TourText::new("Altri innari", "Il pulsante degli innari elenca gli innari che puoi scaricare. Lumen cerca aggiornamenti a ogni avvio. Aggiungi le tue cartelle di inni nelle Impostazioni alla voce Innario."),
+                bible_versions: TourText::new("Scarica una Bibbia", "Apri Bibbie per scaricare una versione. Ci sono versioni in molte lingue. Puoi mostrare più versioni sulla stessa diapositiva."),
+                bible_find: TourText::new("Trova un passo", "Scrivi un riferimento come Giovanni 3 16 o mt 5 3-12. Lumen ci arriva mentre scrivi. Passa alla ricerca Testo per trovare un versetto dalle sue parole. Puoi anche scegliere un libro e un capitolo a sinistra."),
+                bible_select: TourText::new("Scegli i versetti", "Fai clic su un versetto per selezionarlo. Maiusc e clic o un trascinamento seleziona un intervallo. Senza selezione si mostra tutto il capitolo. Premi Invio per mandare in onda la selezione."),
+                bible_read: TourText::new("Continua a leggere", "Succ sull'ultimo versetto passa al versetto seguente e al capitolo dopo. Quando un capitolo è in onda un clic su un versetto lo mostra subito. Tieni premuto Cmd o Ctrl e fai clic per selezionare. L'anteprima mostra la diapositiva in onda."),
+                themes: TourText::new("Scegli un tema", "Un tema imposta il carattere, i colori, lo sfondo e la transizione di ogni diapositiva. Scegli qui il tema per il proiettore."),
+                theme_edit: TourText::new("Rendilo tuo", "Cambia il testo, lo sfondo e la transizione nell'editor. L'anteprima mostra un inno o un versetto della Bibbia con le tue modifiche."),
+                settings: TourText::new("Impostazioni", "Imposta la lingua e l'aspetto dell'app, lo schermo predefinito e i preset di schermi, le tue cartelle di inni e il download da YouTube. Informazioni mostra la versione e la cartella dei dati."),
+                done: TourText::new("Tutto pronto", "Il pulsante col punto di domanda nella barra in alto elenca ogni scorciatoia. Puoi riaprire questa guida qui quando vuoi."),
+            },
         }
     }
 
@@ -2004,6 +2162,37 @@ impl Strings {
             editor_no_fix: "Nu s-a găsit nicio corectură salvată.".into(),
             editor_structure_fmt: "Diapozitivul {} are un rând care pare o etichetă sau un semn.".into(),
             editor_not_indexed: "Acest imn nu este în index.".into(),
+            tour_skip: "Sari peste".into(),
+            tour_back: "Înapoi".into(),
+            tour_next: "Înainte".into(),
+            tour_done: "Gata".into(),
+            tour_heading: "Tur".into(),
+            tour_again: "Arată turul".into(),
+            tour_again_hint: "O trecere prin fiecare filă și tastele ei. Nu merge cât timp proiectorul e pornit.".into(),
+            tour: TourStrings {
+                welcome: TourText::new("Bun venit în Lumen", "Lumen arată imnuri, versete din Biblie și media pe un proiector. Acest tur trece prin fiecare filă. Apasă Dreapta pentru pasul următor și Stânga ca să revii. Apasă Esc ca să ieși. Îl poți porni din nou din Setări."),
+                live_strip: TourText::new("Bara Live", "Bara de jos arată ce arată proiectorul. Rămâne pe fiecare filă. Arată și ce punct din program este în direct."),
+                projector: TourText::new("Pornește proiectorul", "Alege aici ecranul sau o presetare de ecrane. Apoi apasă butonul Proiector. Ce trimiți în direct apare pe acel ecran."),
+                live_keys: TourText::new("Treci prin diapozitive", "Aceste butoane și taste merg pe orice filă. Ecran negru ascunde diapozitivul și păstrează locul. Oprește scoate diapozitivul și închide proiectorul."),
+                program: TourText::new("Programul", "Un program este lista unui serviciu întreg: imnuri, versete din Biblie, fișiere și diapozitive cu text. Fiecare rând este un punct. Lumen îl salvează la fiecare schimbare. Meniul de sus schimbă între programe."),
+                program_add: TourText::new("Adaugă imnuri și versete", "Scrie numărul sau titlul unui imn, o referință precum Ioan 3 16, câteva cuvinte dintr-un verset sau numele unui fișier. Mergi cu săgețile și apasă Enter ca să adaugi. Punctul nou vine după rândul selectat."),
+                program_files: TourText::new("Adaugă fișiere", "Fă clic pe un fișier din explorator ca să îl adaugi. Poți și să tragi fișiere pe fereastră. Lumen primește imagini, video, sunet și diapozitive precum PowerPoint. Diapozitiv nou cu text din caseta de adăugare face un diapozitiv scris de tine."),
+                program_live: TourText::new("Trimite un punct în direct", "Selectează un rând și apasă Enter sau Trimite în direct. Un dublu clic pe rând face la fel. Un clic pe o pagină a punctului în direct arată acea pagină. Un punct cu sunet pornește la Trimite în direct."),
+                program_next: TourText::new("Treci la punctul următor", "Punctul următor trimite în direct punctul care urmează de pe orice filă. Săgeata dreapta se oprește pe ultimul diapozitiv al unui punct. Un punct din Biblie citește mai departe versetele care urmează unul câte unul."),
+                program_edit: TourText::new("Schimbă ordinea", "Trage un rând ca să îl muți. Elimină scoate un punct și Anulează îl aduce înapoi pe ultimul. O modificare nu schimbă niciodată ce arată proiectorul."),
+                hymns: TourText::new("Găsește un imn", "Caută după număr, titlu sau orice cuvinte din text. Diacriticele nu contează. Alege imnarul de sus. Comutatorul de lângă el ține căutarea în acel imnar."),
+                hymn_live: TourText::new("Prezintă un imn", "Apasă Enter sau Trimite în direct. Apoi previzualizarea urmează proiectorul. Un clic pe un diapozitiv al imnului în direct arată acel diapozitiv. Un clic pe alt imn doar îl previzualizează."),
+                hymn_actions: TourText::new("Adaugă sau corectează", "Adaugă la program pune imnul în programul deschis. Editează deschide textul ca să corectezi o greșeală. Un clic dreapta pe un diapozitiv face la fel. Corectura rămâne pe acest calculator și Resetează readuce textul din imnar."),
+                hymnals: TourText::new("Mai multe imnare", "Butonul imnarelor arată imnarele pe care le poți descărca. Lumen caută actualizări la fiecare pornire. Adaugă folderele tale de imnuri în Setări la Imnar."),
+                bible_versions: TourText::new("Ia o Biblie", "Deschide Biblii ca să descarci o versiune. Sunt versiuni în multe limbi. Poți arăta mai multe versiuni pe același diapozitiv."),
+                bible_find: TourText::new("Găsește un pasaj", "Scrie o referință precum Ioan 3 16 sau mat 5 3-12. Lumen sare acolo cât scrii. Treci la căutarea Text ca să găsești un verset după cuvinte. Poți alege și o carte și un capitol în stânga."),
+                bible_select: TourText::new("Alege versetele", "Fă clic pe un verset ca să îl selectezi. Shift și clic sau tragerea selectează un interval. Fără selecție se arată tot capitolul. Apasă Enter ca să trimiți selecția în direct."),
+                bible_read: TourText::new("Citește mai departe", "Înainte pe ultimul verset trece la versetul următor și în capitolul următor. Când un capitol e în direct un clic pe un verset îl arată imediat. Ține apăsat Cmd sau Ctrl și fă clic ca să selectezi. Previzualizarea arată diapozitivul în direct."),
+                themes: TourText::new("Alege o temă", "O temă stabilește fontul, culorile, fundalul și tranziția fiecărui diapozitiv. Alege aici tema pentru proiector."),
+                theme_edit: TourText::new("Personalizează", "Schimbă textul, fundalul și tranziția în editor. Previzualizarea arată un imn sau un verset din Biblie cu schimbările tale."),
+                settings: TourText::new("Setări", "Alege limba și aspectul aplicației, ecranul implicit și presetările de ecrane, folderele tale de imnuri și descărcarea de pe YouTube. Despre arată versiunea și folderul de date."),
+                done: TourText::new("Ești gata", "Butonul cu semnul întrebării din bara de sus arată toate scurtăturile. Poți porni din nou turul de aici oricând."),
+            },
         }
     }
 }
