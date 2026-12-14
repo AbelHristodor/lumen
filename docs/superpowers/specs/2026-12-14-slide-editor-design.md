@@ -1,7 +1,7 @@
 # Slide editor design
 
 Date: 2026-12-14
-Status: draft for the owner. Nothing is built yet.
+Status: agreed with the owner on 2026-12-14. Nothing is built yet.
 
 ## What was asked
 
@@ -56,10 +56,11 @@ A new module `sda_core::slide`. No UI and no GPU.
   kept. It never fails the program.
 * A text box holds paragraphs. A paragraph is an object with its text,
   its spans, alignment, line spacing, bullet level and indent.
-* A span sets any of font, size, bold, italic, underline, strikethrough
-  and color. Every one is optional. Unset means inherit.
-* A text box has a role: title, body or none. The role picks the theme
-  style that unset attributes inherit from.
+* A text box has a base style: font, size, bold, italic, underline,
+  strikethrough and color. A new box copies it from the live theme once.
+  After that a theme change never restyles the text.
+* A span sets any of the same attributes. Every one is optional. Unset
+  means the base style of its box.
 * A text box has an overflow rule: shrink with a floor, clip or grow.
   Shrink is the default. The editor warns when text hits the floor.
 * A text box has vertical alignment, padding, an optional fill, shadow
@@ -192,19 +193,20 @@ clipboard. Preedit display. Speaker notes.
 5. Fonts are the bundled ones plus system fonts, as in Themes.
 6. Phase 1 ships nothing visible.
 
-## Questions only the owner can answer
+## Answers of the owner, 2026-12-14
 
-1. Should text on a slide follow the theme font and color until you set
-   them, or keep a fixed look from the moment it is made?
-2. Where else will the component be used besides text points of the
-   program?
-3. Is the list of phase 5 right, and is anything on the out of scope list
-   something you need?
+1. Text looks the way the user set it. It does not follow the theme. So
+   the model has no inherit from the theme and no box role.
+2. The component is used only for text points of the program for now.
+3. The phase 5 list is right. Nothing on the out of scope list is needed.
 
 ## Not verified
 
 * Whether macOS puts a composed letter in the key press text.
 * How the Windows Romanian layouts deliver ș and ț.
 * The time of a `tiny-skia` compose at 4K.
-* Whether fixed text shrinks to 20 percent today and whether the pixel
-  floor in `text.rs` changes line breaks. Both are checked in phase 1.
+* Whether the pixel floor in `text.rs` changes line breaks. Checked in
+  phase 1.
+
+Checked since: fixed text does shrink as one block down to 20 percent,
+`text.rs` near line 181.
