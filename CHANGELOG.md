@@ -1,37 +1,22 @@
 # Changelog
 
-## Unreleased
+## v2.6.0
 
-### Changed
+Fix a hymn text yourself. Write your own slides. Browse your media next to the program. Read on through the Bible one verse at a time.
 
-- The first start shows a tour of every tab and its keys.
-- Settings can show the tour again.
-- The Hymns preview follows the live slide while the live hymn is selected.
-- A click on a slide of the live hymn puts that slide live. A click on another hymn only previews it.
-- The live slide of the live hymn carries a LIVE tag. The Preview head says that a click shows the slide.
-- Turning Original off on the live hymn shows the parsed slides on the projector at once.
-- Next and Prev read on past the live Bible verses one verse at a time.
-- Reading on crosses into the next chapter and stops at the end of the book.
-- A Bible point of a program reads on too. Next point still moves to the next point.
-- The verses pane marks the live verse and follows the reading into the next chapter.
-- A click on a verse of the live chapter puts it live. Cmd/Ctrl click selects it instead. Sliding off the verse before the release cancels the click.
-- The Preview of the Bible tab shows the live slide once a verse is live. It moves with Next and Prev. Picking other verses shows the selection again.
-- A program takes `.ppsx`, `.ppt`, `.pps` and `.odp` slide files next to `.pptx`.
-- A slide file that needs LibreOffice or PowerPoint says so. It loads once Detect again finds a converter, or at the next start.
-- The Program tab has three columns. A Live pane on the right shows what the projector shows.
-- A media explorer under the Live pane lists the photos, videos, sounds and slide files of a folder.
-- A click on a file in the explorer adds it to the program after the selected point.
-- The explorer tiles show a picture of each photo, video and slide file.
-- Only LibreOffice draws the first page of a slide file in the explorer. Browsing never opens PowerPoint.
-- The explorer opens the last folder again at the next start.
+### Hymn editor
+
 - Fix the text of a hymn on your own computer. Right click a slide in the Hymns tab or click Edit.
 - The editor opens in its own window on the chosen slide. It has one box per slide and a row of buttons for Romanian or Italian letters.
-- Keys typed in the editor never move the projector.
 - A saved fix shows at once. A live hymn changes on the same slide with no transition. A hymn live with Original on keeps its pages.
+- Keys typed in the editor never move the projector.
 - A fixed hymn shows a pencil in the list and an Edited tag. Search finds the fixed words.
-- A fix stays when the hymnal updates or syncs again. A fix is not used when an update changes the number of slides of the hymn. Reset brings back the hymnal text.
+- A fix stays when the hymnal updates or syncs again. Reset brings back the hymnal text.
+- A fix is not used when an update changes the number of slides of the hymn.
 - Closing the editor or the main window with unsaved text asks first.
-- The Go Live, Add to program and Edit buttons wrap so each one shows at the smallest window.
+
+### Text slides
+
 - A program can hold a text slide. Type a title in the add box and pick New text slide.
 - The text slide editor has a title box and a body box. Bold and six colors work on the selected words.
 - A text slide shows under the live theme, under a theme you pick or over a picture. The next point shows under the active theme again.
@@ -39,6 +24,50 @@
 - A text slide whose picture or theme is gone warns on its row and still goes live on the live theme. Locate picks a new picture.
 - An older Lumen skips a program file that holds a text slide.
 - Known limits: the boxes have no undo. A text slide is one slide. It has no font choice and no text position.
+
+### Program
+
+- The Program tab has three columns. A Live pane on the right shows what the projector shows.
+- A media explorer under the Live pane lists the photos, videos, sounds and slide files of a folder.
+- A click on a file in the explorer adds it to the program after the selected point.
+- The explorer tiles show a picture of each photo, video and slide file.
+- The explorer opens the last folder again at the next start.
+- Only LibreOffice draws the first page of a slide file in the explorer. Browsing never opens PowerPoint.
+- A program takes `.ppsx`, `.ppt`, `.pps` and `.odp` slide files next to `.pptx`.
+- A slide file that needs LibreOffice or PowerPoint says so. It loads once Detect again finds a converter, or at the next start.
+
+### Bible
+
+- Next and Prev read on past the live Bible verses one verse at a time.
+- Reading on crosses into the next chapter and stops at the end of the book.
+- A Bible point of a program reads on too. Next point still moves to the next point.
+- The verses pane marks the live verse and follows the reading into the next chapter.
+- A click on a verse of the live chapter puts it live. Cmd/Ctrl click selects it instead. Sliding off the verse before the release cancels the click.
+- The Preview shows the live slide once a verse is live. It moves with Next and Prev. Picking other verses shows the selection again.
+
+### Hymns
+
+- The preview follows the live slide while the live hymn is selected.
+- A click on a slide of the live hymn puts that slide live. A click on another hymn only previews it.
+- The live slide of the live hymn carries a LIVE tag. The Preview head says that a click shows the slide.
+- Turning Original off on the live hymn shows the parsed slides on the projector at once.
+- The Go Live, Add to program and Edit buttons wrap so each one shows at the smallest window.
+
+### Tour
+
+- The first start shows a tour of every tab and its keys.
+- Settings can show the tour again.
+
+### Keyboard
+
+- In the editor window: Cmd/Ctrl+S saves. Cmd/Ctrl+W closes. Escape cancels. Tab and Shift+Tab move between the boxes.
+- In the text slide editor: Cmd/Ctrl+B sets bold.
+- In the tour: Right, Enter and Space go to the next step. Left goes back. Escape leaves.
+
+### Fixes
+
+- A slide file with dots in its name converts with LibreOffice.
+- A converter that hangs is stopped after two minutes. A PowerPoint dialog could keep it waiting forever.
 
 ## v2.5.0
 
