@@ -272,7 +272,7 @@ fn tile_converter(app: &App) -> Option<Converter> {
     app.core
         .converter
         .clone()
-        .filter(|c| matches!(c, Converter::LibreOffice(_)))
+        .filter(|c| matches!(c, Converter::LibreOffice(_) | Converter::DeckCraft(_)))
 }
 
 /// A tile may run the converter. No deck render runs or waits, no other

@@ -418,7 +418,7 @@ fn presenting(app: &App) -> Column<'_, Msg> {
     let s = &app.core.strings;
     let mut conv = row![].spacing(ui_theme::SPACING).align_y(Alignment::Center);
     match &app.core.converter {
-        Some(Converter::LibreOffice(p) | Converter::PowerPoint(p)) => {
+        Some(Converter::LibreOffice(p) | Converter::PowerPoint(p) | Converter::DeckCraft(p)) => {
             conv = conv
                 .push(text(s.converter_found.as_str()).size(13))
                 .push(chip(truncate_middle(&p.to_string_lossy(), 48)));
