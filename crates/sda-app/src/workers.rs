@@ -408,7 +408,7 @@ fn still(path: &Path) -> Result<BackgroundAsset, String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Find LibreOffice or PowerPoint for as is slides.
+/// Find LibreOffice, PowerPoint or DeckCraft for as-is slides.
 pub fn converter_detect() -> Task<Msg> {
     Task::perform(blocking(asis::detect), |r| {
         Msg::Settings(SettingsMsg::Detected(r.ok().flatten()))

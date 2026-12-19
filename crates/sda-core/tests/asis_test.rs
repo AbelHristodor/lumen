@@ -34,6 +34,64 @@ fn detect_prefers_candidates_that_exist() {
 }
 
 #[test]
+fn detect_finds_deckcraft_on_path_or_in_candidates() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join(if cfg!(windows) {
+        "deckcraft-cli.exe"
+    } else {
+        "deckcraft-cli"
+    });
+    std::fs::write(&exe, "").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    assert!(matches!(
+        detect_in(dir.path().to_str().unwrap(), &[]),
+        Some(Converter::DeckCraft(p)) if p == exe
+    ));
+
+    let candidate = dir.path().join("DeckCraft.app");
+    std::fs::create_dir(&candidate).unwrap();
+    assert!(matches!(
+        detect_in("", std::slice::from_ref(&candidate)),
+        Some(Converter::DeckCraft(p)) if p == candidate
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn render_uses_deckcraft_cli_and_renames_slides() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("deckcraft-cli");
+    let fake = dir.path().join("fake.png");
+    image::RgbImage::from_pixel(40, 20, image::Rgb([255, 255, 255]))
+        .save(&fake)
+        .unwrap();
+    std::fs::write(
+        &exe,
+        format!(
+            "#!/bin/sh\ncp '{}' \"$6/slide-01.png\"\ncp '{}' \"$6/slide-02.png\"\n",
+            fake.display(),
+            fake.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let out = dir.path().join("out");
+    std::fs::create_dir(&out).unwrap();
+    let pptx = dir.path().join("deck.pptx");
+    std::fs::write(&pptx, "").unwrap();
+
+    let v = render(&Converter::DeckCraft(exe), &pptx, &out, (400, 300)).unwrap();
+    assert_eq!(v, vec![out.join("1.png"), out.join("2.png")]);
+    assert!(!out.join("slide-01.png").exists());
+    assert_eq!(image::image_dimensions(&v[0]).unwrap(), (400, 200));
+}
+
+#[test]
 fn cache_dir_changes_with_mtime_and_size() {
     let a = cache_dir_for(Path::new("/c"), Path::new("/h/1.pptx"), 1, (1920, 1080));
     assert_ne!(
