@@ -68,6 +68,7 @@ Fix a hymn text yourself. Write your own slides. Browse your media next to the p
 
 - A slide file with dots in its name converts with LibreOffice.
 - A converter that hangs is stopped after two minutes. A PowerPoint dialog could keep it waiting forever.
+- Lumen downloads ffmpeg at start when the computer has none. A video then loads later with no internet. Before, the first video on a computer with no internet failed with a network error.
 
 ## v2.5.0
 

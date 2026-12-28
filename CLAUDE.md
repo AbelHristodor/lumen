@@ -781,7 +781,9 @@ dragging selects a range. A press that is canceled never presents. `shortcuts::f
 - `i18n.rs` has a `Strings` struct per language, En, It, and Ro. A new UI
   string fails to compile until all three languages have it.
 - `downloader.rs` finds `yt-dlp` and `ffmpeg` on `PATH` or in the data
-  `tools/` dir, else downloads them. Video backgrounds decode through the same
+  `tools/` dir, else downloads them. `workers::boot` fetches a missing
+  ffmpeg at start, so a video loads later with no network. One ffmpeg
+  download runs at a time. Video backgrounds decode through the same
   `ffmpeg`.
 
 ### Bible data and license
