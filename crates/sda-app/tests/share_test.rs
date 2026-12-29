@@ -355,6 +355,47 @@ fn a_stop_gone_before_the_start_serves_nothing() {
     }
 }
 
+/// The stop drops while `serve` waits to send Ready and a request waits in
+/// the backlog. Both are ready when the accept loop starts. An unbiased
+/// select picks the request in about one round of four, so this runs 32 rounds.
+#[test]
+fn a_stop_gone_while_a_connection_waits_serves_it_not() {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    for round in 0..32 {
+        let (_t, dir) = tmp();
+        let listener = rt
+            .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        // A buffer of 0 and one unread event park this sender, so Ready waits.
+        let (mut tx, mut events) = mpsc::channel(0);
+        tx.try_send(Event::Received("filler".into())).unwrap();
+        let (stop, rx) = tokio::sync::oneshot::channel::<()>();
+        let done = rt.spawn(share::serve(listener, setup(&dir), tx, rx));
+        // serve makes the folder after its first stop check.
+        assert!(until(|| dir.is_dir()), "serve did not start");
+        let mut s = connect(port);
+        write!(
+            s,
+            "GET /tok HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        drop(stop);
+        let ran = rt.block_on(async {
+            // Taking the filler lets Ready through.
+            let _ = events.next().await;
+            tokio::time::timeout(WAIT, done).await
+        });
+        assert!(ran.is_ok(), "serve did not return in round {round}");
+        let mut buf = Vec::new();
+        let _ = s.read_to_end(&mut buf);
+        assert!(buf.is_empty(), "round {round} got an answer");
+    }
+}
+
 #[test]
 fn a_stalled_upload_is_dropped_after_the_stall_time() {
     let (_t, dir) = tmp();

@@ -150,14 +150,17 @@ pub async fn serve(
     // Axum's own serve sets no timer, so hyper's head timeout never runs and
     // keep alive is on. These connections are driven here instead.
     let mut conns = JoinSet::new();
+    // Biased with the stop first, so a connection still in the backlog is never served after it.
     loop {
         let permit = tokio::select! {
-            p = gate.clone().acquire_owned() => p.expect("the gate is never closed"),
+            biased;
             _ = &mut stop => break,
+            p = gate.clone().acquire_owned() => p.expect("the gate is never closed"),
         };
         let accepted = tokio::select! {
-            a = listener.accept() => a,
+            biased;
             _ = &mut stop => break,
+            a = listener.accept() => a,
         };
         let (stream, from) = match accepted {
             Ok(a) => a,
