@@ -1,4 +1,4 @@
-use sda_core::share::{clean_name, free_path, is_lan};
+use sda_core::share::{claim, clean_name, free_path, is_lan};
 
 #[test]
 fn clean_name_keeps_a_plain_media_name() {
@@ -7,8 +7,14 @@ fn clean_name_keeps_a_plain_media_name() {
 
 #[test]
 fn clean_name_drops_every_path_part() {
-    assert_eq!(clean_name("../../etc/passwd.mp4").as_deref(), Some("passwd.mp4"));
-    assert_eq!(clean_name("C:\\Users\\x\\clip.MOV").as_deref(), Some("clip.MOV"));
+    assert_eq!(
+        clean_name("../../etc/passwd.mp4").as_deref(),
+        Some("passwd.mp4")
+    );
+    assert_eq!(
+        clean_name("C:\\Users\\x\\clip.MOV").as_deref(),
+        Some("clip.MOV")
+    );
 }
 
 #[test]
@@ -43,7 +49,10 @@ fn clean_name_defuses_windows_device_names() {
     assert_eq!(clean_name("CONCERT.mp4").as_deref(), Some("CONCERT.mp4"));
     assert_eq!(clean_name("con.x.mp4").as_deref(), Some("_con.x.mp4"));
     assert_eq!(clean_name("NUL.tar.png").as_deref(), Some("_NUL.tar.png"));
-    assert_eq!(clean_name("concert.x.mp4").as_deref(), Some("concert.x.mp4"));
+    assert_eq!(
+        clean_name("concert.x.mp4").as_deref(),
+        Some("concert.x.mp4")
+    );
     assert_eq!(clean_name("CON .mp4").as_deref(), Some("_CON .mp4"));
 }
 
@@ -60,7 +69,13 @@ fn is_lan_takes_private_addresses_only() {
     for a in ["192.168.1.5", "10.0.0.7", "172.20.10.2", "169.254.3.4"] {
         assert!(is_lan(a.parse().unwrap()), "{a}");
     }
-    for a in ["8.8.8.8", "172.32.0.1", "127.0.0.1", "0.0.0.0", "2001:db8::1"] {
+    for a in [
+        "8.8.8.8",
+        "172.32.0.1",
+        "127.0.0.1",
+        "0.0.0.0",
+        "2001:db8::1",
+    ] {
         assert!(!is_lan(a.parse().unwrap()), "{a}");
     }
 }
@@ -73,4 +88,22 @@ fn free_path_counts_up_past_taken_names() {
     assert_eq!(free_path(d.path(), "a.mp4"), d.path().join("a 2.mp4"));
     std::fs::write(d.path().join("a 2.mp4"), b"x").unwrap();
     assert_eq!(free_path(d.path(), "a.mp4"), d.path().join("a 3.mp4"));
+}
+
+#[test]
+fn claim_makes_the_file_so_the_next_claim_counts_up() {
+    let d = tempfile::tempdir().unwrap();
+    assert_eq!(claim(d.path(), "a.mp4").unwrap(), d.path().join("a.mp4"));
+    assert_eq!(claim(d.path(), "a.mp4").unwrap(), d.path().join("a 2.mp4"));
+    assert!(d.path().join("a.mp4").exists());
+    assert!(d.path().join("a 2.mp4").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn claim_never_follows_a_dangling_link() {
+    let d = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(d.path().join("gone"), d.path().join("a.mp4")).unwrap();
+    assert_eq!(claim(d.path(), "a.mp4").unwrap(), d.path().join("a 2.mp4"));
+    assert!(!d.path().join("gone").exists());
 }

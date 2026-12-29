@@ -9,13 +9,15 @@ use iced::futures::StreamExt;
 use iced::futures::channel::mpsc;
 use sda_app::share::{self, Event, Page, Setup};
 
-const WAIT: Duration = Duration::from_secs(2);
+/// Every wait in these tests. The loops leave as soon as they can.
+const WAIT: Duration = Duration::from_secs(10);
 
 struct Server {
     rt: tokio::runtime::Runtime,
     port: u16,
     events: mpsc::Receiver<Event>,
     stop: Option<tokio::sync::oneshot::Sender<()>>,
+    done: Option<tokio::task::JoinHandle<()>>,
 }
 
 fn setup(dir: &Path) -> Setup {
@@ -33,10 +35,13 @@ fn setup(dir: &Path) -> Setup {
         session_bytes: 1 << 30,
         session_files: 100,
         stall: Duration::from_secs(5),
+        connections: 64,
+        idle: Duration::from_secs(5),
+        grace: Duration::from_secs(5),
     }
 }
 
-fn start(setup: Setup) -> Server {
+fn start_with(setup: Setup, buffer: usize) -> Server {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -45,15 +50,20 @@ fn start(setup: Setup) -> Server {
         .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
         .unwrap();
     let port = listener.local_addr().unwrap().port();
-    let (tx, events) = mpsc::channel(64);
+    let (tx, events) = mpsc::channel(buffer);
     let (stop, rx) = tokio::sync::oneshot::channel();
-    rt.spawn(share::serve(listener, setup, tx, rx));
+    let done = rt.spawn(share::serve(listener, setup, tx, rx));
     Server {
         rt,
         port,
         events,
         stop: Some(stop),
+        done: Some(done),
     }
+}
+
+fn start(setup: Setup) -> Server {
+    start_with(setup, 64)
 }
 
 impl Server {
@@ -69,6 +79,18 @@ fn connect(port: u16) -> TcpStream {
     let s = TcpStream::connect(("127.0.0.1", port)).unwrap();
     s.set_read_timeout(Some(WAIT)).unwrap();
     s
+}
+
+/// True when the server closed the socket. False when the read timed out first.
+fn closes(s: &mut TcpStream) -> bool {
+    let mut buf = Vec::new();
+    match s.read_to_end(&mut buf) {
+        Ok(_) => true,
+        Err(e) => !matches!(
+            e.kind(),
+            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+        ),
+    }
 }
 
 /// The status code of the answer and its whole text.
@@ -111,6 +133,11 @@ fn body(files: &[(&str, &[u8])]) -> Vec<u8> {
     b
 }
 
+/// Where the data of the last file in a `body` ends.
+fn data_end(body: &[u8]) -> usize {
+    body.len() - format!("\r\n--{BOUNDARY}--\r\n").len()
+}
+
 fn head(token: &str, len: usize) -> String {
     format!(
         "POST /{token}/upload HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Type: multipart/form-data; boundary={BOUNDARY}\r\nContent-Length: {len}\r\n\r\n"
@@ -139,25 +166,34 @@ fn names(dir: &Path) -> Vec<String> {
     v
 }
 
-/// Waits until `dir` holds nothing. False when the deadline passed first.
-fn empties(dir: &Path) -> bool {
+/// Waits until `ok` holds. False when the deadline passed first.
+fn until(mut ok: impl FnMut() -> bool) -> bool {
     let end = Instant::now() + WAIT;
     while Instant::now() < end {
-        if names(dir).is_empty() {
+        if ok() {
             return true;
         }
-        std::thread::sleep(Duration::from_millis(20));
+        std::thread::sleep(Duration::from_millis(5));
     }
     false
 }
 
+fn empties(dir: &Path) -> bool {
+    until(|| names(dir).is_empty())
+}
+
+/// The sizes of the temp files in `dir`.
+fn parts(dir: &Path) -> Vec<u64> {
+    names(dir)
+        .iter()
+        .filter(|n| n.ends_with(".part"))
+        .map(|n| std::fs::metadata(dir.join(n)).map_or(0, |m| m.len()))
+        .collect()
+}
+
 /// Waits until the server made its temp file, so the upload is running.
 fn wait_for_part(dir: &Path) {
-    let end = Instant::now() + WAIT;
-    while !names(dir).iter().any(|n| n.ends_with(".part")) {
-        assert!(Instant::now() < end, "no temp file appeared");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    assert!(until(|| !parts(dir).is_empty()), "no temp file appeared");
 }
 
 fn tmp() -> (tempfile::TempDir, PathBuf) {
@@ -233,21 +269,27 @@ fn a_path_in_the_name_stays_in_the_folder() {
 }
 
 #[test]
-fn the_same_name_sent_at_the_same_moment_keeps_both() {
+fn the_same_name_sent_at_the_same_moment_keeps_every_file() {
     let (_t, dir) = tmp();
     let srv = start(setup(&dir));
     let port = srv.port;
-    let big = vec![1u8; 256 << 10];
-    let threads: Vec<_> = (0..2)
-        .map(|_| {
-            let big = big.clone();
-            std::thread::spawn(move || post(port, "tok", &[("clip.mp4", &big)]))
-        })
+    let bodies: Vec<Vec<u8>> = (0..16u8).map(|i| vec![i; 64 << 10]).collect();
+    let threads: Vec<_> = bodies
+        .iter()
+        .cloned()
+        .map(|b| std::thread::spawn(move || post(port, "tok", &[("clip.mp4", &b)])))
         .collect();
     for t in threads {
         assert_eq!(t.join().unwrap(), 200);
     }
-    assert_eq!(names(&dir), ["clip 2.mp4", "clip.mp4"]);
+    let mut got: Vec<Vec<u8>> = names(&dir)
+        .iter()
+        .map(|n| std::fs::read(dir.join(n)).unwrap())
+        .collect();
+    got.sort();
+    // Only the first byte of each file, so a failure prints a short list.
+    let firsts = |v: &[Vec<u8>]| v.iter().map(|b| b[0]).collect::<Vec<_>>();
+    assert!(got == bodies, "got the bodies {:?}", firsts(&got));
 }
 
 #[test]
@@ -277,11 +319,10 @@ fn stop_lets_a_running_upload_end_and_refuses_the_next() {
     s.write_all(&b[b.len() / 2..]).unwrap();
     assert_eq!(answer(s).0, 200);
     assert_eq!(names(&dir), ["clip.mp4"]);
-    let end = Instant::now() + WAIT;
-    while TcpStream::connect(("127.0.0.1", srv.port)).is_ok() {
-        assert!(Instant::now() < end, "the port still takes connections");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    assert!(
+        until(|| TcpStream::connect(("127.0.0.1", srv.port)).is_err()),
+        "the port still takes connections"
+    );
 }
 
 #[test]
@@ -297,11 +338,7 @@ fn a_stalled_upload_is_dropped_after_the_stall_time() {
     s.write_all(&b[..300]).unwrap();
     wait_for_part(&dir);
     assert!(empties(&dir), "left {:?}", names(&dir));
-    // The server closes the request, so the read ends before its own timeout.
-    let started = Instant::now();
-    let mut buf = Vec::new();
-    let _ = s.read_to_end(&mut buf);
-    assert!(started.elapsed() < WAIT, "the socket stayed open");
+    assert!(closes(&mut s), "the socket stayed open");
 }
 
 #[test]
@@ -327,6 +364,92 @@ fn the_session_stops_at_its_byte_total() {
     assert_eq!(post(srv.port, "tok", &[("a.png", &[1u8; 10])]), 200);
     assert_eq!(post(srv.port, "tok", &[("b.png", &[2u8; 10])]), 413);
     assert_eq!(names(&dir).len(), 1);
+}
+
+#[test]
+fn the_session_counts_bytes_as_they_arrive() {
+    let (_t, dir) = tmp();
+    let srv = start(Setup {
+        session_bytes: 15,
+        ..setup(&dir)
+    });
+    let a = body(&[("a.png", &[1u8; 10])]);
+    let b = body(&[("b.png", &[2u8; 10])]);
+    let mut first = connect(srv.port);
+    first.write_all(head("tok", a.len()).as_bytes()).unwrap();
+    first.write_all(&a[..data_end(&a) - 1]).unwrap();
+    assert!(
+        until(|| parts(&dir) == [9]),
+        "the first upload did not start"
+    );
+    let mut second = connect(srv.port);
+    second.write_all(head("tok", b.len()).as_bytes()).unwrap();
+    second.write_all(&b[..data_end(&b) - 1]).unwrap();
+    assert_eq!(answer(second).0, 413);
+    assert_eq!(parts(&dir), [9], "the first upload is still open");
+    first.write_all(&a[data_end(&a) - 1..]).unwrap();
+    assert_eq!(answer(first).0, 200);
+    assert_eq!(names(&dir), ["a.png"]);
+}
+
+#[test]
+fn idle_sockets_are_closed_and_give_back_their_slot() {
+    let (_t, dir) = tmp();
+    let srv = start(Setup {
+        connections: 2,
+        idle: Duration::from_millis(300),
+        ..setup(&dir)
+    });
+    let mut idle: Vec<TcpStream> = (0..2).map(|_| connect(srv.port)).collect();
+    for s in &mut idle {
+        assert!(closes(s), "an idle socket stayed open");
+    }
+    assert_eq!(get(srv.port, "/tok").0, 200);
+}
+
+#[test]
+fn a_socket_is_closed_after_its_answer() {
+    let (_t, dir) = tmp();
+    let srv = start(setup(&dir));
+    let mut s = connect(srv.port);
+    write!(s, "GET /tok HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+    assert!(closes(&mut s), "the socket was kept alive");
+}
+
+#[test]
+fn a_slow_upload_after_stop_is_cut_at_the_grace() {
+    let (_t, dir) = tmp();
+    let mut srv = start(Setup {
+        grace: Duration::from_millis(300),
+        ..setup(&dir)
+    });
+    let b = body(&[("clip.mp4", &[3u8; 2000])]);
+    let mut s = connect(srv.port);
+    s.write_all(head("tok", 100_000).as_bytes()).unwrap();
+    s.write_all(&b[..300]).unwrap();
+    wait_for_part(&dir);
+    drop(srv.stop.take());
+    let cut = until(|| {
+        std::thread::sleep(Duration::from_millis(50));
+        s.write_all(&[3]).is_err()
+    });
+    assert!(cut, "the upload ran past the grace");
+    assert!(empties(&dir), "left {:?}", names(&dir));
+    let done = srv.done.take().unwrap();
+    let ended = srv
+        .rt
+        .block_on(async { tokio::time::timeout(WAIT, done).await });
+    assert!(ended.is_ok(), "serve did not return");
+}
+
+#[test]
+fn a_full_event_channel_never_holds_an_upload() {
+    let (_t, dir) = tmp();
+    // Nobody reads the events.
+    let srv = start_with(setup(&dir), 0);
+    for n in ["a.png", "b.png", "c.png"] {
+        assert_eq!(post(srv.port, "tok", &[(n, b"x")]), 200);
+    }
 }
 
 #[test]

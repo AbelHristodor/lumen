@@ -10,6 +10,9 @@ pub const MAX_BYTES: u64 = 4 << 30;
 pub const SESSION_BYTES: u64 = 20 << 30;
 pub const SESSION_FILES: usize = 500;
 pub const STALL: Duration = Duration::from_secs(30);
+pub const CONNECTIONS: usize = 64;
+pub const IDLE: Duration = Duration::from_secs(10);
+pub const GRACE: Duration = Duration::from_secs(120);
 
 const MAX_STEM: usize = 100;
 
@@ -38,7 +41,12 @@ pub fn clean_name(raw: &str) -> Option<String> {
         return None;
     }
     // Windows opens a device, not a file, when the part before the first dot is one of these.
-    let upper = stem.split('.').next().unwrap_or("").trim_end_matches(' ').to_ascii_uppercase();
+    let upper = stem
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end_matches(' ')
+        .to_ascii_uppercase();
     let device = matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
         || (upper.len() == 4
             && (upper.starts_with("COM") || upper.starts_with("LPT"))
@@ -63,6 +71,23 @@ pub fn free_path(dir: &Path, name: &str) -> PathBuf {
         .map(|n| dir.join(format!("{stem} {n}{ext}")))
         .find(|p| !taken(p))
         .expect("some number is free")
+}
+
+/// Makes an empty file under the first free name for `name` and gives its path.
+/// The create fails when the name exists, so two callers never get one path.
+pub fn claim(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
+    loop {
+        let path = free_path(dir, name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(_) => return Ok(path),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 /// The address this computer uses on the LAN.

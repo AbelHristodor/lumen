@@ -19,6 +19,8 @@ wgpu = { version = "27", default-features = false }
 tokio = { version = "1", features = ["rt", "time", "net", "fs", "io-util", "sync"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "multipart"] }
 getrandom = "0.4"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio", "service"] }
 cosmic-text = "0.15"
 display-info = "0.5"
 rfd = "0.18"

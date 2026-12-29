@@ -2,28 +2,30 @@
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::task::{Context, Poll};
 use std::time::Duration;
 
-use axum::Router;
-use axum::extract::multipart::MultipartRejection;
+use axum::extract::multipart::{Field, MultipartRejection};
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Multipart, Path as UrlPath, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::serve::{Listener, ListenerExt};
+use axum::{Extension, Router};
+use hyper::server::conn::http1;
+use hyper_util::rt::{TokioIo, TokioTimer};
+use hyper_util::service::TowerToHyperService;
 use iced::futures::SinkExt;
 use iced::futures::channel::mpsc;
-use sda_core::share::{clean_name, free_path};
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadBuf};
-use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
+use sda_core::share::{claim, clean_name};
+use tokio::io::AsyncWriteExt;
+use tokio::net::TcpListener;
+use tokio::sync::Semaphore;
+use tokio::task::JoinSet;
 use tokio::time::timeout;
 
-const MAX_CONNECTIONS: usize = 32;
+/// The longest an event waits for room in the channel.
+const TELL: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone)]
 pub enum Event {
@@ -52,6 +54,12 @@ pub struct Setup {
     pub session_bytes: u64,
     pub session_files: usize,
     pub stall: Duration,
+    /// Open connections at one time.
+    pub connections: usize,
+    /// A connection that sends no full request head in this time is closed.
+    pub idle: Duration,
+    /// After stop, running uploads get this long. Then they are cut.
+    pub grace: Duration,
 }
 
 /// 16 random bytes as 32 hex characters, from getrandom.
@@ -67,35 +75,38 @@ struct Shared {
     prefix: String,
     next: AtomicU64,
     events: mpsc::Sender<Event>,
-    /// Files and bytes saved in this opening. Held across find and rename, so
-    /// two uploads never pick the same name.
-    saved: Mutex<(usize, u64)>,
+    /// Files and bytes of this opening, saved or still arriving.
+    files: AtomicU64,
+    bytes: AtomicU64,
 }
 
-/// Serve until `stop` resolves or its sender is dropped. Running uploads end first.
+/// Serve until `stop` resolves or its sender is dropped. Running uploads get `grace` to end.
 pub async fn serve(
     listener: TcpListener,
     setup: Setup,
-    mut events: mpsc::Sender<Event>,
-    stop: tokio::sync::oneshot::Receiver<()>,
+    events: mpsc::Sender<Event>,
+    mut stop: tokio::sync::oneshot::Receiver<()>,
 ) {
     if let Err(e) = clean_dir(&setup.dir) {
-        let _ = events.send(Event::Failed(e.to_string())).await;
+        tell(events, Event::Failed(e.to_string())).await;
         return;
     }
     let url = match listener.local_addr() {
         Ok(a) => format!("http://{a}/{}", setup.token),
         Err(e) => {
-            let _ = events.send(Event::Failed(e.to_string())).await;
+            tell(events, Event::Failed(e.to_string())).await;
             return;
         }
     };
+    let gate = Arc::new(Semaphore::new(setup.connections));
+    let (idle, grace) = (setup.idle, setup.grace);
     let shared = Arc::new(Shared {
         html: page(&setup.page),
         prefix: setup.token.chars().take(8).collect(),
         next: AtomicU64::new(0),
         events: events.clone(),
-        saved: Mutex::new((0, 0)),
+        files: AtomicU64::new(0),
+        bytes: AtomicU64::new(0),
         setup,
     });
     let app = Router::new()
@@ -105,22 +116,54 @@ pub async fn serve(
             post(upload).layer(DefaultBodyLimit::disable()),
         )
         .with_state(shared);
-    let _ = events.send(Event::Ready(url)).await;
-    let gate = Limited {
-        listener,
-        gate: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
-    };
-    // tap_io only makes axum give the peer address as connect info.
-    let served = axum::serve(
-        gate.tap_io(|_| {}),
-        app.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(async {
-        let _ = stop.await;
-    })
-    .await;
-    if let Err(e) = served {
-        let _ = events.send(Event::Failed(e.to_string())).await;
+    tell(events, Event::Ready(url)).await;
+    // Axum's own serve sets no timer, so hyper's head timeout never runs and
+    // keep alive is on. These connections are driven here instead.
+    let mut conns = JoinSet::new();
+    loop {
+        let permit = tokio::select! {
+            p = gate.clone().acquire_owned() => p.expect("the gate is never closed"),
+            _ = &mut stop => break,
+        };
+        let accepted = tokio::select! {
+            a = listener.accept() => a,
+            _ = &mut stop => break,
+        };
+        let (stream, from) = match accepted {
+            Ok(a) => a,
+            Err(e) => {
+                // Often a full file table. Give open uploads time to end.
+                log::warn!("share accept failed: {e}");
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                continue;
+            }
+        };
+        let service = TowerToHyperService::new(app.clone().layer(Extension(ConnectInfo(from))));
+        conns.spawn(async move {
+            let _permit = permit;
+            // With no keep alive a slot is free once its answer is sent.
+            let _ = http1::Builder::new()
+                .timer(TokioTimer::new())
+                .header_read_timeout(idle)
+                .keep_alive(false)
+                .serve_connection(TokioIo::new(stream), service)
+                .await;
+        });
+        while conns.try_join_next().is_some() {}
+    }
+    drop(listener);
+    let ended = timeout(grace, async { while conns.join_next().await.is_some() {} }).await;
+    if ended.is_err() {
+        // A cut upload drops its temp file guard.
+        conns.shutdown().await;
+    }
+}
+
+/// Waits at most `TELL` for room, so an app that reads no events never holds an upload.
+async fn tell(mut events: mpsc::Sender<Event>, event: Event) {
+    // feed, not send. send also waits until the channel has room for the next one.
+    if timeout(TELL, events.feed(event)).await.is_err() {
+        log::warn!("share event dropped, the app reads none");
     }
 }
 
@@ -193,7 +236,7 @@ async fn upload(
         match save(&s, field, &name).await {
             Ok(name) => {
                 log::info!("received {name} from {from}");
-                let _ = s.events.clone().send(Event::Received(name)).await;
+                tell(s.events.clone(), Event::Received(name)).await;
             }
             Err(code) => return code,
         }
@@ -205,33 +248,65 @@ async fn upload(
     }
 }
 
-/// Removes the temp file when an upload ends any way but saved.
-struct Part(PathBuf);
+/// A temp file being written. Unless saved, drop removes it and gives back
+/// its place in the session.
+struct Part<'a> {
+    s: &'a Shared,
+    path: PathBuf,
+    bytes: u64,
+    saved: bool,
+}
 
-impl Drop for Part {
+impl Drop for Part<'_> {
     fn drop(&mut self) {
-        // After the rename the path is gone and this does nothing.
-        let _ = std::fs::remove_file(&self.0);
+        if !self.saved {
+            let _ = std::fs::remove_file(&self.path);
+            self.s.files.fetch_sub(1, Ordering::Relaxed);
+            self.s.bytes.fetch_sub(self.bytes, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Adds `n` to `count` unless that passes `max`.
+fn reserve(count: &AtomicU64, n: u64, max: u64) -> bool {
+    let mut now = count.load(Ordering::Relaxed);
+    loop {
+        if now + n > max {
+            return false;
+        }
+        match count.compare_exchange_weak(now, now + n, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => return true,
+            Err(seen) => now = seen,
+        }
     }
 }
 
 /// Write one field to a temp file, then move it to a free name. Gives the saved name.
-async fn save(
-    s: &Shared,
-    mut field: axum::extract::multipart::Field<'_>,
-    name: &str,
-) -> Result<String, StatusCode> {
-    let dir = &s.setup.dir;
-    let n = s.next.fetch_add(1, Ordering::Relaxed);
-    let part = Part(dir.join(format!(".lumen-{}-{n}.part", s.prefix)));
+async fn save(s: &Shared, mut field: Field<'_>, name: &str) -> Result<String, StatusCode> {
     let io = |_| StatusCode::INTERNAL_SERVER_ERROR;
-    let mut file = tokio::fs::OpenOptions::new()
+    if !reserve(&s.files, 1, s.setup.session_files as u64) {
+        return Err(StatusCode::PAYLOAD_TOO_LARGE);
+    }
+    let n = s.next.fetch_add(1, Ordering::Relaxed);
+    let path = s.setup.dir.join(format!(".lumen-{}-{n}.part", s.prefix));
+    let opened = tokio::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(&part.0)
-        .await
-        .map_err(io)?;
-    let mut len = 0u64;
+        .open(&path)
+        .await;
+    let mut file = match opened {
+        Ok(file) => file,
+        Err(_) => {
+            s.files.fetch_sub(1, Ordering::Relaxed);
+            return Err(StatusCode::INTERNAL_SERVER_ERROR);
+        }
+    };
+    let mut part = Part {
+        s,
+        path,
+        bytes: 0,
+        saved: false,
+    };
     loop {
         let chunk = match timeout(s.setup.stall, field.chunk()).await {
             Ok(Ok(Some(chunk))) => chunk,
@@ -239,23 +314,26 @@ async fn save(
             Ok(Err(_)) => return Err(StatusCode::BAD_REQUEST),
             Err(_) => return Err(StatusCode::REQUEST_TIMEOUT),
         };
-        len += chunk.len() as u64;
-        if len > s.setup.cap {
+        let n = chunk.len() as u64;
+        if part.bytes + n > s.setup.cap {
             return Err(StatusCode::PAYLOAD_TOO_LARGE);
         }
+        // Counted before the write, so all temp files together never pass the session.
+        if !reserve(&s.bytes, n, s.setup.session_bytes) {
+            return Err(StatusCode::PAYLOAD_TOO_LARGE);
+        }
+        part.bytes += n;
         file.write_all(&chunk).await.map_err(io)?;
     }
     // A tokio file writes in the background. Flush waits for it and drop closes it.
     file.flush().await.map_err(io)?;
     drop(file);
-    let mut saved = s.saved.lock().await;
-    if saved.0 + 1 > s.setup.session_files || saved.1 + len > s.setup.session_bytes {
-        return Err(StatusCode::PAYLOAD_TOO_LARGE);
+    let dest = claim(&s.setup.dir, name).map_err(io)?;
+    if tokio::fs::rename(&part.path, &dest).await.is_err() {
+        let _ = std::fs::remove_file(&dest);
+        return Err(StatusCode::INTERNAL_SERVER_ERROR);
     }
-    let dest = free_path(dir, name);
-    tokio::fs::rename(&part.0, &dest).await.map_err(io)?;
-    *saved = (saved.0 + 1, saved.1 + len);
-    drop(saved);
+    part.saved = true;
     Ok(dest
         .file_name()
         .unwrap_or_default()
@@ -309,70 +387,4 @@ f.onsubmit = function (e) {{
 </body></html>
 "#
     )
-}
-
-/// A listener that holds at most `MAX_CONNECTIONS` open connections.
-struct Limited {
-    listener: TcpListener,
-    gate: Arc<Semaphore>,
-}
-
-impl Listener for Limited {
-    type Io = Gated;
-    type Addr = SocketAddr;
-
-    async fn accept(&mut self) -> (Gated, SocketAddr) {
-        let permit = self
-            .gate
-            .clone()
-            .acquire_owned()
-            .await
-            .expect("the gate is never closed");
-        let (stream, addr) = Listener::accept(&mut self.listener).await;
-        (
-            Gated {
-                stream,
-                _permit: permit,
-            },
-            addr,
-        )
-    }
-
-    fn local_addr(&self) -> std::io::Result<SocketAddr> {
-        self.listener.local_addr()
-    }
-}
-
-/// A connection that gives its place back when it closes.
-struct Gated {
-    stream: TcpStream,
-    _permit: OwnedSemaphorePermit,
-}
-
-impl AsyncRead for Gated {
-    fn poll_read(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &mut ReadBuf<'_>,
-    ) -> Poll<std::io::Result<()>> {
-        Pin::new(&mut self.stream).poll_read(cx, buf)
-    }
-}
-
-impl AsyncWrite for Gated {
-    fn poll_write(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &[u8],
-    ) -> Poll<std::io::Result<usize>> {
-        Pin::new(&mut self.stream).poll_write(cx, buf)
-    }
-
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
-        Pin::new(&mut self.stream).poll_flush(cx)
-    }
-
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
-        Pin::new(&mut self.stream).poll_shutdown(cx)
-    }
 }
