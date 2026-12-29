@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Index {
@@ -73,7 +73,9 @@ pub fn sync_index(base: &str, code: &str, root: &Path) -> Result<()> {
 
 /// Download one accompaniment into its place under `root`. The body goes to
 /// a `.part` file beside the target and is renamed over it only when its
-/// size is the size of the index. `progress` gets the bytes written so far.
+/// size is the size of the index. Each call has its own `.part` file, so a
+/// play and a Download all that take the same file at once both end well.
+/// `progress` gets the bytes written so far.
 /// A set `stop` ends the copy with an error. Every failure removes the
 /// `.part` file, so an old target stays until a good download replaces it.
 pub fn download(
@@ -86,7 +88,9 @@ pub fn download(
 ) -> Result<PathBuf> {
     let url = file_url(base, code, &file.name);
     let dest = file_path(root, code, &file.name);
-    let part = dest.with_extension("mp3.part");
+    static CALLS: AtomicU64 = AtomicU64::new(0);
+    let n = CALLS.fetch_add(1, Ordering::Relaxed);
+    let part = dest.with_extension(format!("mp3.{}-{n}.part", std::process::id()));
     let result = (|| -> Result<()> {
         std::fs::create_dir_all(dir(root, code))?;
         let resp = agent()
@@ -117,6 +121,62 @@ pub fn download(
     })();
     let _ = std::fs::remove_file(&part);
     result.map(|_| dest)
+}
+
+/// What a Download all run did. A stopped run is not a failure.
+#[derive(Debug, Default, PartialEq)]
+pub struct Summary {
+    pub landed: usize,
+    /// The name and the reason of each file that failed.
+    pub failed: Vec<(String, String)>,
+}
+
+/// Download `files` in order. `each` gets the name of each file that
+/// landed. A failed file is recorded and the run goes on. A set `stop`
+/// ends the run.
+pub fn download_all(
+    base: &str,
+    code: &str,
+    files: &[File],
+    root: &Path,
+    mut each: impl FnMut(&str),
+    stop: &AtomicBool,
+) -> Summary {
+    let mut summary = Summary::default();
+    for file in files {
+        if stop.load(Ordering::Relaxed) {
+            break;
+        }
+        match download(base, code, file, root, |_| {}, stop) {
+            Ok(_) => {
+                summary.landed += 1;
+                each(&file.name);
+            }
+            Err(_) if stop.load(Ordering::Relaxed) => break,
+            Err(e) => summary.failed.push((file.name.clone(), format!("{e:#}"))),
+        }
+    }
+    summary
+}
+
+/// The files of the index that are not on disk, in index order.
+pub fn missing(set: &Set) -> Vec<File> {
+    set.index
+        .files
+        .iter()
+        .filter(|f| !set.on_disk.contains(&f.name))
+        .cloned()
+        .collect()
+}
+
+/// A size for people: whole MB below 1 GB, else GB with one decimal.
+pub fn size_label(bytes: u64) -> String {
+    // shortcut: a dot as the decimal sign in every language, pass the language if a user asks.
+    if bytes >= 1_000_000_000 {
+        format!("{:.1} GB", bytes as f64 / 1e9)
+    } else {
+        format!("{} MB", bytes.div_ceil(1_000_000))
+    }
 }
 
 /// The saved index of one hymnal and the names whose file is on disk.
@@ -165,6 +225,27 @@ pub fn remove(root: &Path, code: &str) {
             log::warn!("could not remove {}: {e}", dir.display())
         }
         _ => {}
+    }
+}
+
+/// Delete the mp3 files and the leftover `.part` files of `code`. The saved
+/// index and its stamp stay, so the hymnal still lists its accompaniments.
+pub fn remove_files(root: &Path, code: &str) {
+    if !safe_code(code) {
+        return;
+    }
+    for e in std::fs::read_dir(dir(root, code))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let path = e.path();
+        let ext = path.extension().and_then(|x| x.to_str());
+        if matches!(ext, Some("mp3" | "part")) {
+            if let Err(err) = std::fs::remove_file(&path) {
+                log::warn!("could not remove {}: {err}", path.display());
+            }
+        }
     }
 }
 

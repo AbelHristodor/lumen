@@ -502,3 +502,247 @@ fn a_hymn_point_downloads_and_plays_the_same_way() {
     let _ = app.update(fetched(seq, "001", Ok(())));
     assert_eq!(app.program.music.as_ref().unwrap().path, file(&app, "001"));
 }
+
+fn info(code: &str, name: &str) -> sda_core::hymnal::HymnalInfo {
+    sda_core::hymnal::HymnalInfo {
+        code: code.into(),
+        name: name.into(),
+        abbreviation: code.to_uppercase(),
+        language: "Română".into(),
+        songs: 3,
+        default: false,
+        public_domain: None,
+    }
+}
+
+fn h(m: HymnalsMsg) -> Msg {
+    Msg::Hymnals(m)
+}
+
+/// `app` with the dialog open. `ro_ic` has 001 of 2 MB and 664b of 5 MB
+/// missing and 150 on disk. `en_x` is installed and has no set.
+fn dialog() -> App {
+    let mut app = app();
+    let set = accompaniment::Set {
+        index: accompaniment::Index {
+            code: "ro_ic".into(),
+            files: [("001", 2_000_000), ("150", 3), ("664b", 5_000_000)]
+                .map(|(name, bytes)| accompaniment::File {
+                    name: name.into(),
+                    bytes,
+                })
+                .to_vec(),
+        },
+        on_disk: ["150".to_string()].into(),
+    };
+    let _ = app.update(h(HymnalsMsg::Accompaniments(vec![set])));
+    app.core.cfg.libraries.push(Library {
+        name: "English".into(),
+        path: app
+            .core
+            .paths
+            .hymnals_dir
+            .join("en_x")
+            .to_string_lossy()
+            .into_owned(),
+        enabled: true,
+        code: Some("en_x".into()),
+        ..Library::default()
+    });
+    app.hymnals.index = vec![info("ro_ic", "Imnuri"), info("en_x", "Hymns")];
+    let _ = app.update(h(HymnalsMsg::Open));
+    app
+}
+
+fn click(app: &mut App, label: &str) -> usize {
+    let mut ui = Simulator::new(app.view_operator());
+    ui.click(label).unwrap();
+    let msgs: Vec<Msg> = ui.into_messages().collect();
+    let n = msgs.len();
+    drain(app, msgs);
+    n
+}
+
+fn run_seq(app: &App) -> u64 {
+    app.hymnals.run.as_ref().expect("a run goes").seq
+}
+
+#[test]
+fn the_controls_show_only_for_a_hymnal_with_a_set() {
+    use sda_app::view::hymnals::accompaniments_id;
+    let mut app = dialog();
+    let controls = |app: &App, code: &str| {
+        Simulator::new(app.view_operator())
+            .find(selector::id(Id::from(accompaniments_id(code))))
+            .is_ok()
+    };
+    assert!(controls(&app, "ro_ic"));
+    assert!(!controls(&app, "en_x"));
+    assert!(shows(&app, "7 MB"));
+    let _ = app.update(h(HymnalsMsg::AccompanimentsLanded(
+        0,
+        "ro_ic".into(),
+        "664b".into(),
+    )));
+    assert!(shows(&app, "2 MB"), "the size shrinks");
+    // Not installed, with its set still loaded.
+    app.core
+        .cfg
+        .libraries
+        .retain(|l| l.code.as_deref() != Some("ro_ic"));
+    assert!(!controls(&app, "ro_ic"));
+}
+
+#[test]
+fn a_click_starts_one_run_and_a_second_one_changes_nothing() {
+    let mut app = dialog();
+    let label = app.core.strings.accompaniments_download.clone();
+    assert_eq!(click(&mut app, &label), 1);
+    let r = app.hymnals.run.as_ref().expect("a run goes");
+    assert_eq!((r.code.as_str(), r.done, r.total), ("ro_ic", 0, 2));
+    let seq = r.seq;
+    assert!(shows(&app, "0 of 2"));
+    for code in ["ro_ic", "en_x"] {
+        let _ = app.update(h(HymnalsMsg::AccompanimentsDownload(code.into())));
+        assert_eq!(run_seq(&app), seq);
+    }
+}
+
+#[test]
+fn a_landed_file_counts_and_goes_on_disk() {
+    let mut app = dialog();
+    let _ = app.update(h(HymnalsMsg::AccompanimentsDownload("ro_ic".into())));
+    let seq = run_seq(&app);
+    let _ = app.update(h(HymnalsMsg::AccompanimentsLanded(
+        seq,
+        "ro_ic".into(),
+        "001".into(),
+    )));
+    assert!(on_disk(&app, "001"));
+    assert!(shows(&app, "1 of 2"));
+}
+
+#[test]
+fn cancel_stops_the_run_and_a_late_file_still_counts_on_disk() {
+    let mut app = dialog();
+    let _ = app.update(h(HymnalsMsg::AccompanimentsDownload("ro_ic".into())));
+    let (seq, stop) = (
+        run_seq(&app),
+        app.hymnals.run.as_ref().unwrap().stop.clone(),
+    );
+    let cancel = app.core.strings.cancel.clone();
+    assert_eq!(click(&mut app, &cancel), 1);
+    assert!(stop.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(app.hymnals.run.is_none());
+    let _ = app.update(h(HymnalsMsg::AccompanimentsLanded(
+        seq,
+        "ro_ic".into(),
+        "001".into(),
+    )));
+    assert!(on_disk(&app, "001"));
+    let _ = app.update(h(HymnalsMsg::AccompanimentsDone(seq, "ro_ic".into(), 1)));
+    assert!(
+        app.hymnals.run_failed.is_none(),
+        "a late end counts nothing"
+    );
+}
+
+#[test]
+fn a_run_with_failures_shows_them_and_a_new_run_clears_them() {
+    let mut app = dialog();
+    let _ = app.update(h(HymnalsMsg::AccompanimentsDownload("ro_ic".into())));
+    let seq = run_seq(&app);
+    let _ = app.update(h(HymnalsMsg::AccompanimentsDone(seq, "ro_ic".into(), 2)));
+    assert!(app.hymnals.run.is_none());
+    assert!(shows(&app, "2 files failed"));
+    let _ = app.update(h(HymnalsMsg::AccompanimentsDownload("ro_ic".into())));
+    assert!(!shows(&app, "2 files failed"));
+}
+
+#[test]
+fn remove_asks_first_and_keeps_the_index_and_the_hymnal() {
+    let mut app = app();
+    app.hymnals.index = vec![info("ro_ic", "Imnuri")];
+    let _ = app.update(h(HymnalsMsg::Open));
+    let mp3 = file(&app, "150");
+    let index = accompaniment::index_path(&app.core.paths.accompaniments_dir, "ro_ic");
+    let remove = app.core.strings.accompaniments_remove.clone();
+    let cancel = app.core.strings.cancel.clone();
+    click(&mut app, &remove);
+    assert!(mp3.is_file(), "it only asks");
+    assert!(shows(&app, "Remove 1 accompaniments?"));
+    click(&mut app, &cancel);
+    assert!(mp3.is_file());
+    assert!(!shows(&app, "Remove 1 accompaniments?"));
+    click(&mut app, &remove);
+    click(&mut app, &remove);
+    assert!(!mp3.exists());
+    assert!(index.is_file());
+    assert!(app.core.accompaniments["ro_ic"].on_disk.is_empty());
+    assert!(shows(&app, &app.core.strings.accompaniments_download));
+    assert!(!shows(&app, &remove));
+    assert!(
+        app.core
+            .cfg
+            .libraries
+            .iter()
+            .any(|l| l.code.as_deref() == Some("ro_ic"))
+    );
+}
+
+#[test]
+fn remove_and_the_hymnal_remove_cancel_a_run_of_that_code() {
+    for msg in [
+        HymnalsMsg::AccompanimentsRemove("ro_ic".into()),
+        HymnalsMsg::Remove("ro_ic".into()),
+    ] {
+        let mut app = dialog();
+        let _ = app.update(h(HymnalsMsg::AccompanimentsDownload("ro_ic".into())));
+        let stop = app.hymnals.run.as_ref().unwrap().stop.clone();
+        let _ = app.update(h(msg.clone()));
+        assert!(stop.load(std::sync::atomic::Ordering::SeqCst), "{msg:?}");
+        assert!(app.hymnals.run.is_none(), "{msg:?}");
+    }
+}
+
+#[test]
+fn a_play_during_a_run_still_starts_its_fetch() {
+    let mut app = dialog();
+    let _ = app.update(h(HymnalsMsg::AccompanimentsDownload("ro_ic".into())));
+    let _ = app.update(h(HymnalsMsg::Close));
+    select(&mut app, "1");
+    play(&mut app);
+    assert_eq!(app.hymnals.fetch.as_ref().unwrap().name, "001");
+    assert!(app.hymnals.run.is_some(), "the run goes on");
+}
+
+#[test]
+fn the_dialog_keeps_its_controls_at_the_smallest_window_in_every_language() {
+    use sda_core::i18n::{Language, Strings};
+    let size = iced::Size::new(960.0, 640.0);
+    let clicks = |app: &App, label: &str| {
+        let mut ui = Simulator::with_size(iced::Settings::default(), size, app.view_operator());
+        ui.click(label).unwrap();
+        ui.into_messages().next().is_some()
+    };
+    for lang in [Language::En, Language::It, Language::Ro] {
+        let mut app = dialog();
+        app.core.strings = Strings::for_language(lang);
+        let s = app.core.strings.clone();
+        assert!(clicks(&app, &s.accompaniments_download), "{lang:?}");
+        assert!(clicks(&app, &s.accompaniments_remove), "{lang:?}");
+        assert!(clicks(&app, &s.bible_remove), "{lang:?} the hymnal Remove");
+        let _ = app.update(h(HymnalsMsg::AccompanimentsRemoveAsk("ro_ic".into())));
+        assert!(clicks(&app, &s.accompaniments_remove), "{lang:?} the yes");
+        let _ = app.update(h(HymnalsMsg::AccompanimentsRemoveKeep));
+        let _ = app.update(h(HymnalsMsg::AccompanimentsDownload("ro_ic".into())));
+        let seq = run_seq(&app);
+        assert!(clicks(&app, &s.cancel), "{lang:?}");
+        let _ = app.update(h(HymnalsMsg::AccompanimentsDone(seq, "ro_ic".into(), 2)));
+        let failed = s.accompaniments_failed_fmt.replace("{}", "2");
+        let mut ui = Simulator::with_size(iced::Settings::default(), size, app.view_operator());
+        assert!(ui.find(failed.as_str()).is_ok(), "{lang:?}");
+        drop(ui);
+        assert!(clicks(&app, &s.accompaniments_download), "{lang:?} after");
+    }
+}

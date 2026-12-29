@@ -257,6 +257,47 @@ pub fn accompaniment_fetch(
     Task::run(events, |m| m)
 }
 
+/// Download `files` of hymnal `code` one after another. Each file that
+/// lands comes as a message and the stream ends in exactly one
+/// `AccompanimentsDone`.
+pub fn accompaniments_download(
+    seq: u64,
+    base: String,
+    code: String,
+    files: Vec<accompaniment::File>,
+    root: PathBuf,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+) -> Task<Msg> {
+    use iced::futures::channel::{mpsc, oneshot};
+    use iced::futures::{StreamExt, stream};
+    let (tx, rx) = mpsc::unbounded();
+    let (done_tx, done_rx) = oneshot::channel();
+    let (landed, finished, total) = (code.clone(), code.clone(), files.len());
+    // The thread starts when the task runs, so a dropped task fetches nothing.
+    let start = stream::once(async move {
+        std::thread::spawn(move || {
+            let each = |name: &str| {
+                let _ = tx.unbounded_send(name.to_string());
+            };
+            let summary = accompaniment::download_all(&base, &code, &files, &root, each, &stop);
+            for (name, e) in &summary.failed {
+                log::warn!("accompaniment {code}/{name} failed: {e}");
+            }
+            let _ = done_tx.send(summary.failed.len());
+        });
+    })
+    .filter_map(|()| async { None });
+    let events = start
+        .chain(rx)
+        .map(move |name| Msg::Hymnals(HymnalsMsg::AccompanimentsLanded(seq, landed.clone(), name)))
+        .chain(stream::once(async move {
+            // shortcut: a panic counts every file as failed, count what landed if it ever happens.
+            let failed = done_rx.await.unwrap_or(total);
+            Msg::Hymnals(HymnalsMsg::AccompanimentsDone(seq, finished, failed))
+        }));
+    Task::run(events, |m| m)
+}
+
 /// Fetch ffmpeg at start when the machine has none. A video then loads
 /// later with no network. A failure is only logged and the import of a
 /// video tries again.

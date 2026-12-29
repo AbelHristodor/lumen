@@ -16,6 +16,7 @@ use iced::widget::{
     space, text, text_input, tooltip,
 };
 use iced::{Alignment, Element, Fill};
+use sda_core::accompaniment;
 use sda_core::hymnal::HymnalInfo;
 use sda_core::library;
 
@@ -25,6 +26,11 @@ pub const PICKER_ID: &str = "hymnal-picker";
 pub const MANAGE_ID: &str = "hymnal-manage";
 /// Id of the filter in the Hymnals dialog.
 pub const FILTER_ID: &str = "hymnal-filter";
+
+/// Id around the accompaniment controls of the hymnal with this code.
+pub fn accompaniments_id(code: &str) -> String {
+    format!("hymnal-accompaniments-{code}")
+}
 
 fn h(msg: HymnalsMsg) -> Msg {
     Msg::Hymnals(msg)
@@ -216,5 +222,96 @@ fn hymnal_row<'a>(app: &'a App, v: &'a HymnalInfo) -> Element<'a, Msg> {
     if let Some(chip) = license {
         r = r.push(chip);
     }
-    r.push(action).into()
+    let r = r.push(action);
+    match accompaniment_row(app, &v.code) {
+        Some(line) => column![r, line].spacing(4).into(),
+        None => r.into(),
+    }
+}
+
+/// The accompaniment controls under the row of an installed hymnal that
+/// has accompaniments. `None` for any other hymnal.
+fn accompaniment_row<'a>(app: &'a App, code: &str) -> Option<Element<'a, Msg>> {
+    let s = &app.core.strings;
+    let st = &app.hymnals;
+    let installed = app
+        .core
+        .cfg
+        .libraries
+        .iter()
+        .any(|l| l.code.as_deref() == Some(code));
+    let set = app.core.accompaniments.get(code).filter(|_| installed)?;
+    let muted = ui_theme::palette().muted;
+    let small = |label: String| text(label).size(12).wrapping(text::Wrapping::None);
+    let mut r = row![icon(Icon::Music, 13.0).color(muted)]
+        .spacing(ui_theme::SPACING)
+        .align_y(Alignment::Center);
+    if let Some(run) = st.run.as_ref().filter(|r| r.code == code) {
+        let count = s
+            .accompaniments_count_fmt
+            .replacen("{}", &run.done.to_string(), 1)
+            .replacen("{}", &run.total.to_string(), 1);
+        r = r.push(small(count).color(muted)).push(
+            button(small(s.cancel.clone()))
+                .padding([4, 10])
+                .style(ui_theme::ghost_button)
+                .on_press(h(HymnalsMsg::AccompanimentsCancel)),
+        );
+    } else {
+        let missing = accompaniment::missing(set);
+        if !missing.is_empty() {
+            let bytes = missing.iter().map(|f| f.bytes).sum();
+            let label = row![
+                small(s.accompaniments_download.clone()),
+                small(accompaniment::size_label(bytes)).color(muted),
+            ]
+            .spacing(6);
+            r = r.push(
+                button(label)
+                    .padding([4, 10])
+                    .style(ui_theme::outline_button)
+                    .on_press_maybe(
+                        st.run
+                            .is_none()
+                            .then(|| h(HymnalsMsg::AccompanimentsDownload(code.to_string()))),
+                    ),
+            );
+        }
+    }
+    if let Some((_, n)) = st.run_failed.as_ref().filter(|(c, _)| c == code) {
+        let failed = s.accompaniments_failed_fmt.replace("{}", &n.to_string());
+        r = r.push(small(failed).color(ui_theme::palette().warning));
+    }
+    let on_disk = set.on_disk.len();
+    if on_disk > 0 {
+        if st.remove_ask.as_deref() == Some(code) {
+            let ask = s
+                .accompaniments_remove_ask_fmt
+                .replace("{}", &on_disk.to_string());
+            r = r.push(small(ask).font(ui_theme::BOLD)).push(
+                button(small(s.cancel.clone()))
+                    .padding([4, 10])
+                    .style(ui_theme::outline_button)
+                    .on_press(h(HymnalsMsg::AccompanimentsRemoveKeep)),
+            );
+            r = r.push(
+                button(small(s.accompaniments_remove.clone()))
+                    .padding([4, 10])
+                    .style(ui_theme::danger_button)
+                    .on_press(h(HymnalsMsg::AccompanimentsRemove(code.to_string()))),
+            );
+        } else {
+            r = r.push(
+                button(small(s.accompaniments_remove.clone()))
+                    .padding([4, 10])
+                    .style(ui_theme::ghost_button)
+                    .on_press(h(HymnalsMsg::AccompanimentsRemoveAsk(code.to_string()))),
+            );
+        }
+    }
+    Some(
+        container(r.wrap().vertical_spacing(4))
+            .id(accompaniments_id(code))
+            .into(),
+    )
 }

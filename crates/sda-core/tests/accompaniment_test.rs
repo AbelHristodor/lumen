@@ -1,4 +1,7 @@
-use sda_core::accompaniment::{self, download, load, parse_index, remove, stem, sync_index, File};
+use sda_core::accompaniment::{
+    self, download, download_all, load, missing, parse_index, remove, remove_files, size_label,
+    stem, sync_index, File, Set,
+};
 use sda_core::library::{Config, Library};
 use sda_core::refresh;
 use std::collections::HashMap;
@@ -29,43 +32,50 @@ fn serve(files: HashMap<String, String>) -> (String, Arc<AtomicUsize>) {
 }
 
 /// Like `serve` with a declared length for each body. A length past the
-/// body makes the server close the connection in the middle of it.
+/// body makes the server close the connection in the middle of it. Each
+/// connection gets its own thread, so two downloads can overlap.
 fn serve_raw(files: HashMap<String, (Vec<u8>, usize)>) -> (String, Arc<AtomicUsize>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let gets = Arc::new(AtomicUsize::new(0));
     let count = gets.clone();
+    let files = Arc::new(files);
     std::thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
-            let mut parts = line.split_whitespace();
-            let method = parts.next().unwrap_or("").to_string();
-            let path = parts.next().unwrap_or("").to_string();
-            loop {
-                let mut h = String::new();
-                if reader.read_line(&mut h).unwrap_or(0) == 0 || h == "\r\n" {
-                    break;
+            let (files, count) = (files.clone(), count.clone());
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let mut parts = line.split_whitespace();
+                let method = parts.next().unwrap_or("").to_string();
+                let path = parts.next().unwrap_or("").to_string();
+                loop {
+                    let mut h = String::new();
+                    if reader.read_line(&mut h).unwrap_or(0) == 0 || h == "\r\n" {
+                        break;
+                    }
                 }
-            }
-            let reply = match files.get(&path) {
-                Some((body, len)) => {
-                    let mut r = format!(
+                let reply = match files.get(&path) {
+                    Some((body, len)) => {
+                        let mut r = format!(
                         "HTTP/1.1 200 OK\r\nETag: \"v1\"\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n"
                     )
                     .into_bytes();
-                    if method == "GET" {
-                        count.fetch_add(1, Ordering::SeqCst);
-                        r.extend_from_slice(body);
+                        if method == "GET" {
+                            count.fetch_add(1, Ordering::SeqCst);
+                            r.extend_from_slice(body);
+                        }
+                        r
                     }
-                    r
-                }
-                None => b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                    .to_vec(),
-            };
-            let _ = stream.write_all(&reply);
-            let _ = stream.flush();
+                    None => {
+                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            .to_vec()
+                    }
+                };
+                let _ = stream.write_all(&reply);
+                let _ = stream.flush();
+            });
         }
     });
     (base, gets)
@@ -280,4 +290,145 @@ fn a_stale_file_survives_a_failed_download_and_a_good_one_replaces_it() {
     let good = serve_mp3(body(), MP3);
     download(&good, "ro_ic", &mp3(MP3), tmp.path(), |_| {}, &stop).unwrap();
     assert_eq!(fs::read(&target).unwrap(), body());
+}
+
+#[test]
+fn two_downloads_of_one_file_at_once_both_end_well() {
+    let base = serve_mp3(body(), MP3);
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let stop = AtomicBool::new(false);
+    // The second download runs whole in the middle of the first.
+    let mut inner = None;
+    let outer = download(
+        &base,
+        "ro_ic",
+        &mp3(MP3),
+        root,
+        |_| {
+            if inner.is_none() {
+                inner = Some(download(&base, "ro_ic", &mp3(MP3), root, |_| {}, &stop));
+            }
+        },
+        &stop,
+    );
+    let inner = inner.unwrap();
+    assert!(outer.is_ok() && inner.is_ok(), "{outer:?} {inner:?}");
+    let target = accompaniment::file_path(root, "ro_ic", "150");
+    assert_eq!(fs::read(&target).unwrap(), body());
+    let left: Vec<_> = fs::read_dir(accompaniment::dir(root, "ro_ic"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name())
+        .collect();
+    assert_eq!(left, ["150.mp3"]);
+}
+
+#[test]
+fn missing_lists_what_is_not_on_disk_in_index_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    write_index(root);
+    let set = load(root, "ro_ic").unwrap();
+    let names: Vec<String> = missing(&set).into_iter().map(|f| f.name).collect();
+    assert_eq!(names, ["001", "664a"]);
+    fs::write(accompaniment::file_path(root, "ro_ic", "001"), b"abc").unwrap();
+    fs::write(accompaniment::file_path(root, "ro_ic", "664a"), b"stale!").unwrap();
+    let set = load(root, "ro_ic").unwrap();
+    let names: Vec<String> = missing(&set).into_iter().map(|f| f.name).collect();
+    assert_eq!(names, ["664a"], "a stale file is missing");
+}
+
+/// 001, 002 and 003 with 002 served at the wrong size.
+fn three() -> (String, Vec<File>) {
+    let files = HashMap::from([
+        ("/audio-ro_ic/001.mp3".to_string(), (b"one".to_vec(), 3)),
+        ("/audio-ro_ic/002.mp3".to_string(), (b"twotwo".to_vec(), 6)),
+        ("/audio-ro_ic/003.mp3".to_string(), (b"three".to_vec(), 5)),
+    ]);
+    let index = [("001", 3), ("002", 3), ("003", 5)]
+        .map(|(name, bytes)| File {
+            name: name.into(),
+            bytes,
+        })
+        .to_vec();
+    (serve_raw(files).0, index)
+}
+
+#[test]
+fn download_all_lands_each_file_and_goes_on_after_a_failure() {
+    let (base, files) = three();
+    let tmp = tempfile::tempdir().unwrap();
+    let mut landed = Vec::new();
+    let stop = AtomicBool::new(false);
+    let summary = download_all(
+        &base,
+        "ro_ic",
+        &files,
+        tmp.path(),
+        |n| landed.push(n.to_string()),
+        &stop,
+    );
+    assert_eq!(landed, ["001", "003"]);
+    assert_eq!(summary.landed, 2);
+    assert_eq!(summary.failed.len(), 1);
+    assert_eq!(summary.failed[0].0, "002");
+    assert_eq!(
+        fs::read(accompaniment::file_path(tmp.path(), "ro_ic", "003")).unwrap(),
+        b"three"
+    );
+    assert!(!accompaniment::file_path(tmp.path(), "ro_ic", "002").exists());
+}
+
+#[test]
+fn a_stop_during_download_all_ends_it_and_keeps_what_landed() {
+    let (base, files) = three();
+    let tmp = tempfile::tempdir().unwrap();
+    let stop = AtomicBool::new(false);
+    let summary = download_all(
+        &base,
+        "ro_ic",
+        &files,
+        tmp.path(),
+        |_| stop.store(true, Ordering::SeqCst),
+        &stop,
+    );
+    assert_eq!(summary.landed, 1);
+    assert!(summary.failed.is_empty(), "a stop is no failure");
+    let left: Vec<_> = fs::read_dir(accompaniment::dir(tmp.path(), "ro_ic"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name())
+        .collect();
+    assert_eq!(left, ["001.mp3"]);
+}
+
+#[test]
+fn remove_files_keeps_the_index_and_its_stamp() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    write_index(root);
+    let stamp = accompaniment::index_path(root, "ro_ic").with_extension("json.etag");
+    fs::write(&stamp, "\"v1\"").unwrap();
+    let dir = accompaniment::dir(root, "ro_ic");
+    fs::write(dir.join("001.mp3"), b"abc").unwrap();
+    fs::write(dir.join("664a.mp3.1-2.part"), b"ab").unwrap();
+    remove_files(root, "ro_ic");
+    let mut left: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["index.json", "index.json.etag"]);
+    let set: Set = load(root, "ro_ic").unwrap();
+    assert_eq!(set.index.files.len(), 2);
+    assert!(set.on_disk.is_empty());
+}
+
+#[test]
+fn size_label_gives_mb_and_gb() {
+    assert_eq!(size_label(3_525_632), "4 MB");
+    assert_eq!(size_label(999_000_000), "999 MB");
+    assert_eq!(size_label(3_200_000_000), "3.2 GB");
 }

@@ -33,4 +33,18 @@ pub enum HymnalsMsg {
     AccompanimentProgress(u64, u64),
     /// The fetch with this number of the file `name` of hymnal `code` ended.
     AccompanimentFetched(u64, String, String, Result<(), String>),
+    /// Download every missing accompaniment of the hymnal with this code.
+    AccompanimentsDownload(String),
+    /// Stop the running Download all.
+    AccompanimentsCancel,
+    /// The run with this number landed file `name` of hymnal `code`.
+    AccompanimentsLanded(u64, String, String),
+    /// The run with this number ended with this many failed files.
+    AccompanimentsDone(u64, String, usize),
+    /// Ask before the accompaniments of this code are deleted.
+    AccompanimentsRemoveAsk(String),
+    /// Keep the accompaniments after all.
+    AccompanimentsRemoveKeep,
+    /// Delete the accompaniment files of this code. The hymnal stays.
+    AccompanimentsRemove(String),
 }

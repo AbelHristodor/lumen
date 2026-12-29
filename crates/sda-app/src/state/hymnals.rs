@@ -32,6 +32,32 @@ pub struct HymnalsState {
     pub fetch_seq: u64,
     /// The code, the file name and the reason of the last failed fetch.
     pub fetch_failed: Option<(String, String, String)>,
+    /// The one Download all run across every hymnal.
+    pub run: Option<Run>,
+    /// Bumped by every run. A message with an older number counts nothing.
+    pub run_seq: u64,
+    /// The code and the failed file count of the last run with failures.
+    pub run_failed: Option<(String, usize)>,
+    /// The code whose accompaniments the dialog asks to remove.
+    pub remove_ask: Option<String>,
+}
+
+/// A Download all run of one hymnal.
+#[derive(Debug)]
+pub struct Run {
+    pub code: String,
+    pub seq: u64,
+    pub done: usize,
+    /// The files that were missing when the run started.
+    pub total: usize,
+    pub stop: Arc<AtomicBool>,
+}
+
+/// Stop and forget the run of `code`, if one goes.
+fn cancel_run(app: &mut App, code: &str) {
+    if let Some(r) = app.hymnals.run.take_if(|r| r.code == code) {
+        r.stop.store(true, Ordering::Relaxed);
+    }
 }
 
 /// An accompaniment that downloads and plays once it is on disk.
@@ -259,6 +285,62 @@ pub fn update(app: &mut App, msg: HymnalsMsg) -> Task<Msg> {
             }
         }
         HymnalsMsg::Close => close(app),
+        HymnalsMsg::AccompanimentsDownload(code) => {
+            let Some(set) = app.core.accompaniments.get(&code) else {
+                return Task::none();
+            };
+            if app.hymnals.run.is_some() {
+                return Task::none();
+            }
+            let files = accompaniment::missing(set);
+            let h = &mut app.hymnals;
+            h.run_failed = None;
+            h.run_seq += 1;
+            let stop = Arc::new(AtomicBool::new(false));
+            h.run = Some(Run {
+                code: code.clone(),
+                seq: h.run_seq,
+                done: 0,
+                total: files.len(),
+                stop: stop.clone(),
+            });
+            return workers::accompaniments_download(
+                h.run_seq,
+                app.core.cfg.accompaniments_url.clone(),
+                code,
+                files,
+                app.core.paths.accompaniments_dir.clone(),
+                stop,
+            );
+        }
+        HymnalsMsg::AccompanimentsCancel => {
+            if let Some(r) = app.hymnals.run.take() {
+                r.stop.store(true, Ordering::Relaxed);
+            }
+        }
+        HymnalsMsg::AccompanimentsLanded(seq, code, name) => {
+            if let Some(set) = app.core.accompaniments.get_mut(&code) {
+                set.on_disk.insert(name);
+            }
+            if let Some(r) = app.hymnals.run.as_mut().filter(|r| r.seq == seq) {
+                r.done += 1;
+            }
+        }
+        HymnalsMsg::AccompanimentsDone(seq, code, failed) => {
+            if app.hymnals.run.take_if(|r| r.seq == seq).is_some() {
+                app.hymnals.run_failed = (failed > 0).then_some((code, failed));
+            }
+        }
+        HymnalsMsg::AccompanimentsRemoveAsk(code) => app.hymnals.remove_ask = Some(code),
+        HymnalsMsg::AccompanimentsRemoveKeep => app.hymnals.remove_ask = None,
+        HymnalsMsg::AccompanimentsRemove(code) => {
+            app.hymnals.remove_ask = None;
+            cancel_run(app, &code);
+            accompaniment::remove_files(&app.core.paths.accompaniments_dir, &code);
+            if let Some(set) = app.core.accompaniments.get_mut(&code) {
+                set.on_disk.clear();
+            }
+        }
         HymnalsMsg::News(news) => app.hymnals.news = news,
         HymnalsMsg::Accompaniments(sets) => {
             // A worker that started before a remove may still bring the removed code.
@@ -326,6 +408,7 @@ pub fn update(app: &mut App, msg: HymnalsMsg) -> Task<Msg> {
                 if let Some(f) = app.hymnals.fetch.take_if(|f| f.code == code) {
                     f.cancel();
                 }
+                cancel_run(app, &code);
                 accompaniment::remove(&app.core.paths.accompaniments_dir, &code);
                 app.core.accompaniments.remove(&code);
                 if app.core.cfg.hymnal.as_deref() == Some(lib.name.as_str()) {
@@ -378,4 +461,6 @@ pub fn update(app: &mut App, msg: HymnalsMsg) -> Task<Msg> {
 pub fn close(app: &mut App) {
     app.hymnals.open = false;
     app.hymnals.filter.clear();
+    app.hymnals.run_failed = None;
+    app.hymnals.remove_ask = None;
 }

@@ -22,6 +22,17 @@ fn format_strings_keep_their_placeholders() {
         let s = Strings::for_language(lang);
         assert!(s.update_staged_fmt.contains("{}"), "{:?} staged fmt", lang);
         assert!(s.update_ready_fmt.contains("{}"), "{:?} ready fmt", lang);
+        assert_eq!(
+            s.accompaniments_count_fmt.matches("{}").count(),
+            2,
+            "{lang:?}"
+        );
+        for f in [
+            &s.accompaniments_remove_ask_fmt,
+            &s.accompaniments_failed_fmt,
+        ] {
+            assert!(f.contains("{}"), "{lang:?} {f}");
+        }
         assert!(
             s.accompaniment_progress_fmt.contains("{}"),
             "{:?} accompaniment progress fmt",
@@ -62,7 +73,7 @@ fn italian_and_romanian_are_translated_not_copied() {
 
 #[test]
 fn field_count_matches_struct() {
-    assert_eq!(Strings::for_language(Language::En).as_fields().len(), 437);
+    assert_eq!(Strings::for_language(Language::En).as_fields().len(), 442);
 }
 
 #[test]
