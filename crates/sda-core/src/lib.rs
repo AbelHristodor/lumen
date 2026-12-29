@@ -20,6 +20,7 @@ pub mod refresh;
 pub mod resolve;
 pub mod richtext;
 pub mod search;
+pub mod share;
 pub mod songtxt;
 pub mod store;
 pub mod sync;

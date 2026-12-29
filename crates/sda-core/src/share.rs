@@ -1,0 +1,71 @@
+//! Pure helpers for files sent from a phone over the LAN.
+
+use std::net::{IpAddr, UdpSocket};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use crate::media;
+
+pub const MAX_BYTES: u64 = 4 << 30;
+pub const SESSION_BYTES: u64 = 20 << 30;
+pub const SESSION_FILES: usize = 500;
+pub const STALL: Duration = Duration::from_secs(30);
+
+const MAX_STEM: usize = 100;
+
+/// True for a private or link local IPv4 address. False for every other address.
+pub fn is_lan(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.is_private() || v4.is_link_local(),
+        IpAddr::V6(_) => false,
+    }
+}
+
+/// The last path part of `raw`, made safe. None when media::kind_of does not know it.
+pub fn clean_name(raw: &str) -> Option<String> {
+    let last = raw.rsplit(['/', '\\']).next().unwrap_or("");
+    let name: String = last
+        .chars()
+        .filter(|c| !c.is_control())
+        .map(|c| if "<>:\"|?*".contains(c) { '_' } else { c })
+        .collect();
+    let name = name.trim().trim_start_matches('.');
+    let (stem, ext) = name.rsplit_once('.')?;
+    let stem: String = stem.chars().take(MAX_STEM).collect();
+    if stem.is_empty() || media::kind_of(Path::new(name)).is_none() {
+        return None;
+    }
+    // Windows opens a device, not a file, for these names.
+    let upper = stem.to_ascii_uppercase();
+    let device = matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (upper.len() == 4
+            && (upper.starts_with("COM") || upper.starts_with("LPT"))
+            && matches!(upper.as_bytes()[3], b'1'..=b'9'));
+    let lead = if device { "_" } else { "" };
+    Some(format!("{lead}{stem}.{ext}"))
+}
+
+/// `dir/name`, else `dir/stem 2.ext`, `dir/stem 3.ext` and so on. The first that does not exist.
+pub fn free_path(dir: &Path, name: &str) -> PathBuf {
+    let first = dir.join(name);
+    if !first.exists() {
+        return first;
+    }
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((s, e)) => (s, format!(".{e}")),
+        None => (name, String::new()),
+    };
+    (2..)
+        .map(|n| dir.join(format!("{stem} {n}{ext}")))
+        .find(|p| !p.exists())
+        .expect("some number is free")
+}
+
+/// The address this computer uses on the LAN.
+// shortcut: needs a default route, list the interfaces if a hotspot with no Internet must work
+pub fn lan_ip() -> Option<IpAddr> {
+    // Connecting a UDP socket only picks the route. No packet is sent.
+    let sock = UdpSocket::bind("0.0.0.0:0").ok()?;
+    sock.connect("1.1.1.1:80").ok()?;
+    Some(sock.local_addr().ok()?.ip())
+}
