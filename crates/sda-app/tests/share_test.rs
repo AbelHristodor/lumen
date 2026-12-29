@@ -637,6 +637,61 @@ fn bytes_no_file_takes_are_refused_past_the_slack() {
     assert!(empties(&dir), "left {:?}", names(&dir));
 }
 
+/// The byte at `i` of the big file.
+fn byte_at(i: usize) -> u8 {
+    (i % 251) as u8
+}
+
+#[test]
+fn a_large_upload_and_many_small_files_pass_the_real_slack() {
+    let (_t, dir) = tmp();
+    let srv = start(Setup {
+        slack: sda_core::share::SLACK,
+        cap: 1 << 30,
+        session_bytes: 1 << 30,
+        ..setup(&dir)
+    });
+    const SIZE: usize = 64 << 20;
+    // A whole number of patterns, so every piece starts where the last one ended.
+    const PIECE: usize = 251 * 4096;
+    let started = Instant::now();
+    let part = format!(
+        "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"big.mp4\"\r\nContent-Type: video/mp4\r\n\r\n"
+    );
+    let tail = format!("\r\n--{BOUNDARY}--\r\n");
+    let mut s = connect(srv.port);
+    s.write_all(head("tok", part.len() + SIZE + tail.len()).as_bytes())
+        .unwrap();
+    s.write_all(part.as_bytes()).unwrap();
+    // One piece reused for every write, so the test never holds a second copy.
+    let piece: Vec<u8> = (0..PIECE).map(byte_at).collect();
+    let mut sent = 0;
+    while sent < SIZE {
+        let n = PIECE.min(SIZE - sent);
+        s.write_all(&piece[..n]).unwrap();
+        sent += n;
+    }
+    s.write_all(tail.as_bytes()).unwrap();
+    assert_eq!(answer(s).0, 200);
+    eprintln!("64 MB upload took {:?}", started.elapsed());
+    let saved = std::fs::read(dir.join("big.mp4")).unwrap();
+    assert_eq!(saved.len(), SIZE);
+    assert_eq!(saved[0], byte_at(0));
+    assert_eq!(saved[SIZE - 1], byte_at(SIZE - 1));
+
+    let small: Vec<(String, Vec<u8>)> = (0..20)
+        .map(|i| (format!("s{i}.png"), vec![i as u8; 1000]))
+        .collect();
+    let files: Vec<(&str, &[u8])> = small
+        .iter()
+        .map(|(n, b)| (n.as_str(), b.as_slice()))
+        .collect();
+    assert_eq!(post(srv.port, "tok", &files), 200);
+    for (n, b) in &small {
+        assert_eq!(&std::fs::read(dir.join(n)).unwrap(), b, "{n}");
+    }
+}
+
 #[test]
 fn a_big_skipped_field_drains_under_the_stall_of_each_piece() {
     let (_t, dir) = tmp();
