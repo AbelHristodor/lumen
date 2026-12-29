@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+Receive files from a phone. Scan a code and send pictures, videos, sound and slides straight into Lumen.
+
+### Receive files
+
+- The Receive button in the media explorer shows a QR code. A phone on the same Wi-Fi scans it and sends files from its browser. No app is needed on the phone.
+- The files land in the Lumen folder in your home folder and show in the explorer at once.
+- The explorer opens the Lumen folder when you have not picked a folder yet.
+- Lumen takes files only while the card is open. Each opening has its own secret link. Closing the card stops it.
+- Only pictures, videos, sound and slides are kept, up to 4 GB each. A file never replaces one you already have.
+- The transfer is not encrypted. Use it on a network you trust. Guest Wi-Fi often blocks it.
+
 ## v2.6.0
 
 Fix a hymn text yourself. Write your own slides. Browse your media next to the program. Read on through the Bible one verse at a time.
