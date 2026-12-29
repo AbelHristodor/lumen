@@ -6,8 +6,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use axum::extract::multipart::{Field, MultipartRejection};
-use axum::extract::{ConnectInfo, DefaultBodyLimit, Multipart, Path as UrlPath, State};
+use axum::body::Body;
+use axum::extract::multipart::Field;
+use axum::extract::{
+    ConnectInfo, DefaultBodyLimit, FromRequest, Multipart, Path as UrlPath, Request, State,
+};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -16,7 +19,7 @@ use hyper::server::conn::http1;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
 use iced::futures::channel::mpsc;
-use iced::futures::{SinkExt, Stream};
+use iced::futures::{SinkExt, Stream, StreamExt};
 use sda_core::share::{claim, clean_name, is_lan, lan_ip};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
@@ -61,6 +64,8 @@ pub struct Setup {
     pub idle: Duration,
     /// After stop, running uploads get this long. Then they are cut.
     pub grace: Duration,
+    /// Bytes of one request that no file takes. More ends it with 413.
+    pub slack: u64,
 }
 
 /// 16 random bytes as 32 hex characters, from getrandom.
@@ -117,7 +122,7 @@ pub async fn serve(
     if stopped(&mut stop) {
         return;
     }
-    if let Err(e) = clean_dir(&setup.dir) {
+    if let Err(e) = clean_dir(&setup.dir, setup.stall) {
         tell(events, Event::Failed(e.to_string())).await;
         return;
     }
@@ -205,13 +210,22 @@ async fn tell(mut events: mpsc::Sender<Event>, event: Event) {
     }
 }
 
-/// Make `dir` and drop the temp files a crash left.
-fn clean_dir(dir: &Path) -> std::io::Result<()> {
+/// Make `dir` and drop the temp files a crash left. A running upload writes at least once
+/// per stall time, so a file written in the last two may belong to a server in its grace.
+fn clean_dir(dir: &Path, stall: Duration) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     for entry in std::fs::read_dir(dir)?.flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name.starts_with(".lumen-") && name.ends_with(".part") {
+        let old = || {
+            entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age > stall * 2)
+        };
+        if name.starts_with(".lumen-") && name.ends_with(".part") && old() {
             let _ = std::fs::remove_file(entry.path());
         }
     }
@@ -243,16 +257,55 @@ async fn show(State(s): State<Arc<Shared>>, UrlPath(token): UrlPath<String>) -> 
         .into_response()
 }
 
+/// Bytes of one request: those the body gave the parser and those read out of its fields.
+#[derive(Default)]
+struct Flow {
+    fed: AtomicU64,
+    read: AtomicU64,
+}
+
+impl Flow {
+    fn over(&self, slack: u64) -> bool {
+        self.fed.load(Ordering::Relaxed) > self.read.load(Ordering::Relaxed) + slack
+    }
+
+    fn took(&self, n: u64) {
+        self.read.fetch_add(n, Ordering::Relaxed);
+    }
+
+    /// The answer when the parser failed.
+    fn failed(&self, slack: u64) -> StatusCode {
+        if self.over(slack) {
+            StatusCode::PAYLOAD_TOO_LARGE
+        } else {
+            StatusCode::BAD_REQUEST
+        }
+    }
+}
+
 async fn upload(
     State(s): State<Arc<Shared>>,
     UrlPath(token): UrlPath<String>,
     ConnectInfo(from): ConnectInfo<SocketAddr>,
-    form: Result<Multipart, MultipartRejection>,
+    req: Request,
 ) -> StatusCode {
     if !same(&token, &s.setup.token) {
         return StatusCode::NOT_FOUND;
     }
-    let Ok(mut form) = form else {
+    // multer holds all it was given while it looks for a boundary or a part head.
+    // The body fails once it gave more than the fields gave out, so that stays small.
+    let flow = Arc::new(Flow::default());
+    let (parts, body) = req.into_parts();
+    let (fed, slack) = (flow.clone(), s.setup.slack);
+    let body = Body::from_stream(body.into_data_stream().map(move |data| {
+        let data = data?;
+        fed.fed.fetch_add(data.len() as u64, Ordering::Relaxed);
+        if fed.over(slack) {
+            return Err(axum::Error::new("too many bytes outside the files"));
+        }
+        Ok(data)
+    }));
+    let Ok(mut form) = Multipart::from_request(Request::from_parts(parts, body), &()).await else {
         return StatusCode::BAD_REQUEST;
     };
     let mut skipped = false;
@@ -260,18 +313,20 @@ async fn upload(
         let field = match timeout(s.setup.stall, form.next_field()).await {
             Ok(Ok(Some(field))) => field,
             Ok(Ok(None)) => break,
-            Ok(Err(_)) => return StatusCode::BAD_REQUEST,
+            Ok(Err(_)) => return flow.failed(slack),
             Err(_) => return StatusCode::REQUEST_TIMEOUT,
         };
         let Some(raw) = field.file_name() else {
             return StatusCode::BAD_REQUEST;
         };
-        // Dropping the field makes next_field skip the rest of its data.
         let Some(name) = clean_name(raw) else {
             skipped = true;
+            if let Err(code) = drain(&s, field, &flow).await {
+                return code;
+            }
             continue;
         };
-        match save(&s, field, &name).await {
+        match save(&s, field, &name, &flow).await {
             Ok(name) => {
                 log::info!("received {name} from {from}");
                 tell(s.events.clone(), Event::Received(name)).await;
@@ -319,8 +374,26 @@ fn reserve(count: &AtomicU64, n: u64, max: u64) -> bool {
     }
 }
 
+/// Reads a skipped field to its end. Each piece gets the stall time, so a big one never
+/// times out as a whole.
+async fn drain(s: &Shared, mut field: Field<'_>, flow: &Flow) -> Result<(), StatusCode> {
+    loop {
+        match timeout(s.setup.stall, field.chunk()).await {
+            Ok(Ok(Some(chunk))) => flow.took(chunk.len() as u64),
+            Ok(Ok(None)) => return Ok(()),
+            Ok(Err(_)) => return Err(flow.failed(s.setup.slack)),
+            Err(_) => return Err(StatusCode::REQUEST_TIMEOUT),
+        }
+    }
+}
+
 /// Write one field to a temp file, then move it to a free name. Gives the saved name.
-async fn save(s: &Shared, mut field: Field<'_>, name: &str) -> Result<String, StatusCode> {
+async fn save(
+    s: &Shared,
+    mut field: Field<'_>,
+    name: &str,
+    flow: &Flow,
+) -> Result<String, StatusCode> {
     let io = |_| StatusCode::INTERNAL_SERVER_ERROR;
     if !reserve(&s.files, 1, s.setup.session_files as u64) {
         return Err(StatusCode::PAYLOAD_TOO_LARGE);
@@ -349,10 +422,11 @@ async fn save(s: &Shared, mut field: Field<'_>, name: &str) -> Result<String, St
         let chunk = match timeout(s.setup.stall, field.chunk()).await {
             Ok(Ok(Some(chunk))) => chunk,
             Ok(Ok(None)) => break,
-            Ok(Err(_)) => return Err(StatusCode::BAD_REQUEST),
+            Ok(Err(_)) => return Err(flow.failed(s.setup.slack)),
             Err(_) => return Err(StatusCode::REQUEST_TIMEOUT),
         };
         let n = chunk.len() as u64;
+        flow.took(n);
         if part.bytes + n > s.setup.cap {
             return Err(StatusCode::PAYLOAD_TOO_LARGE);
         }

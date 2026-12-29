@@ -43,6 +43,15 @@ fn clean_name_cuts_a_long_stem_and_keeps_the_extension() {
 }
 
 #[test]
+fn clean_name_keeps_a_long_name_of_wide_letters_under_the_name_limit() {
+    // Three bytes each. 100 of them would pass the 255 byte limit of most file systems.
+    let n = clean_name(&format!("{}.mp4", "\u{4e2d}".repeat(150))).unwrap();
+    assert!(n.len() <= 204, "{} bytes", n.len());
+    assert!(n.ends_with(".mp4"));
+    assert!(n.trim_end_matches(".mp4").chars().all(|c| c == '\u{4e2d}'));
+}
+
+#[test]
 fn clean_name_defuses_windows_device_names() {
     assert_eq!(clean_name("CON.mp4").as_deref(), Some("_CON.mp4"));
     assert_eq!(clean_name("lpt1.png").as_deref(), Some("_lpt1.png"));

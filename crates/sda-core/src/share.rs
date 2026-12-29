@@ -13,8 +13,11 @@ pub const STALL: Duration = Duration::from_secs(30);
 pub const CONNECTIONS: usize = 64;
 pub const IDLE: Duration = Duration::from_secs(10);
 pub const GRACE: Duration = Duration::from_secs(120);
+/// Bytes of one request that no file takes, such as part heads.
+pub const SLACK: u64 = 1 << 20;
 
 const MAX_STEM: usize = 100;
+const MAX_STEM_BYTES: usize = 200;
 
 /// True for a private or link local IPv4 address. False for every other address.
 pub fn is_lan(ip: IpAddr) -> bool {
@@ -36,7 +39,16 @@ pub fn clean_name(raw: &str) -> Option<String> {
         .collect();
     let name = name.trim().trim_start_matches('.');
     let (stem, ext) = name.rsplit_once('.')?;
-    let stem: String = stem.chars().take(MAX_STEM).collect();
+    // Bytes too, so a stem of wide letters stays under the 255 byte name limit.
+    let mut bytes = 0;
+    let stem: String = stem
+        .chars()
+        .take(MAX_STEM)
+        .take_while(|c| {
+            bytes += c.len_utf8();
+            bytes <= MAX_STEM_BYTES
+        })
+        .collect();
     if stem.is_empty() || media::kind_of(Path::new(name)).is_none() {
         return None;
     }

@@ -7,7 +7,9 @@ use crate::share::{self, Event, Page, Setup};
 use crate::state::explorer;
 use iced::Task;
 use iced::widget::qr_code;
-use sda_core::share::{CONNECTIONS, GRACE, IDLE, MAX_BYTES, SESSION_BYTES, SESSION_FILES, STALL};
+use sda_core::share::{
+    CONNECTIONS, GRACE, IDLE, MAX_BYTES, SESSION_BYTES, SESSION_FILES, SLACK, STALL,
+};
 
 #[derive(Default)]
 pub enum Body {
@@ -75,6 +77,7 @@ pub fn update(app: &mut App, msg: ShareMsg) -> Task<Msg> {
                 connections: CONNECTIONS,
                 idle: IDLE,
                 grace: GRACE,
+                slack: SLACK,
             };
             let inbox = app.core.paths.inbox.clone();
             let shown = explorer::update(app, ExplorerMsg::Open(inbox));
@@ -95,7 +98,13 @@ pub fn update(app: &mut App, msg: ShareMsg) -> Task<Msg> {
         }
         ShareMsg::Event(seq, _) if seq != app.share.seq || !app.share.is_open() => {}
         ShareMsg::Event(_, Event::Ready(url)) => match qr_code::Data::new(&url) {
-            Ok(qr) => app.share.body = Body::Ready { url, qr },
+            Ok(qr) => {
+                app.share.body = Body::Ready { url, qr };
+                // The explorer may have listed the Lumen folder before the server made it.
+                if app.explorer.dir == app.core.paths.inbox {
+                    return explorer::update(app, ExplorerMsg::Refresh);
+                }
+            }
             Err(e) => {
                 log::warn!("share url has no QR code: {e}");
                 // No phone can find a server it cannot scan.

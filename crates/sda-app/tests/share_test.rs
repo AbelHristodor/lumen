@@ -38,6 +38,7 @@ fn setup(dir: &Path) -> Setup {
         connections: 64,
         idle: Duration::from_secs(5),
         grace: Duration::from_secs(5),
+        slack: 1 << 20,
     }
 }
 
@@ -559,10 +560,105 @@ fn a_field_with_no_file_is_refused() {
 fn old_part_files_are_removed_at_start() {
     let (_t, dir) = tmp();
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join(".lumen-old-1.part"), b"x").unwrap();
+    let old = dir.join(".lumen-old-1.part");
+    std::fs::write(&old, b"x").unwrap();
+    // Older than twice the stall time, so no upload writes it any more.
+    let past = std::time::SystemTime::now() - Duration::from_secs(60);
+    std::fs::File::options()
+        .write(true)
+        .open(&old)
+        .unwrap()
+        .set_modified(past)
+        .unwrap();
     let srv = start(setup(&dir));
     assert_eq!(get(srv.port, "/tok").0, 200);
     assert!(names(&dir).is_empty());
+}
+
+#[test]
+fn a_new_server_keeps_the_upload_of_one_in_its_grace() {
+    let (_t, dir) = tmp();
+    let mut a = start(Setup {
+        grace: WAIT,
+        ..setup(&dir)
+    });
+    let b = body(&[("clip.mp4", &[5u8; 1000])]);
+    let mut s = connect(a.port);
+    s.write_all(head("tok", b.len()).as_bytes()).unwrap();
+    s.write_all(&b[..b.len() / 2]).unwrap();
+    wait_for_part(&dir);
+    drop(a.stop.take());
+    let second = start(Setup {
+        token: "tok2".into(),
+        ..setup(&dir)
+    });
+    // An answer means the second server cleaned the folder already.
+    assert_eq!(get(second.port, "/tok2").0, 200);
+    s.write_all(&b[b.len() / 2..]).unwrap();
+    assert_eq!(answer(s).0, 200);
+    assert_eq!(std::fs::read(dir.join("clip.mp4")).unwrap(), [5u8; 1000]);
+}
+
+#[test]
+fn bytes_no_file_takes_are_refused_past_the_slack() {
+    let (_t, dir) = tmp();
+    let stall = Duration::from_secs(5);
+    let srv = start(Setup {
+        slack: 1000,
+        stall,
+        ..setup(&dir)
+    });
+    let mut s = connect(srv.port);
+    let started = Instant::now();
+    s.write_all(head("tok", 1_000_000).as_bytes()).unwrap();
+    // No CR in it, so no boundary either. The server may close while this is sent.
+    for _ in 0..100 {
+        if s.write_all(&[b'x'; 1000]).is_err() {
+            break;
+        }
+    }
+    let mut buf = Vec::new();
+    let read = s.read_to_end(&mut buf);
+    let text = String::from_utf8_lossy(&buf);
+    // A 413, or a connection the server closed or reset.
+    let refused = match read {
+        Ok(_) => text.is_empty() || text.starts_with("HTTP/1.1 413"),
+        Err(e) => !matches!(
+            e.kind(),
+            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+        ),
+    };
+    assert!(refused, "got {text:?}");
+    assert!(
+        started.elapsed() < stall / 2,
+        "it took {:?}",
+        started.elapsed()
+    );
+    assert!(empties(&dir), "left {:?}", names(&dir));
+}
+
+#[test]
+fn a_big_skipped_field_drains_under_the_stall_of_each_piece() {
+    let (_t, dir) = tmp();
+    let srv = start(Setup {
+        stall: Duration::from_millis(300),
+        ..setup(&dir)
+    });
+    let b = body(&[("big.zip", &[7u8; 6000]), ("a.png", b"y")]);
+    let mut s = connect(srv.port);
+    s.write_all(head("tok", b.len()).as_bytes()).unwrap();
+    // The part head of big.zip, then its data in pieces 100 ms apart, 600 ms in all.
+    let mut at = 200;
+    s.write_all(&b[..at]).unwrap();
+    for _ in 0..6 {
+        std::thread::sleep(Duration::from_millis(100));
+        // The server may have answered already. The answer then tells why.
+        let _ = s.write_all(&b[at..at + 1000]);
+        at += 1000;
+    }
+    let _ = s.write_all(&b[at..]);
+    assert_eq!(answer(s).0, 422);
+    assert_eq!(names(&dir), ["a.png"]);
 }
 
 #[test]
@@ -620,6 +716,15 @@ fn ready_keeps_the_url() {
         Body::Ready { url, .. } => assert_eq!(url, "http://10.0.0.5:4000/tok"),
         _ => panic!("the card is not ready"),
     }
+}
+
+#[test]
+fn ready_reads_the_lumen_folder_again() {
+    let mut app = App::for_test();
+    let seq = open(&mut app);
+    let before = app.explorer.seq;
+    ready(&mut app, seq);
+    assert_eq!(app.explorer.seq, before + 1);
 }
 
 #[test]
