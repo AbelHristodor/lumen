@@ -29,4 +29,8 @@ pub enum HymnalsMsg {
     News(bool),
     /// The accompaniments of every hymnal that has them. Replaces the old ones.
     Accompaniments(Vec<accompaniment::Set>),
+    /// Bytes written so far by the accompaniment fetch with this number.
+    AccompanimentProgress(u64, u64),
+    /// The fetch with this number of the file `name` of hymnal `code` ended.
+    AccompanimentFetched(u64, String, String, Result<(), String>),
 }

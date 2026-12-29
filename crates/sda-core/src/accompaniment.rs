@@ -4,11 +4,13 @@
 //! a hymnal sync never touches them.
 
 use crate::hymnal::safe_code;
-use crate::sync::sync_file;
-use anyhow::{Context, Result};
+use crate::sync::{agent, sync_file};
+use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Index {
@@ -67,6 +69,54 @@ pub fn sync_index(base: &str, code: &str, root: &Path) -> Result<()> {
         &dest.with_extension("json.etag"),
     )?;
     Ok(())
+}
+
+/// Download one accompaniment into its place under `root`. The body goes to
+/// a `.part` file beside the target and is renamed over it only when its
+/// size is the size of the index. `progress` gets the bytes written so far.
+/// A set `stop` ends the copy with an error. Every failure removes the
+/// `.part` file, so an old target stays until a good download replaces it.
+pub fn download(
+    base: &str,
+    code: &str,
+    file: &File,
+    root: &Path,
+    mut progress: impl FnMut(u64),
+    stop: &AtomicBool,
+) -> Result<PathBuf> {
+    let url = file_url(base, code, &file.name);
+    let dest = file_path(root, code, &file.name);
+    let part = dest.with_extension("mp3.part");
+    let result = (|| -> Result<()> {
+        std::fs::create_dir_all(dir(root, code))?;
+        let resp = agent()
+            .get(&url)
+            .call()
+            .with_context(|| format!("GET {url}"))?;
+        let mut body = resp.into_body().into_reader();
+        let mut out = std::fs::File::create(&part)?;
+        let mut buf = vec![0u8; 64 * 1024];
+        let mut done = 0u64;
+        loop {
+            if stop.load(Ordering::Relaxed) {
+                bail!("download of {} stopped", file.name);
+            }
+            let n = body.read(&mut buf).with_context(|| format!("read {url}"))?;
+            if n == 0 {
+                break;
+            }
+            out.write_all(&buf[..n])?;
+            done += n as u64;
+            progress(done);
+        }
+        if done != file.bytes {
+            bail!("{url} has {done} bytes, the index says {}", file.bytes);
+        }
+        std::fs::rename(&part, &dest)?;
+        Ok(())
+    })();
+    let _ = std::fs::remove_file(&part);
+    result.map(|_| dest)
 }
 
 /// The saved index of one hymnal and the names whose file is on disk.

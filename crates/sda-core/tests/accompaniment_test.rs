@@ -1,4 +1,4 @@
-use sda_core::accompaniment::{self, load, parse_index, remove, stem, sync_index};
+use sda_core::accompaniment::{self, download, load, parse_index, remove, stem, sync_index, File};
 use sda_core::library::{Config, Library};
 use sda_core::refresh;
 use std::collections::HashMap;
@@ -6,7 +6,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 const INDEX: &str = r#"{ "code": "ro_ic", "files": [
@@ -18,6 +18,19 @@ const INDEX: &str = r#"{ "code": "ro_ic", "files": [
 /// A server that answers HEAD and GET for the paths in `files` with ETag
 /// `"v1"` and 404 for any other path. It counts the GETs.
 fn serve(files: HashMap<String, String>) -> (String, Arc<AtomicUsize>) {
+    let files = files
+        .into_iter()
+        .map(|(k, v)| {
+            let n = v.len();
+            (k, (v.into_bytes(), n))
+        })
+        .collect();
+    serve_raw(files)
+}
+
+/// Like `serve` with a declared length for each body. A length past the
+/// body makes the server close the connection in the middle of it.
+fn serve_raw(files: HashMap<String, (Vec<u8>, usize)>) -> (String, Arc<AtomicUsize>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let gets = Arc::new(AtomicUsize::new(0));
@@ -37,24 +50,21 @@ fn serve(files: HashMap<String, String>) -> (String, Arc<AtomicUsize>) {
                 }
             }
             let reply = match files.get(&path) {
-                Some(body) => {
+                Some((body, len)) => {
+                    let mut r = format!(
+                        "HTTP/1.1 200 OK\r\nETag: \"v1\"\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n"
+                    )
+                    .into_bytes();
                     if method == "GET" {
                         count.fetch_add(1, Ordering::SeqCst);
+                        r.extend_from_slice(body);
                     }
-                    let head = format!(
-                        "HTTP/1.1 200 OK\r\nETag: \"v1\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                        body.len()
-                    );
-                    if method == "GET" {
-                        head + body
-                    } else {
-                        head
-                    }
+                    r
                 }
-                None => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                    .to_string(),
+                None => b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    .to_vec(),
             };
-            stream.write_all(reply.as_bytes()).unwrap();
+            let _ = stream.write_all(&reply);
             let _ = stream.flush();
         }
     });
@@ -168,4 +178,106 @@ fn stem_is_the_file_name_with_no_extension() {
         stem(Path::new("/h/ro_ic/600-699/664a.pptx")).as_deref(),
         Some("664a")
     );
+}
+
+const MP3: usize = 200 * 1024;
+
+fn body() -> Vec<u8> {
+    (0..MP3).map(|i| (i % 251) as u8).collect()
+}
+
+fn mp3(bytes: usize) -> File {
+    File {
+        name: "150".into(),
+        bytes: bytes as u64,
+    }
+}
+
+/// A server with 150.mp3 as `body` under a declared `len`.
+fn serve_mp3(body: Vec<u8>, len: usize) -> String {
+    let files = HashMap::from([("/audio-ro_ic/150.mp3".to_string(), (body, len))]);
+    serve_raw(files).0
+}
+
+/// No target and no `.part` file in the folder of `ro_ic`.
+fn nothing_left(root: &Path) {
+    let dir = accompaniment::dir(root, "ro_ic");
+    let left: Vec<_> = fs::read_dir(&dir)
+        .map(|d| d.flatten().map(|e| e.file_name()).collect())
+        .unwrap_or_default();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+#[test]
+fn a_download_writes_the_bytes_of_the_server_and_reports_progress_to_the_end() {
+    let base = serve_mp3(body(), MP3);
+    let tmp = tempfile::tempdir().unwrap();
+    let mut seen = Vec::new();
+    let stop = AtomicBool::new(false);
+    let path = download(
+        &base,
+        "ro_ic",
+        &mp3(MP3),
+        tmp.path(),
+        |b| seen.push(b),
+        &stop,
+    )
+    .unwrap();
+    assert_eq!(path, accompaniment::file_path(tmp.path(), "ro_ic", "150"));
+    assert_eq!(fs::read(&path).unwrap(), body());
+    assert!(seen.windows(2).all(|w| w[0] < w[1]), "it grows");
+    assert_eq!(seen.last(), Some(&(MP3 as u64)));
+}
+
+#[test]
+fn a_body_of_another_size_than_the_index_writes_nothing() {
+    let base = serve_mp3(body(), MP3);
+    let tmp = tempfile::tempdir().unwrap();
+    let stop = AtomicBool::new(false);
+    assert!(download(&base, "ro_ic", &mp3(MP3 + 1), tmp.path(), |_| {}, &stop).is_err());
+    nothing_left(tmp.path());
+}
+
+#[test]
+fn a_stop_before_or_during_the_body_writes_nothing() {
+    let base = serve_mp3(body(), MP3);
+    let tmp = tempfile::tempdir().unwrap();
+    let stop = AtomicBool::new(true);
+    assert!(download(&base, "ro_ic", &mp3(MP3), tmp.path(), |_| {}, &stop).is_err());
+    nothing_left(tmp.path());
+    let stop = AtomicBool::new(false);
+    let r = download(
+        &base,
+        "ro_ic",
+        &mp3(MP3),
+        tmp.path(),
+        |_| stop.store(true, Ordering::SeqCst),
+        &stop,
+    );
+    assert!(r.is_err());
+    nothing_left(tmp.path());
+}
+
+#[test]
+fn a_connection_that_dies_in_the_body_writes_nothing() {
+    let base = serve_mp3(body()[..MP3 / 2].to_vec(), MP3);
+    let tmp = tempfile::tempdir().unwrap();
+    let stop = AtomicBool::new(false);
+    assert!(download(&base, "ro_ic", &mp3(MP3), tmp.path(), |_| {}, &stop).is_err());
+    nothing_left(tmp.path());
+}
+
+#[test]
+fn a_stale_file_survives_a_failed_download_and_a_good_one_replaces_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let target = accompaniment::file_path(tmp.path(), "ro_ic", "150");
+    fs::create_dir_all(target.parent().unwrap()).unwrap();
+    fs::write(&target, b"old").unwrap();
+    let stop = AtomicBool::new(false);
+    let cut = serve_mp3(body()[..MP3 / 2].to_vec(), MP3);
+    assert!(download(&cut, "ro_ic", &mp3(MP3), tmp.path(), |_| {}, &stop).is_err());
+    assert_eq!(fs::read(&target).unwrap(), b"old");
+    let good = serve_mp3(body(), MP3);
+    download(&good, "ro_ic", &mp3(MP3), tmp.path(), |_| {}, &stop).unwrap();
+    assert_eq!(fs::read(&target).unwrap(), body());
 }

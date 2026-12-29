@@ -196,8 +196,8 @@ pub struct ProgramState {
     /// The sound that went live last. Only another sound point or
     /// `MusicClose` replaces it.
     pub music: Option<Music>,
-    /// Why the last open of a sound with no row failed.
-    pub music_error: Option<String>,
+    /// The file and the reason of the last failed open of a sound with no row.
+    pub music_error: Option<(PathBuf, String)>,
     /// The resolved page of the previewed pptx by item id, page and theme
     /// key, so the renderer sees one `Arc` and keeps its texture.
     preview_text: Mutex<Option<(PreviewKey, Arc<ResolvedSlide>)>>,
@@ -2434,7 +2434,7 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             if let Some(m) = v.music.take_if(|m| m.opened == id) {
                 if m.id.is_none() {
                     log::warn!("sound failed to open: {e}");
-                    v.music_error = Some(e);
+                    v.music_error = Some((m.path, e));
                 } else {
                     fail(app, id, e);
                 }

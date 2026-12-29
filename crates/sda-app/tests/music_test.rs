@@ -946,7 +946,10 @@ fn a_failed_open_of_a_sound_with_no_row_keeps_its_error_off_the_rows() {
     let id = opened(&app);
     let _ = app.update(v(ProgramMsg::MusicOpened(id, Err("Invalid data".into()))));
     assert!(app.program.music.is_none());
-    assert_eq!(app.program.music_error.as_deref(), Some("Invalid data"));
+    assert_eq!(
+        app.program.music_error,
+        Some((PathBuf::from("bad.mp3"), "Invalid data".to_string()))
+    );
     assert!(app.program.deck.items().iter().all(|i| i.error.is_none()));
     let _ = play_sound(&mut app, "Hymn 12".into(), "track.mp3".into());
     assert_eq!(app.program.music_error, None);

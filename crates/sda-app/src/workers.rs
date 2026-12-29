@@ -211,6 +211,52 @@ pub fn accompaniments(core: &Core) -> Task<Msg> {
     )
 }
 
+/// Download one accompaniment. Progress comes as messages, one per percent,
+/// and the stream ends in exactly one `AccompanimentFetched`.
+pub fn accompaniment_fetch(
+    seq: u64,
+    base: String,
+    code: String,
+    file: accompaniment::File,
+    root: PathBuf,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+) -> Task<Msg> {
+    use iced::futures::channel::{mpsc, oneshot};
+    use iced::futures::{StreamExt, stream};
+    let (tx, rx) = mpsc::unbounded();
+    let (done_tx, done_rx) = oneshot::channel();
+    let (fetched, name) = (code.clone(), file.name.clone());
+    // The thread starts when the task runs, so a dropped task fetches nothing.
+    let start = stream::once(async move {
+        std::thread::spawn(move || {
+            let mut last = 0;
+            let progress = |bytes: u64| {
+                let percent = bytes * 100 / file.bytes.max(1);
+                if percent != last {
+                    last = percent;
+                    let _ = tx.unbounded_send(bytes);
+                }
+            };
+            let r = accompaniment::download(&base, &code, &file, &root, progress, &stop)
+                .map(|_| ())
+                .map_err(|e| format!("{e:#}"));
+            let _ = done_tx.send(r);
+        });
+    })
+    .filter_map(|()| async { None });
+    let events = start
+        .chain(rx)
+        .map(move |bytes| Msg::Hymnals(HymnalsMsg::AccompanimentProgress(seq, bytes)))
+        .chain(stream::once(async move {
+            // A panic drops the sender, so the stream still ends here.
+            let r = done_rx
+                .await
+                .unwrap_or_else(|_| Err("worker failed".into()));
+            Msg::Hymnals(HymnalsMsg::AccompanimentFetched(seq, fetched, name, r))
+        }));
+    Task::run(events, |m| m)
+}
+
 /// Fetch ffmpeg at start when the machine has none. A video then loads
 /// later with no network. A failure is only logged and the import of a
 /// video tries again.

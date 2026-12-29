@@ -44,7 +44,7 @@ fn drain(app: &mut App, msgs: Vec<Msg>) {
 }
 
 /// The fixture hymns as the hymnal `ro_ic`. Its index lists 150 on disk
-/// and 001 not on disk. 356 has none.
+/// and 001 and 664b not on disk. 356 has none.
 fn app() -> App {
     let mut app = App::for_test();
     let root = app.core.paths.accompaniments_dir.clone();
@@ -59,7 +59,7 @@ fn app() -> App {
     fs::create_dir_all(accompaniment::dir(&root, "ro_ic")).unwrap();
     fs::write(
         accompaniment::index_path(&root, "ro_ic"),
-        r#"{"code":"ro_ic","files":[{"name":"001","bytes":3},{"name":"150","bytes":3}]}"#,
+        r#"{"code":"ro_ic","files":[{"name":"001","bytes":3},{"name":"150","bytes":3},{"name":"664b","bytes":4}]}"#,
     )
     .unwrap();
     fs::write(accompaniment::file_path(&root, "ro_ic", "150"), b"mp3").unwrap();
@@ -192,31 +192,22 @@ fn it_replaces_a_loaded_sound_point() {
 }
 
 #[test]
-fn the_button_is_off_with_no_file_on_disk_and_for_a_user_folder() {
+fn the_button_is_off_for_a_hymn_with_none_and_for_a_user_folder() {
     let mut app = app();
-    for number in ["1", "356"] {
-        select(&mut app, number);
-        assert!(click_play(&app).is_empty(), "{number} sends nothing");
-        play(&mut app);
-        assert!(app.program.music.is_none(), "{number}");
-    }
-    let h = fixture(&app, "1");
-    use sda_app::state::hymnals::{Accompaniment, accompaniment};
-    assert_eq!(
-        accompaniment(&app, &h.library, &h.path),
-        Accompaniment::NotOnDisk
-    );
-    let h = fixture(&app, "356");
-    assert_eq!(
-        accompaniment(&app, &h.library, &h.path),
-        Accompaniment::Absent
-    );
-    // The same name as a user folder, with the set still loaded.
-    app.core.cfg.libraries[0].code = None;
-    select(&mut app, "150");
-    assert!(click_play(&app).is_empty());
+    select(&mut app, "356");
+    assert!(click_play(&app).is_empty(), "356 sends nothing");
     play(&mut app);
     assert!(app.program.music.is_none());
+    assert!(app.hymnals.fetch.is_none());
+    // The same name as a user folder, with the set still loaded.
+    app.core.cfg.libraries[0].code = None;
+    for number in ["150", "1"] {
+        select(&mut app, number);
+        assert!(click_play(&app).is_empty(), "{number}");
+        play(&mut app);
+        assert!(app.program.music.is_none());
+        assert!(app.hymnals.fetch.is_none());
+    }
 }
 
 #[test]
@@ -296,18 +287,218 @@ fn every_action_button_shows_at_the_smallest_window_in_every_language() {
         select(&mut app, "150");
         app.core.strings = Strings::for_language(lang);
         let s = app.core.strings.clone();
-        for label in [
-            &s.go_live,
-            &s.program_add_to,
-            &s.edit,
-            &s.play_accompaniment,
-        ] {
-            let mut ui = Simulator::with_size(iced::Settings::default(), size, app.view_operator());
-            ui.click(label.as_str()).unwrap();
-            assert!(
-                ui.into_messages().next().is_some(),
-                "{lang:?} {label} is cut"
-            );
-        }
+        all_shown(&app, size, &s.play_accompaniment, lang);
+        // The longest labels: the progress and the failure.
+        select(&mut app, "664b");
+        play(&mut app);
+        let seq = fetch_seq(&app);
+        let _ = app.update(fetched_progress(seq, 3));
+        let label = s.accompaniment_progress_fmt.replace("{}", "75");
+        all_shown(&app, size, &label, lang);
+        let _ = app.update(fetched(seq, "664b", Err("boom".into())));
+        all_shown(&app, size, &s.accompaniment_failed, lang);
     }
+}
+
+fn all_shown(app: &App, size: iced::Size, play: &str, lang: sda_core::i18n::Language) {
+    let s = &app.core.strings;
+    for label in [s.go_live.as_str(), &s.program_add_to, &s.edit, play] {
+        let mut ui = Simulator::with_size(iced::Settings::default(), size, app.view_operator());
+        ui.click(label).unwrap();
+        assert!(
+            ui.into_messages().next().is_some(),
+            "{lang:?} {label} is cut"
+        );
+    }
+}
+
+fn fetch_seq(app: &App) -> u64 {
+    app.hymnals.fetch.as_ref().expect("a fetch runs").seq
+}
+
+fn fetched_progress(seq: u64, bytes: u64) -> Msg {
+    Msg::Hymnals(HymnalsMsg::AccompanimentProgress(seq, bytes))
+}
+
+fn fetched(seq: u64, name: &str, r: Result<(), String>) -> Msg {
+    Msg::Hymnals(HymnalsMsg::AccompanimentFetched(
+        seq,
+        "ro_ic".into(),
+        name.into(),
+        r,
+    ))
+}
+
+fn file(app: &App, name: &str) -> PathBuf {
+    accompaniment::file_path(&app.core.paths.accompaniments_dir, "ro_ic", name)
+}
+
+fn on_disk(app: &App, name: &str) -> bool {
+    app.core.accompaniments["ro_ic"].on_disk.contains(name)
+}
+
+fn shows(app: &App, label: &str) -> bool {
+    Simulator::new(app.view_operator()).find(label).is_ok()
+}
+
+#[test]
+fn a_press_on_a_hymn_not_on_disk_starts_a_fetch_and_plays_nothing() {
+    let mut app = app();
+    select(&mut app, "1");
+    let msgs = click_play(&app);
+    assert!(!msgs.is_empty(), "the button is on");
+    drain(&mut app, msgs);
+    let f = app.hymnals.fetch.as_ref().expect("a fetch runs");
+    assert_eq!(
+        (f.code.as_str(), f.name.as_str(), f.total),
+        ("ro_ic", "001", 3)
+    );
+    assert!(app.program.music.is_none());
+}
+
+#[test]
+fn the_fetch_result_puts_the_file_on_disk_and_loads_the_music() {
+    let mut app = app();
+    select(&mut app, "1");
+    play(&mut app);
+    let seq = fetch_seq(&app);
+    let _ = app.update(fetched(seq, "001", Ok(())));
+    assert!(on_disk(&app, "001"));
+    assert!(app.hymnals.fetch.is_none());
+    let m = app.program.music.as_ref().expect("the slot is loaded");
+    assert_eq!(m.path, file(&app, "001"));
+    let title = fixture(&app, "1").title;
+    assert_eq!(m.name.as_deref(), Some(format!("1 {title}").as_str()));
+}
+
+#[test]
+fn the_label_shows_the_percent() {
+    let mut app = app();
+    select(&mut app, "1");
+    play(&mut app);
+    let _ = app.update(fetched_progress(fetch_seq(&app), 1));
+    assert!(shows(&app, "Downloading 33%"));
+    assert!(!shows(&app, "Play accompaniment"));
+    let _ = app.update(fetched_progress(fetch_seq(&app) + 1, 2));
+    assert!(shows(&app, "Downloading 33%"), "another fetch is ignored");
+}
+
+#[test]
+fn a_second_press_cancels_the_fetch_and_its_late_result_plays_nothing() {
+    let mut app = app();
+    select(&mut app, "1");
+    play(&mut app);
+    let seq = fetch_seq(&app);
+    let stop = app.hymnals.fetch.as_ref().unwrap().stop.clone();
+    let mut ui = Simulator::new(app.view_operator());
+    ui.click("Downloading 0%").unwrap();
+    let msgs: Vec<Msg> = ui.into_messages().collect();
+    drain(&mut app, msgs);
+    assert!(stop.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(app.hymnals.fetch.is_none());
+    assert!(shows(&app, "Play accompaniment"));
+    let _ = app.update(fetched(seq, "001", Ok(())));
+    assert!(app.program.music.is_none());
+    assert!(on_disk(&app, "001"), "the file landed anyway");
+}
+
+#[test]
+fn a_press_on_another_hymn_wins_over_a_running_fetch() {
+    let mut app = app();
+    select(&mut app, "1");
+    play(&mut app);
+    let (first, stop) = (
+        fetch_seq(&app),
+        app.hymnals.fetch.as_ref().unwrap().stop.clone(),
+    );
+    select(&mut app, "664b");
+    play(&mut app);
+    let second = fetch_seq(&app);
+    assert!(stop.load(std::sync::atomic::Ordering::SeqCst));
+    let _ = app.update(fetched(first, "001", Ok(())));
+    assert!(app.program.music.is_none());
+    let _ = app.update(fetched(second, "664b", Ok(())));
+    assert_eq!(app.program.music.as_ref().unwrap().path, file(&app, "664b"));
+}
+
+#[test]
+fn a_failed_fetch_shows_and_the_next_press_tries_again() {
+    let mut app = app();
+    select(&mut app, "1");
+    play(&mut app);
+    let _ = app.update(fetched(fetch_seq(&app), "001", Err("HTTP 404".into())));
+    assert!(app.hymnals.fetch.is_none());
+    let failed = app.core.strings.accompaniment_failed.clone();
+    assert!(shows(&app, &failed));
+    let mut ui = Simulator::new(app.view_operator());
+    ui.click(failed.as_str()).unwrap();
+    let msgs: Vec<Msg> = ui.into_messages().collect();
+    assert!(!msgs.is_empty(), "the button stays on");
+    drain(&mut app, msgs);
+    assert!(app.hymnals.fetch.is_some());
+    assert!(app.hymnals.fetch_failed.is_none());
+    assert!(!shows(&app, &failed));
+}
+
+#[test]
+fn a_late_failure_of_an_old_fetch_is_dropped() {
+    let mut app = app();
+    select(&mut app, "1");
+    play(&mut app);
+    let first = fetch_seq(&app);
+    select(&mut app, "664b");
+    play(&mut app);
+    let _ = app.update(fetched(first, "001", Err("stopped".into())));
+    assert!(app.hymnals.fetch_failed.is_none());
+    assert!(app.hymnals.fetch.is_some());
+}
+
+#[test]
+fn a_failed_open_shows_on_its_hymn_and_not_on_another() {
+    let mut app = app();
+    select(&mut app, "150");
+    play(&mut app);
+    let id = app.program.music.as_ref().unwrap().opened;
+    let _ = app.update(Msg::Program(ProgramMsg::MusicOpened(
+        id,
+        Err("Invalid data".into()),
+    )));
+    let failed = app.core.strings.accompaniment_failed.clone();
+    assert!(shows(&app, &failed));
+    select(&mut app, "664b");
+    assert!(!shows(&app, &failed));
+    assert!(shows(&app, "Play accompaniment"));
+}
+
+#[test]
+fn a_file_of_another_size_downloads_again() {
+    let mut app = app();
+    let root = app.core.paths.accompaniments_dir.clone();
+    fs::write(file(&app, "150"), b"stale").unwrap();
+    let set = accompaniment::load(&root, "ro_ic").unwrap();
+    let _ = app.update(Msg::Hymnals(HymnalsMsg::Accompaniments(vec![set])));
+    select(&mut app, "150");
+    play(&mut app);
+    assert!(app.program.music.is_none());
+    assert_eq!(app.hymnals.fetch.as_ref().unwrap().name, "150");
+}
+
+#[test]
+fn a_hymn_point_downloads_and_plays_the_same_way() {
+    let mut app = app();
+    let h = fixture(&app, "1");
+    let _ = app.update(Msg::Tab(Tab::Program));
+    let _ = app.update(Msg::Program(ProgramMsg::AddPoint(Point::Hymn {
+        path: h.path.clone(),
+        number: h.number.clone(),
+        title: h.title.clone(),
+        library: h.library.clone(),
+    })));
+    let msgs = click_play(&app);
+    drain(&mut app, msgs);
+    let seq = fetch_seq(&app);
+    let _ = app.update(fetched_progress(seq, 3));
+    assert!(shows(&app, "Downloading 100%"));
+    let _ = app.update(fetched(seq, "001", Ok(())));
+    assert_eq!(app.program.music.as_ref().unwrap().path, file(&app, "001"));
 }

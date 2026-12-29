@@ -5,7 +5,7 @@
 use crate::app::App;
 use crate::msg::{Msg, PresentMsg, ProgramMsg, ThemesMsg};
 use crate::shortcuts::Action;
-use crate::state::hymnals::{Accompaniment, accompaniment};
+use crate::state::hymnals::{self as hymnals_state, Accompaniment, accompaniment};
 use crate::state::present::{self as st, MAX_THUMBS};
 use crate::state::program;
 use crate::state::tour::Target;
@@ -452,8 +452,10 @@ fn thumbs(app: &App) -> Element<'_, Msg> {
 }
 
 /// The Play accompaniment button of the hymn at `path` in `library`. It
-/// sends `msg` when the file is on disk. An off button tells why in its
-/// tooltip.
+/// sends `msg` to play, to download, to cancel a download and to try
+/// again. While the file downloads it shows the percent. A failure shows
+/// in the warning color with the reason in its tooltip. A hymn with no
+/// accompaniment gets an off button that tells why in its tooltip.
 pub(crate) fn accompaniment_button<'a>(
     app: &'a App,
     library: &str,
@@ -461,23 +463,40 @@ pub(crate) fn accompaniment_button<'a>(
     msg: Msg,
 ) -> Element<'a, Msg> {
     let s = &app.core.strings;
-    let play = button(button_body(Some(Icon::Music), &s.play_accompaniment, None))
-        .height(36)
-        .padding([0, 14])
-        .style(ui_theme::outline_button);
-    let why = match accompaniment(app, library, path) {
-        Accompaniment::OnDisk(_) => return play.on_press(msg).into(),
-        Accompaniment::NotOnDisk => &s.accompaniment_not_on_disk,
-        Accompaniment::Absent => &s.accompaniment_none,
+    let tip = |b: button::Button<'a, Msg>, why: &'a str| -> Element<'a, Msg> {
+        tooltip(
+            b,
+            container(text(why).size(12))
+                .padding(6)
+                .max_width(280)
+                .style(ui_theme::card),
+            tooltip::Position::Top,
+        )
+        .into()
     };
-    tooltip(
-        play,
-        container(text(why).size(12))
-            .padding(6)
-            .style(ui_theme::card),
-        tooltip::Position::Top,
-    )
-    .into()
+    let make = |label: &str| {
+        button(button_body(Some(Icon::Music), label, None))
+            .height(36)
+            .padding([0, 14])
+            .style(ui_theme::outline_button)
+    };
+    if let Some(f) = hymnals_state::fetching(app, library, path) {
+        let percent = (f.done * 100 / f.total.max(1)).min(100);
+        let label = s
+            .accompaniment_progress_fmt
+            .replace("{}", &percent.to_string());
+        return make(&label).on_press(msg).into();
+    }
+    if let Some(why) = hymnals_state::failure(app, library, path) {
+        let b = make(&s.accompaniment_failed)
+            .style(ui_theme::locate_button)
+            .on_press(msg);
+        return tip(b, why);
+    }
+    match accompaniment(app, library, path) {
+        Accompaniment::Absent => tip(make(&s.play_accompaniment), &s.accompaniment_none),
+        _ => make(&s.play_accompaniment).on_press(msg).into(),
+    }
 }
 
 /// Below this panel width the Original toggle wraps with the buttons. It is
