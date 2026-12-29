@@ -140,3 +140,14 @@ fn points_round_trip_through_a_deck() {
         [SlideContent::Image(PathBuf::from("a.jpg"))]
     );
 }
+
+#[test]
+fn a_taken_id_is_never_given_to_a_later_item() {
+    let mut d = deck();
+    let taken = d.take_id();
+    let later = d.insert(usize::MAX, file("d.jpg", Kind::Image));
+    assert!(!d.ids().contains(&taken));
+    assert_ne!(later, taken);
+    let next = Deck::from_points(d.points(), d.next_id());
+    assert!(!next.ids().contains(&taken));
+}

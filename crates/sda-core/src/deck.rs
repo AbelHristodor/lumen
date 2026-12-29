@@ -71,13 +71,19 @@ impl Deck {
         self.next_id
     }
 
+    /// Hand out the next id. No item of this deck ever gets it later.
+    pub fn take_id(&mut self) -> u64 {
+        let id = self.next_id;
+        self.next_id += 1;
+        id
+    }
+
     /// Put `point` at index `at`, or at the end when `at` is past it. An
     /// image and a video have their one slide at once. A sound has no
     /// slide. It plays in the music player instead. A pptx, a hymn and a
     /// Bible point get their slides when they load.
     pub fn insert(&mut self, at: usize, point: Point) -> u64 {
-        let id = self.next_id;
-        self.next_id += 1;
+        let id = self.take_id();
         let slides = match &point {
             Point::File {
                 path,
