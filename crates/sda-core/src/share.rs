@@ -22,6 +22,8 @@ pub fn is_lan(ip: IpAddr) -> bool {
 }
 
 /// The last path part of `raw`, made safe. None when media::kind_of does not know it.
+/// It gets a leading `_` when the part before its first dot, with trailing spaces trimmed,
+/// is a Windows device name in any case.
 pub fn clean_name(raw: &str) -> Option<String> {
     let last = raw.rsplit(['/', '\\']).next().unwrap_or("");
     let name: String = last
@@ -36,7 +38,7 @@ pub fn clean_name(raw: &str) -> Option<String> {
         return None;
     }
     // Windows opens a device, not a file, when the part before the first dot is one of these.
-    let upper = stem.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let upper = stem.split('.').next().unwrap_or("").trim_end_matches(' ').to_ascii_uppercase();
     let device = matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
         || (upper.len() == 4
             && (upper.starts_with("COM") || upper.starts_with("LPT"))
@@ -47,8 +49,10 @@ pub fn clean_name(raw: &str) -> Option<String> {
 
 /// `dir/name`, else `dir/stem 2.ext`, `dir/stem 3.ext` and so on. The first that does not exist.
 pub fn free_path(dir: &Path, name: &str) -> PathBuf {
+    // A dangling link counts as taken, so a write never follows it out of `dir`.
+    let taken = |p: &Path| p.symlink_metadata().is_ok();
     let first = dir.join(name);
-    if !first.exists() {
+    if !taken(&first) {
         return first;
     }
     let (stem, ext) = match name.rsplit_once('.') {
@@ -57,7 +61,7 @@ pub fn free_path(dir: &Path, name: &str) -> PathBuf {
     };
     (2..)
         .map(|n| dir.join(format!("{stem} {n}{ext}")))
-        .find(|p| !p.exists())
+        .find(|p| !taken(p))
         .expect("some number is free")
 }
 

@@ -44,6 +44,15 @@ fn clean_name_defuses_windows_device_names() {
     assert_eq!(clean_name("con.x.mp4").as_deref(), Some("_con.x.mp4"));
     assert_eq!(clean_name("NUL.tar.png").as_deref(), Some("_NUL.tar.png"));
     assert_eq!(clean_name("concert.x.mp4").as_deref(), Some("concert.x.mp4"));
+    assert_eq!(clean_name("CON .mp4").as_deref(), Some("_CON .mp4"));
+}
+
+#[cfg(unix)]
+#[test]
+fn free_path_skips_a_dangling_link() {
+    let d = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(d.path().join("gone"), d.path().join("a.mp4")).unwrap();
+    assert_eq!(free_path(d.path(), "a.mp4"), d.path().join("a 2.mp4"));
 }
 
 #[test]
