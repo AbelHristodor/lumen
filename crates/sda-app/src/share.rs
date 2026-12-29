@@ -328,11 +328,19 @@ async fn save(s: &Shared, mut field: Field<'_>, name: &str) -> Result<String, St
     // A tokio file writes in the background. Flush waits for it and drop closes it.
     file.flush().await.map_err(io)?;
     drop(file);
-    let dest = claim(&s.setup.dir, name).map_err(io)?;
-    if tokio::fs::rename(&part.path, &dest).await.is_err() {
-        let _ = std::fs::remove_file(&dest);
+    let (dir, name, temp) = (s.setup.dir.clone(), name.to_owned(), part.path.clone());
+    // A blocking task runs to its end even when the upload is cut, so no empty claim stays.
+    let moved = tokio::task::spawn_blocking(move || {
+        let dest = claim(&dir, &name)?;
+        std::fs::rename(&temp, &dest).inspect_err(|_| {
+            let _ = std::fs::remove_file(&dest);
+        })?;
+        Ok::<_, std::io::Error>(dest)
+    })
+    .await;
+    let Ok(Ok(dest)) = moved else {
         return Err(StatusCode::INTERNAL_SERVER_ERROR);
-    }
+    };
     part.saved = true;
     Ok(dest
         .file_name()
