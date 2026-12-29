@@ -59,6 +59,19 @@ impl WindowGeom {
         w: 1280.0,
         h: 800.0,
     };
+
+    /// True when a window at this place can be reached on one of
+    /// `displays`. An empty list tells nothing, so it counts as yes.
+    pub fn on_a_display(&self, displays: &[crate::displays::Display]) -> bool {
+        displays.is_empty()
+            || displays.iter().any(|d| {
+                let (x, y, w, h) = d.rect;
+                let (x, y, w, h) = (x as f32, y as f32, w as f32, h as f32);
+                // Enough of the title bar to grab, and its top edge in view.
+                let across = (self.x + self.w).min(x + w) - self.x.max(x);
+                across >= 100.0 && self.y >= y - 16.0 && self.y <= y + h - 40.0
+            })
+    }
 }
 
 /// Operator window moves, resizes and file drops. Other window events are
@@ -166,6 +179,8 @@ impl App {
     pub fn boot() -> (App, Task<Msg>) {
         let core = Core::load();
         let geom: Option<WindowGeom> = json_load(&core.paths.window);
+        // A place saved on a screen that is gone would open out of sight.
+        let geom = geom.filter(|g| g.on_a_display(&displays::list()));
         let (size, position) = match geom {
             Some(g) => (
                 Size::new(g.w.max(960.0), g.h.max(640.0)),
@@ -808,6 +823,10 @@ impl App {
             Msg::SaveWindow(seq) => {
                 if seq == self.window_geom_seq
                     && let Some(g) = self.window_geom
+                    // Windows reports a minimized window with no size and
+                    // far off screen. Saved, the next start opens there.
+                    && g.w >= 1.0
+                    && g.h >= 1.0
                     && let Err(e) = json_save(&self.core.paths.window, &g)
                 {
                     log::warn!("saving window geometry failed: {e}");

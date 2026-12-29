@@ -545,6 +545,62 @@ fn window_geometry_saves_only_the_latest_change_and_loads_back() {
 }
 
 #[test]
+fn a_minimized_window_does_not_save_its_geometry() {
+    use iced::{Point, Size};
+    use sda_app::app::WindowGeom;
+    use sda_core::store::json_load;
+    let mut app = app();
+    let path = app.core.paths.window.clone();
+    let _ = app.update(Msg::WindowMoved(app.operator, Point::new(40.0, 60.0)));
+    let _ = app.update(Msg::WindowResized(app.operator, Size::new(1000.0, 700.0)));
+    let _ = app.update(Msg::SaveWindow(app.window_geom_seq));
+    let before: Option<WindowGeom> = json_load(&path);
+
+    // What Windows reports for a minimized window.
+    let _ = app.update(Msg::WindowMoved(
+        app.operator,
+        Point::new(-32000.0, -32000.0),
+    ));
+    let _ = app.update(Msg::WindowResized(app.operator, Size::new(0.0, 0.0)));
+    let _ = app.update(Msg::SaveWindow(app.window_geom_seq));
+    let after: Option<WindowGeom> = json_load(&path);
+    assert_eq!(after, before);
+    assert_eq!(after.map(|g| g.x), Some(40.0));
+}
+
+#[test]
+fn a_saved_window_off_every_display_is_not_used() {
+    use sda_app::app::WindowGeom;
+    use sda_app::displays::Display;
+    let d = |i: usize, x: i32| Display {
+        index: i,
+        name: String::new(),
+        label: String::new(),
+        rect: (x, 0, 1920, 1080),
+        scale: 1.0,
+        is_primary: i == 0,
+    };
+    let at = |x: f32, y: f32| WindowGeom {
+        x,
+        y,
+        w: 1280.0,
+        h: 800.0,
+    };
+    let one = [d(0, 0)];
+    assert!(at(100.0, 100.0).on_a_display(&one));
+    assert!(!at(-32000.0, -32000.0).on_a_display(&one));
+    // A maximized window on Windows sits a few points past the edge.
+    assert!(at(-8.0, -8.0).on_a_display(&one));
+    // Saved on a second screen that is unplugged now.
+    assert!(!at(2000.0, 100.0).on_a_display(&one));
+    assert!(at(2000.0, 100.0).on_a_display(&[d(0, 0), d(1, 1920)]));
+    // Only a corner still shows. The title bar cannot be reached.
+    assert!(!at(1900.0, 1070.0).on_a_display(&one));
+    // A failed display query must not throw the position away.
+    assert!(at(-32000.0, -32000.0).on_a_display(&[]));
+}
+
+#[test]
 fn status_chip_colors_follow_the_library_state_and_cuts_long_text() {
     use sda_app::view::shell::{CHIP_CHARS, shorten};
     let mut app = app();
