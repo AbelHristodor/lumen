@@ -21,6 +21,7 @@ use sda_core::share::{claim, clean_name, is_lan, lan_ip};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
+use tokio::sync::oneshot::error::TryRecvError;
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 
@@ -82,10 +83,17 @@ struct Shared {
 
 /// Finds the LAN address, binds port 0 on it, then serves. `serve` sends Ready.
 /// Sends Failed and ends when there is no address, when `is_lan` refuses it or when the bind fails.
-pub fn stream(setup: Setup, stop: tokio::sync::oneshot::Receiver<()>) -> impl Stream<Item = Event> {
+pub fn stream(
+    setup: Setup,
+    mut stop: tokio::sync::oneshot::Receiver<()>,
+) -> impl Stream<Item = Event> {
     iced::stream::channel(8, async move |events: mpsc::Sender<Event>| {
         // lan_ip blocks on the route lookup.
         let ip = tokio::task::spawn_blocking(lan_ip).await.ok().flatten();
+        // The card may have closed during the lookup.
+        if stopped(&mut stop) {
+            return;
+        }
         let listener = match ip {
             None => Err("no network address".to_string()),
             // A public address would put the folder on the internet.
@@ -106,6 +114,9 @@ pub async fn serve(
     events: mpsc::Sender<Event>,
     mut stop: tokio::sync::oneshot::Receiver<()>,
 ) {
+    if stopped(&mut stop) {
+        return;
+    }
     if let Err(e) = clean_dir(&setup.dir) {
         tell(events, Event::Failed(e.to_string())).await;
         return;
@@ -176,6 +187,11 @@ pub async fn serve(
         // A cut upload drops its temp file guard.
         conns.shutdown().await;
     }
+}
+
+/// True once `stop` resolved or its sender is gone.
+fn stopped(stop: &mut tokio::sync::oneshot::Receiver<()>) -> bool {
+    !matches!(stop.try_recv(), Err(TryRecvError::Empty))
 }
 
 /// Waits at most `TELL` for room, so an app that reads no events never holds an upload.

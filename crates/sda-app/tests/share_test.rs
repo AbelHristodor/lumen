@@ -326,6 +326,36 @@ fn stop_lets_a_running_upload_end_and_refuses_the_next() {
 }
 
 #[test]
+fn a_stop_gone_before_the_start_serves_nothing() {
+    let (_t, dir) = tmp();
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let listener = rt
+        .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+        .unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (tx, mut events) = mpsc::channel(64);
+    let (stop, rx) = tokio::sync::oneshot::channel::<()>();
+    drop(stop);
+    let ran = rt.block_on(async {
+        tokio::time::timeout(WAIT, share::serve(listener, setup(&dir), tx, rx)).await
+    });
+    assert!(ran.is_ok(), "serve did not return");
+    while let Ok(e) = events.try_recv() {
+        assert!(!matches!(e, Event::Ready(_)), "sent {e:?}");
+    }
+    if let Ok(mut s) = TcpStream::connect(("127.0.0.1", port)) {
+        s.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let _ = write!(s, "GET /tok HTTP/1.1\r\nHost: x\r\n\r\n");
+        let mut buf = Vec::new();
+        let _ = s.read_to_end(&mut buf);
+        assert!(buf.is_empty(), "the port answered");
+    }
+}
+
+#[test]
 fn a_stalled_upload_is_dropped_after_the_stall_time() {
     let (_t, dir) = tmp();
     let srv = start(Setup {
@@ -637,4 +667,14 @@ fn escape_hides_the_shortcut_sheet_before_the_card() {
     assert!(app.share.is_open(), "the sheet is on top of the card");
     let _ = app.update(Msg::Clear);
     assert!(!app.share.is_open());
+}
+
+#[test]
+fn open_does_nothing_while_the_tour_is_open() {
+    let mut app = App::for_test();
+    let _ = app.update(Msg::Tour(TourMsg::Open));
+    let seq = app.share.seq;
+    let _ = app.update(s(ShareMsg::Open));
+    assert!(!app.share.is_open());
+    assert_eq!(app.share.seq, seq);
 }
