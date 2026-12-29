@@ -28,18 +28,25 @@ pub fn explorer_list(seq: u64, dir: PathBuf) -> Task<Msg> {
 }
 
 /// Pick the start folder of the explorer and list it.
-pub fn explorer_start(seq: u64, saved: Option<PathBuf>) -> Task<Msg> {
-    Task::perform(blocking(move || start_folder(saved)), move |r| match r {
-        Ok(start) => Msg::Explorer(ExplorerMsg::Started(seq, start)),
-        Err(e) => Msg::Explorer(ExplorerMsg::Listed(seq, Err(e))),
-    })
+pub fn explorer_start(seq: u64, saved: Option<PathBuf>, inbox: PathBuf) -> Task<Msg> {
+    Task::perform(
+        blocking(move || start_folder(saved, &inbox)),
+        move |r| match r {
+            Ok(start) => Msg::Explorer(ExplorerMsg::Started(seq, start)),
+            Err(e) => Msg::Explorer(ExplorerMsg::Listed(seq, Err(e))),
+        },
+    )
 }
 
 /// The blocking part of `explorer_start`. A saved folder on a share that
-/// went offline can hang here, so it never runs on the UI thread.
-pub fn start_folder(saved: Option<PathBuf>) -> crate::msg::explorer::Start {
+/// went offline can hang here, so it never runs on the UI thread. With no
+/// saved folder it opens `inbox`, made here, else the home folder.
+pub fn start_folder(saved: Option<PathBuf>, inbox: &Path) -> crate::msg::explorer::Start {
     let home = sda_core::library::home_dir();
-    let (dir, gone) = sda_core::media::start_dir(saved.as_deref(), &home);
+    let (dir, gone) = match saved {
+        None if std::fs::create_dir_all(inbox).is_ok() => (inbox.to_path_buf(), false),
+        saved => sda_core::media::start_dir(saved.as_deref(), &home),
+    };
     let listing = sda_core::media::list_dir(&dir).map_err(|e| e.to_string());
     crate::msg::explorer::Start {
         dir,
