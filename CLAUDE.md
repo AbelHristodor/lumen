@@ -17,8 +17,9 @@ is fuzzy and ignores accents, so `plecati` finds *Plecaţi-vă*. Hymns come
 from the hymnal catalog in the repo `AbelHristodor/lumen-assets`. A catalog
 index lists the hymnals, the user downloads the ones they want, and each is
 checked by ETag on boot. Bibles
-come from the Bible library in the same repo, under `bibles/`. The app also
-checks GitHub Releases for new versions.
+come from the Bible library in the same repo, under `bibles/`. A hymn of a
+downloaded hymnal can have an accompaniment that plays in the music slot.
+The app also checks GitHub Releases for new versions.
 
 ## Commands
 
@@ -110,6 +111,20 @@ edition 2024 and let chains.
   hymnal on a first run or from the Hymnals dialog, and again whenever its
   ETag changes. So a push to lumen-assets reaches every app at its next
   start, with no app release.
+- The accompaniments are not in git. The mp3 files of a hymnal are the files
+  of the release `audio-<code>` of lumen-assets. Its `index.json` comes last
+  in an upload, so the app never sees a name the release lacks. Git there
+  holds only the index as `audio/<code>.json` and ignores `audio/*/`.
+  `tools/accompaniments.py index <code>` and `upload <code>` of lumen-assets
+  build and publish them. See `docs/adr/0001-accompaniments-are-release-files.md`.
+- The entry of a hymnal in `hymnals/index.json` of lumen-assets has an
+  `accompaniments` count. The app does not read it.
+  `accompaniment_catalog_test.rs` checks that each `audio/<code>.json` names
+  its own code, is sorted, names only hymns of `hymnals/<code>` and matches
+  the count. It checks that a hymnal with a count has an index. With the
+  mp3 folder on disk it also checks each file against the index. Run it
+  with `LUMEN_ASSETS=<path to lumen-assets> cargo test -p sda-core --test
+  accompaniment_catalog_test`. With no checkout it skips.
 - `hymnals/ro_ic920` in lumen-assets holds text songs.
   `crates/sda-core/examples/convert_hymnal.rs` made them from the pptx files
   in the git history of this repo. They were fixed by hand after that run,
@@ -124,7 +139,7 @@ edition 2024 and let chains.
 Four crates. Logic lives in the core. The renderer knows nothing about Iced.
 The app stays thin.
 
-- **`crates/sda-core`**: no UI, no GPU, unit tested. Modules: `asis`, `bible`
+- **`crates/sda-core`**: no UI, no GPU, unit tested. Modules: `accompaniment`, `asis`, `bible`
   with `names` and `reference`, `deck`, `downloader`, `edits`, `fit`, `fold`,
   `history`, `hymnal`, `i18n`, `index`, `library`, `media`, `model`,
   `overrides`, `pptx`, `present`, `program`, `refresh`, `resolve`, `richtext`,
@@ -180,14 +195,17 @@ workers.rs       Task builders for boot, sync, reindex, editor_save,
                  backgrounds, converter detect, fonts list, open_video,
                  live_video, deck loaders load_image, video_meta,
                  audio_meta, deck_pptx, deck_pptx_render, explorer_start,
-                 explorer_list, explorer_picture. `searcher` builds the
-                 `Handoff<Searcher>` the index builders end in
+                 explorer_list, explorer_picture, accompaniments,
+                 accompaniment_fetch, accompaniments_download. `searcher`
+                 builds the `Handoff<Searcher>` the index builders end in
 ```
 
 `Core` in `state/core.rs` holds config, strings, searcher, themes, history,
-overrides, download records, and the detected converter. `Paths` lists the
+overrides, download records, the detected converter and the accompaniment
+sets. `Paths` lists the
 small JSON state files: `history.json`, `overrides.json`, `downloads.json`,
-`window.json`, the `bibles` dir, the `hymnals` dir, the `edits` dir, the `programs` dir, and the `asis` cache
+`window.json`, the `bibles` dir, the `hymnals` dir, the `edits` dir, the
+`accompaniments` dir, the `programs` dir, and the `asis` cache
 dir. Config is loaded once in `Core::load` and written only by
 `Core::save_cfg`. The other files are written by `save_history`, `save_overrides`, and `save_downloads`.
 
@@ -214,7 +232,8 @@ Top level messages in `msg.rs` include `Indexed`, `Synced`, `Reindexed`,
   folder. It installs the catalog default for the app language through
   `refresh::first_run` and ends in `HymnalsMsg::Seeded`.
   Past a first run `workers::hymnal_news` runs beside that chain and ends
-  in `HymnalsMsg::News`.
+  in `HymnalsMsg::News`. `workers::accompaniments` runs beside it too and
+  ends in `HymnalsMsg::Accompaniments`.
 - Force sync, `workers::force_sync`: deletes the downloaded hymnals and the
   index cache through `refresh::force_clean_installed`, downloads them
   again and ends in `Msg::Synced`. It never touches a user folder.
@@ -442,6 +461,16 @@ cost nothing.
   The slot outlives its row. Removing the row, Clear and a program switch
   keep the music. Only `MusicClose` unloads it. A sound row whose open
   failed never loads.
+- The slot also holds a sound that no row owns. Today that is an accompaniment.
+  `program::play_sound` loads it with `Music.id` at `None` and its id from
+  `Deck::take_id`, so no row ever gets that id. `Music.opened` is the id
+  `MusicOpened` matches. `Music.name` is the name the strip shows. A sound
+  point keeps `None` and the strip shows its file name. A second
+  `play_sound` of the same path with an open player seeks to zero with no
+  new open. A sound point whose row is gone has no name, so it counts as
+  another sound. `play_sound` never touches `LiveState`. A failed open of
+  such a sound goes to `ProgramState.music_error` as the path and the
+  reason, never to a row.
 - The program menu is `Menu`. It switches, creates, renames and deletes
   programs. A switch never touches the live state or the music. Delete
   asks first. Removing a point keeps one level of Undo and shows a toast
@@ -580,6 +609,124 @@ cost nothing.
   editor says so and Save is off.
 - Known limits: no undo in the boxes, one slide per text point, no font
   choice and no text position.
+
+### Accompaniments
+
+- An accompaniment is the recording of one hymn. See `GLOSSARY.md`. It
+  belongs to a hymn by the code of its hymnal and the stem of the hymn
+  file, so `001.pptx` and `001.txt` both name `001.mp3`. The stem and not
+  the hymn number names it: the number of `001.pptx` is `1`. A user folder
+  has no code and so no accompaniments.
+- `Config.accompaniments_url` defaults to `DEFAULT_ACCOMPANIMENTS_URL`, the
+  release downloads of lumen-assets. The index of a hymnal is
+  `<base>/audio-<code>/index.json` and a file is
+  `<base>/audio-<code>/<name>.mp3`.
+- The index is JSON with `code` and `files`, each file a `name` and its
+  `bytes`. `accompaniment::parse_index` drops a name that is not safe as a
+  file name. `Index::bytes` gives the size of one name.
+- The core module `accompaniment`:
+  - `index_url`, `file_url`, `dir`, `index_path` and `file_path` build the
+    addresses and the paths.
+  - `sync_index` keeps `index.json` current by ETag with a stamp beside it.
+    A hymnal with no release answers 404 and it fails.
+  - `load` reads the saved index and lists the folder once into a `Set`. A
+    name is in `on_disk` only when its mp3 has the size of the index. A
+    file of another size is stale. An index that names another code gives
+    `None`.
+  - `download` streams one file to a temp file of its own,
+    `<name>.mp3.<pid>-<n>.part`, and renames it over the target only when
+    its size is the size of the index. It calls `progress` with the bytes
+    so far and ends with an error when `stop` is set. Every failure and
+    every stop removes the temp file. A stale target stays until a good
+    download replaces it. Two downloads of one file at once both end well.
+  - `download_all` runs `download` over a list in order and calls `each`
+    with each name that landed. A failed file goes into `Summary.failed`
+    and the run goes on. A set stop ends the run and is no failure.
+  - `missing` gives the files of a set that are not on disk, in index order.
+  - `size_label` gives whole MB below 1 GB, else GB with one decimal.
+  - `remove` deletes the folder of a code. `remove_files` deletes only its
+    mp3 and temp files and keeps the index and its stamp.
+  - `stem` gives the name of the accompaniment of a hymn file.
+- The files live in `library::accompaniments_dir`, the `accompaniments`
+  folder of the app data dir, in one folder per code. It is not under the
+  hymnals folder, so sync, force sync and `refresh::remove` never touch it.
+  Removing a hymnal in the dialog runs `accompaniment::remove` for its code.
+  Remove accompaniments runs `remove_files`.
+- `Core.accompaniments` maps a code to its `Set`. No view reads the disk.
+  `workers::accompaniments` runs at boot and from
+  `state::hymnals::libraries_changed`, so a first run that seeds a hymnal,
+  a download and a remove reach it. For each library with a code it tries
+  `sync_index`, logs a failure at debug level, then runs `load`. With no
+  network the saved index still loads. `HymnalsMsg::Accompaniments`
+  replaces the map and drops a code that no library has any more.
+  Removing a hymnal drops its entry at once.
+- `state::hymnals::accompaniment` answers for one hymn by its library name
+  and path: `Absent`, `NotOnDisk` or `OnDisk` with the file. `fetching`
+  gives the running fetch of that hymn and `failure` the reason of its last
+  failed fetch or of the failed open of its own file in `music_error`.
+- Play accompaniment is `accompaniment_button` in `view/present.rs`. The
+  Hymns actions row shows it after Edit while a hymn is selected. The
+  action row under the Program Preview shows it for a selected hymn point
+  only. It sends `PresentMsg::PlayAccompaniment` or
+  `ProgramMsg::PlayAccompaniment`. Both end in
+  `state::hymnals::play_accompaniment`. Neither changes `LiveState`, the
+  selection or the preview. Go Live never starts a sound.
+- A hymn whose index lists an accompaniment shows a muted `Icon::Music` in
+  its search row, on disk or not, in a container with
+  `view::present::note_id`.
+- The button states. `OnDisk` and `NotOnDisk` show Play accompaniment and
+  are on. A running fetch of the hymn shows `accompaniment_progress_fmt`
+  with the percent and a press cancels it. A failure shows
+  `accompaniment_failed` in the warning style of the Locate button with the
+  reason in its tooltip, and a press tries again. `Absent` is off with
+  `accompaniment_none` in its tooltip.
+- A press clears `HymnalsState.fetch_failed` and stops the running fetch.
+  A press on the hymn of that fetch only stops it. `OnDisk` then plays
+  through `play_sound` under the number, a space and the title, or the
+  title alone. `NotOnDisk` starts `workers::accompaniment_fetch` with a new
+  `fetch_seq` and a fresh stop flag in `HymnalsState.fetch`. So the last
+  press wins.
+- `HymnalsMsg::AccompanimentProgress` updates the fetch of its number. The
+  worker sends one each time the whole percent changes.
+  `HymnalsMsg::AccompanimentFetched` with `Ok` always puts the name on disk.
+  With the running number it clears the fetch and plays under the stored
+  name. An older `Ok` plays nothing. An `Err` with the running number is
+  stored in `fetch_failed`. An older one is dropped.
+- The Hymnals dialog shows the accompaniment controls on a line under the
+  row of an installed hymnal with a set, in a container with
+  `view::hymnals::accompaniments_id`. With files missing and no run of
+  that row it shows Download accompaniments with the `size_label` of the
+  missing files. During its run it shows done of total and Cancel. A run
+  with failed files leaves the failed count in the warning color. With
+  any file on disk it shows Remove accompaniments.
+- One Download all runs at a time across all hymnals, `HymnalsState.run`.
+  While it runs every Download button is off and
+  `HymnalsMsg::AccompanimentsDownload` does nothing. Its total is the
+  missing count at the start. `AccompanimentsLanded` always puts the name
+  on disk and counts only with the running `run_seq`.
+  `AccompanimentsDone` with that number clears the run and stores
+  `run_failed` when files failed. `AccompanimentsCancel` stops and clears
+  the run. A new run and a close of the dialog clear `run_failed`.
+- Remove accompaniments asks first. `AccompanimentsRemoveAsk` sets
+  `remove_ask` and the line shows the question with Cancel and a Remove
+  accompaniments button in the danger style. `AccompanimentsRemove` stops a
+  run of that code, runs `remove_files` and empties `on_disk`. The set and
+  the hymnal stay. Removing the hymnal stops its fetch and its run.
+- A play fetch and a run are apart. Play accompaniment works during a run.
+- `accompaniment_fetch` and `accompaniments_download` send their messages
+  through an `mpsc` channel and `Task::run`, as the YouTube downloader
+  does. Each stream ends in exactly one final message, also after a panic,
+  since the result comes through a `oneshot`. The download thread starts
+  only when the task runs. Tests never run tasks, so a press in a test
+  never reaches the network. Keep it that way.
+- Known limits:
+  - The size label uses a dot as the decimal sign in every language.
+  - The texts with a count read "1 files failed" and "Remove 1
+    accompaniments?" for one file.
+  - A Download all that panics reports every file as failed.
+  - A worker that started before a hymnal remove can write its
+    `index.json` back. No library loads it.
+  - The simulator cannot read a tooltip, so no test reads the reasons.
 
 ### Tour
 
@@ -779,7 +926,8 @@ dragging selects a range. A press that is canceled never presents. `shortcuts::f
   `Config` has `hymnals_url`, `bibles_url`, `hymnal`, `hymnal_only`, `libraries`,
   `download_dir`, `language`, `active_theme`, `output_display`,
   `output_presets`, `output_preset`, `bible_version`, `bible_extra`,
-  `bible_separator`, `program`, `media_dir` and `tour_seen`. `program` is the id of
+  `bible_separator`, `program`, `media_dir`, `tour_seen` and
+  `accompaniments_url`. `program` is the id of
   the open program. `media_dir` is the last folder of the explorer. `output_display` stays the single display choice.
   `output_presets` is the list of presets. `output_preset` is the index of
   the active one. A pick of a single display clears `output_preset`.
@@ -975,7 +1123,8 @@ dragging selects a range. A press that is canceled never presents. `shortcuts::f
   stale listings, the click that adds, the double click guard, the tile
   cap, the tile pictures and the converter gate. `views_test.rs` covers
   the Live pane and the narrow Program layout. `music_test.rs`
-  covers the music slot, the one sound rule and the strip player.
+  covers the music slot, the one sound rule, the strip player and a sound
+  that no row owns.
   `projector_test.rs` covers the windows of a preset, the pick list and the
   fallback. `settings_test.rs` covers the Presets group and its edits.
   `tour_test.rs` covers the tour: the steps, the key wall, the card at the
@@ -994,7 +1143,17 @@ dragging selects a range. A press that is canceled never presents. `shortcuts::f
   in the core covers the spans. `resolve_test.rs` and `program_test.rs`
   cover the resolve and the file of a text point. The goldens
   `text_slide_title_bold_and_color` and `text_slide_long_line_wraps` cover
-  the drawing. The simulator does
+  the drawing. `accompaniment_test.rs` covers the accompaniments: the
+  button in both tabs, its states, the fetch that a newer press wins, the
+  late results, the failure label, the note icon of the search row, the
+  dialog controls, the one run rule, the question before Remove, the
+  removal of a hymnal and every button at the smallest window. The core
+  `accompaniment_test.rs` tests the index, `sync_index`, `load`,
+  `download`, `download_all`, `missing`, `remove`, `remove_files` and
+  `size_label` against a `TcpListener` stub that gives each connection a
+  thread. It covers a cut body, a wrong size, a stop, two downloads of one
+  file at once and that a hymnal clean keeps the accompaniments.
+  The simulator does
   not see the text of a pick list and the Hymnals button is an icon, so
   those tests find them by container id.
 

@@ -51,6 +51,8 @@ search box. Type `plecati`, press Enter, and *Plecaţi-vă* is on the wall.
 - The last 50 hymns you opened stay in a history list.
 - Fix a typo in a hymn on your own computer. The fix stays when a hymnal
   update keeps the number of slides of the hymn.
+- Play the recording of a hymn under its slides. The first play downloads
+  it. The Hymnals dialog downloads them all for a service with no internet.
 
 ### Bible verses
 
