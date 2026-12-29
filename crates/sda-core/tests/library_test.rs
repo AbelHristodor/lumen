@@ -46,3 +46,16 @@ fn a_config_with_no_tour_seen_loads_as_not_seen_and_keeps_a_saved_true() {
     cfg.save(&path).unwrap();
     assert!(Config::load(&path).unwrap().tour_seen);
 }
+
+#[test]
+fn an_old_config_gets_the_accompaniments_address_and_a_saved_one_stays() {
+    use sda_core::library::{self, DEFAULT_ACCOMPANIMENTS_URL};
+    let old: Config = toml::from_str("libraries = []\n").unwrap();
+    assert_eq!(old.accompaniments_url, DEFAULT_ACCOMPANIMENTS_URL);
+    let back = Config::from_toml("accompaniments_url = \"http://x\"\nlibraries = []\n").unwrap();
+    assert_eq!(back.accompaniments_url, "http://x");
+    // A hymnal sync cleans the hymnals folder, so the files live apart.
+    if let (Some(a), Some(h)) = (library::accompaniments_dir(), library::hymnals_dir()) {
+        assert!(!a.starts_with(&h));
+    }
+}

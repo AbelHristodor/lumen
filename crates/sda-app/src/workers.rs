@@ -8,6 +8,7 @@ use crate::msg::{
 use crate::state::core::Core;
 use crate::state::live::LiveState;
 use iced::Task;
+use sda_core::accompaniment;
 use sda_core::asis;
 use sda_core::downloader;
 use sda_core::hymnal::HymnalInfo;
@@ -170,10 +171,44 @@ pub fn boot(core: &mut Core) -> Task<Msg> {
     Task::batch([
         index.chain(sync).chain(update_check(core)),
         news,
+        accompaniments(core),
         converter_detect(),
         fonts_list(),
         ffmpeg_ahead(),
     ])
+}
+
+/// Bring the saved accompaniment index of each hymnal up to date and load
+/// it. A failed fetch keeps the saved copy. Most hymnals have no release
+/// and answer 404, so a failure is only a debug line.
+pub fn accompaniments(core: &Core) -> Task<Msg> {
+    let base = core.cfg.accompaniments_url.clone();
+    let root = core.paths.accompaniments_dir.clone();
+    let codes: Vec<String> = core
+        .cfg
+        .libraries
+        .iter()
+        .filter_map(|l| l.code.clone())
+        .collect();
+    Task::perform(
+        blocking(move || {
+            codes
+                .iter()
+                .filter_map(|code| {
+                    if let Err(e) = accompaniment::sync_index(&base, code, &root) {
+                        log::debug!("no accompaniment index for {code}: {e:#}");
+                    }
+                    accompaniment::load(&root, code)
+                })
+                .collect()
+        }),
+        |r| {
+            Msg::Hymnals(HymnalsMsg::Accompaniments(r.unwrap_or_else(|e| {
+                log::warn!("accompaniments: {e}");
+                Vec::new()
+            })))
+        },
+    )
 }
 
 /// Fetch ffmpeg at start when the machine has none. A video then loads

@@ -5,9 +5,11 @@ use crate::msg::{HymnalsMsg, Msg, Tab};
 use crate::state::present;
 use crate::workers;
 use iced::Task;
+use sda_core::accompaniment;
 use sda_core::hymnal::HymnalInfo;
 use sda_core::library::{self, Library};
 use sda_core::refresh;
+use std::path::{Path, PathBuf};
 
 /// The Hymnals dialog. The same fields the Bibles dialog keeps.
 #[derive(Debug, Default)]
@@ -24,11 +26,64 @@ pub struct HymnalsState {
     pub news: bool,
 }
 
-/// Save the library list and rebuild the index.
+/// Save the library list, rebuild the index and load the accompaniments.
 fn libraries_changed(app: &mut App) -> Task<Msg> {
     app.core.save_cfg();
     app.status.library = app.core.strings.status_indexing.clone();
-    workers::reindex(&mut app.core)
+    Task::batch([
+        workers::reindex(&mut app.core),
+        workers::accompaniments(&app.core),
+    ])
+}
+
+/// What the Play accompaniment button of one hymn can do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Accompaniment {
+    /// The hymn has none, as every hymn of a user folder.
+    Absent,
+    /// The index lists one and its file is not on disk.
+    NotOnDisk,
+    OnDisk(PathBuf),
+}
+
+/// The accompaniment of the hymn at `path` of the library named `library`.
+pub fn accompaniment(app: &App, library: &str, path: &Path) -> Accompaniment {
+    let found = app
+        .core
+        .cfg
+        .libraries
+        .iter()
+        .find(|l| l.name == library)
+        .and_then(|l| l.code.as_deref())
+        .and_then(|code| Some((code, app.core.accompaniments.get(code)?)))
+        .and_then(|(code, set)| Some((code, set, accompaniment::stem(path)?)))
+        .filter(|(_, set, name)| set.index.bytes(name).is_some());
+    match found {
+        None => Accompaniment::Absent,
+        Some((code, set, name)) if set.on_disk.contains(&name) => Accompaniment::OnDisk(
+            accompaniment::file_path(&app.core.paths.accompaniments_dir, code, &name),
+        ),
+        Some(_) => Accompaniment::NotOnDisk,
+    }
+}
+
+/// Play the accompaniment of a hymn in the music slot under its number and
+/// title. Nothing else changes.
+pub fn play_accompaniment(
+    app: &mut App,
+    library: &str,
+    path: &Path,
+    number: Option<&str>,
+    title: &str,
+) -> Task<Msg> {
+    let Accompaniment::OnDisk(file) = accompaniment(app, library, path) else {
+        return Task::none();
+    };
+    let name = match number {
+        Some(n) => format!("{n} {title}"),
+        None => title.to_string(),
+    };
+    super::program::play_sound(app, name, file)
 }
 
 /// Add a downloaded hymnal. One with the same code is replaced. Hymnals
@@ -96,6 +151,19 @@ pub fn update(app: &mut App, msg: HymnalsMsg) -> Task<Msg> {
         }
         HymnalsMsg::Close => close(app),
         HymnalsMsg::News(news) => app.hymnals.news = news,
+        HymnalsMsg::Accompaniments(sets) => {
+            // A worker that started before a remove may still bring the removed code.
+            let libraries = &app.core.cfg.libraries;
+            app.core.accompaniments = sets
+                .into_iter()
+                .filter(|s| {
+                    libraries
+                        .iter()
+                        .any(|l| l.code.as_ref() == Some(&s.index.code))
+                })
+                .map(|s| (s.index.code.clone(), s))
+                .collect();
+        }
         HymnalsMsg::Filter(text) => app.hymnals.filter = text,
         HymnalsMsg::Download(code) => {
             // A running sync owns the hymnal folders.
@@ -120,6 +188,8 @@ pub fn update(app: &mut App, msg: HymnalsMsg) -> Task<Msg> {
             if let Some(at) = found {
                 let lib = libraries.remove(at);
                 refresh::remove(&lib);
+                accompaniment::remove(&app.core.paths.accompaniments_dir, &code);
+                app.core.accompaniments.remove(&code);
                 if app.core.cfg.hymnal.as_deref() == Some(lib.name.as_str()) {
                     app.core.cfg.hymnal = None;
                 }

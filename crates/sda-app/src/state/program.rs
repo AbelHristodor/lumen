@@ -2508,6 +2508,29 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             v.music = None;
             v.music_error = None;
         }
+        ProgramMsg::PlayAccompaniment => {
+            let hymn = v
+                .selected
+                .and_then(|i| v.deck.items().get(i))
+                .and_then(|it| match &it.point {
+                    Point::Hymn {
+                        path,
+                        number,
+                        title,
+                        library,
+                    } => Some((path.clone(), number.clone(), title.clone(), library.clone())),
+                    _ => None,
+                });
+            if let Some((path, number, title, library)) = hymn {
+                return super::hymnals::play_accompaniment(
+                    app,
+                    &library,
+                    &path,
+                    number.as_deref(),
+                    &title,
+                );
+            }
+        }
         ProgramMsg::GoLive => {
             let i = v.selected.unwrap_or(0);
             return go_live(app, i);

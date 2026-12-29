@@ -24,6 +24,15 @@ fn default_bibles_url() -> String {
     DEFAULT_BIBLES_URL.to_string()
 }
 
+/// Base address of the accompaniments. The files of one hymnal are under
+/// `audio-<code>` with its `index.json`.
+pub const DEFAULT_ACCOMPANIMENTS_URL: &str =
+    "https://github.com/AbelHristodor/lumen-assets/releases/download";
+
+fn default_accompaniments_url() -> String {
+    DEFAULT_ACCOMPANIMENTS_URL.to_string()
+}
+
 /// The default of 2.4.0, when the catalog shipped with the app releases. A
 /// config that saved it moves to the new default.
 const OLD_HYMNALS_URL: &str = "https://github.com/AbelHristodor/lumen/releases/latest/download";
@@ -76,6 +85,9 @@ pub struct Config {
     /// Base address of the Bible library.
     #[serde(default = "default_bibles_url")]
     pub bibles_url: String,
+    /// Base address of the accompaniments.
+    #[serde(default = "default_accompaniments_url")]
+    pub accompaniments_url: String,
     pub libraries: Vec<Library>,
     /// Name of the current library. `None` means the first hymnal.
     #[serde(default)]
@@ -136,6 +148,7 @@ impl Default for Config {
         Config {
             hymnals_url: default_hymnals_url(),
             bibles_url: default_bibles_url(),
+            accompaniments_url: default_accompaniments_url(),
             libraries: Vec::new(),
             hymnal: None,
             hymnal_only: false,
@@ -212,6 +225,12 @@ pub fn hymnals_dir() -> Option<PathBuf> {
 /// Folder of the local fixes of hymn texts. Sync never touches it.
 pub fn edits_dir() -> Option<PathBuf> {
     dirs().map(|d| d.data_dir().join("edits"))
+}
+
+/// Folder of the accompaniments, one sub folder per hymnal code. It is not
+/// under the hymnals folder, so a sync never touches it.
+pub fn accompaniments_dir() -> Option<PathBuf> {
+    dirs().map(|d| d.data_dir().join("accompaniments"))
 }
 
 pub fn index_cache_path() -> Option<PathBuf> {

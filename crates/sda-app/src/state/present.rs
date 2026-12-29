@@ -212,6 +212,14 @@ pub fn update(app: &mut App, msg: PresentMsg) -> Task<Msg> {
             app.present.history_clear = false;
             Task::none()
         }
+        PresentMsg::PlayAccompaniment => {
+            let Some((_, h)) = selected_hymn(app) else {
+                return pending;
+            };
+            let (library, path) = (h.library.clone(), h.path.clone());
+            let (number, title) = (h.number.clone(), h.title.clone());
+            super::hymnals::play_accompaniment(app, &library, &path, number.as_deref(), &title)
+        }
     };
     Task::batch([pending, task])
 }

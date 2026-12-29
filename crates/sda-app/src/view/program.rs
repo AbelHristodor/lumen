@@ -1479,6 +1479,14 @@ fn actions<'a>(
             .on_press(p(ProgramMsg::EditPoint(i)));
         r = r.push(edit);
     }
+    if let Some(Point::Hymn { path, library, .. }) = item.map(|i| &i.point) {
+        r = r.push(crate::view::present::accompaniment_button(
+            app,
+            library,
+            path,
+            p(ProgramMsg::PlayAccompaniment),
+        ));
+    }
     if !narrow {
         r = r.push(space::horizontal());
     }

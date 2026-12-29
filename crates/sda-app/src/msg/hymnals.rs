@@ -1,6 +1,7 @@
 //! Hymnal messages: the current library, the scope switch and the Hymnals
 //! dialog.
 
+use sda_core::accompaniment;
 use sda_core::hymnal::HymnalInfo;
 use sda_core::library::Library;
 
@@ -26,4 +27,6 @@ pub enum HymnalsMsg {
     Seeded(Result<Option<Library>, String>),
     /// True when the catalog lists a hymnal the saved index does not.
     News(bool),
+    /// The accompaniments of every hymnal that has them. Replaces the old ones.
+    Accompaniments(Vec<accompaniment::Set>),
 }
