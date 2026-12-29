@@ -540,10 +540,10 @@ impl App {
                 return operation::focus(iced::widget::Id::new(id));
             }
             Msg::Clear => {
-                if self.share.is_open() {
-                    share::close(self);
-                } else if self.show_shortcuts {
+                if self.show_shortcuts {
                     self.show_shortcuts = false;
+                } else if self.share.is_open() {
+                    share::close(self);
                 } else if self.hymnals.open {
                     state::hymnals::close(self);
                 } else if self.tab == Tab::Themes && self.themes.picker.is_some() {

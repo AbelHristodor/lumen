@@ -626,3 +626,15 @@ fn open_twice_keeps_one_session() {
     let _ = app.update(s(ShareMsg::Open));
     assert_eq!(app.share.seq, seq);
 }
+
+#[test]
+fn escape_hides_the_shortcut_sheet_before_the_card() {
+    let mut app = App::for_test();
+    open(&mut app);
+    let _ = app.update(Msg::ToggleShortcuts);
+    let _ = app.update(Msg::Clear);
+    assert!(!app.show_shortcuts);
+    assert!(app.share.is_open(), "the sheet is on top of the card");
+    let _ = app.update(Msg::Clear);
+    assert!(!app.share.is_open());
+}
