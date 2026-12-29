@@ -15,9 +15,9 @@ use axum::{Extension, Router};
 use hyper::server::conn::http1;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
-use iced::futures::SinkExt;
 use iced::futures::channel::mpsc;
-use sda_core::share::{claim, clean_name};
+use iced::futures::{SinkExt, Stream};
+use sda_core::share::{claim, clean_name, is_lan, lan_ip};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
@@ -78,6 +78,25 @@ struct Shared {
     /// Files and bytes of this opening, saved or still arriving.
     files: AtomicU64,
     bytes: AtomicU64,
+}
+
+/// Finds the LAN address, binds port 0 on it, then serves. `serve` sends Ready.
+/// Sends Failed and ends when there is no address, when `is_lan` refuses it or when the bind fails.
+pub fn stream(setup: Setup, stop: tokio::sync::oneshot::Receiver<()>) -> impl Stream<Item = Event> {
+    iced::stream::channel(8, async move |events: mpsc::Sender<Event>| {
+        // lan_ip blocks on the route lookup.
+        let ip = tokio::task::spawn_blocking(lan_ip).await.ok().flatten();
+        let listener = match ip {
+            None => Err("no network address".to_string()),
+            // A public address would put the folder on the internet.
+            Some(ip) if !is_lan(ip) => Err(format!("{ip} is not a LAN address")),
+            Some(ip) => TcpListener::bind((ip, 0)).await.map_err(|e| e.to_string()),
+        };
+        match listener {
+            Ok(listener) => serve(listener, setup, events, stop).await,
+            Err(e) => tell(events, Event::Failed(e)).await,
+        }
+    })
 }
 
 /// Serve until `stop` resolves or its sender is dropped. Running uploads get `grace` to end.

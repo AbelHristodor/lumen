@@ -501,3 +501,128 @@ fn token_is_32_hex_characters_and_changes() {
     assert!(t.chars().all(|c| c.is_ascii_hexdigit()));
     assert_ne!(t, share::token());
 }
+
+// The receive card. These tests never start a server. They drop the task
+// `update` returns and feed the events by hand.
+
+use sda_app::app::App;
+use sda_app::msg::share::ShareMsg;
+use sda_app::msg::{ExplorerMsg, Msg, Tab, TourMsg};
+use sda_app::state::share::Body;
+
+fn s(m: ShareMsg) -> Msg {
+    Msg::Share(m)
+}
+
+/// Opens the card on the Program tab and gives the seq of that opening.
+fn open(app: &mut App) -> u64 {
+    let _ = app.update(Msg::Tab(Tab::Program));
+    let _ = app.update(s(ShareMsg::Open));
+    app.share.seq
+}
+
+fn ready(app: &mut App, seq: u64) {
+    let _ = app.update(s(ShareMsg::Event(
+        seq,
+        Event::Ready("http://10.0.0.5:4000/tok".into()),
+    )));
+}
+
+fn received(app: &mut App, seq: u64) {
+    let _ = app.update(s(ShareMsg::Event(seq, Event::Received("a.png".into()))));
+}
+
+#[test]
+fn open_starts_and_shows_the_lumen_folder() {
+    let mut app = App::for_test();
+    open(&mut app);
+    assert!(matches!(app.share.body, Body::Starting));
+    assert_eq!(app.explorer.dir, app.core.paths.inbox);
+}
+
+#[test]
+fn ready_keeps_the_url() {
+    let mut app = App::for_test();
+    let seq = open(&mut app);
+    ready(&mut app, seq);
+    match &app.share.body {
+        Body::Ready { url, .. } => assert_eq!(url, "http://10.0.0.5:4000/tok"),
+        _ => panic!("the card is not ready"),
+    }
+}
+
+#[test]
+fn a_ready_of_an_older_opening_is_dropped() {
+    let mut app = App::for_test();
+    let first = open(&mut app);
+    let _ = app.update(s(ShareMsg::Close));
+    open(&mut app);
+    ready(&mut app, first);
+    assert!(matches!(app.share.body, Body::Starting));
+}
+
+#[test]
+fn no_network_shows_as_failed() {
+    let mut app = App::for_test();
+    let seq = open(&mut app);
+    let _ = app.update(s(ShareMsg::Event(seq, Event::Failed("no address".into()))));
+    assert!(matches!(app.share.body, Body::Failed));
+}
+
+#[test]
+fn a_received_file_is_listed_and_the_folder_is_read_again() {
+    let mut app = App::for_test();
+    let seq = open(&mut app);
+    ready(&mut app, seq);
+    let before = app.explorer.seq;
+    received(&mut app, seq);
+    assert_eq!(app.share.received, ["a.png"]);
+    assert_eq!(app.explorer.seq, before + 1);
+}
+
+#[test]
+fn a_file_that_ends_after_close_still_refreshes_the_lumen_folder() {
+    let mut app = App::for_test();
+    let seq = open(&mut app);
+    ready(&mut app, seq);
+    let _ = app.update(s(ShareMsg::Close));
+    let before = app.explorer.seq;
+    received(&mut app, seq);
+    assert_eq!(app.explorer.seq, before + 1);
+    assert!(app.share.received.is_empty());
+}
+
+#[test]
+fn a_received_file_leaves_another_folder_alone() {
+    let (_t, other) = tmp();
+    std::fs::create_dir_all(&other).unwrap();
+    let mut app = App::for_test();
+    let seq = open(&mut app);
+    let _ = app.update(s(ShareMsg::Close));
+    let _ = app.update(Msg::Explorer(ExplorerMsg::Open(other)));
+    let before = app.explorer.seq;
+    received(&mut app, seq);
+    assert_eq!(app.explorer.seq, before);
+}
+
+#[test]
+fn escape_a_tab_switch_and_the_tour_close_the_card() {
+    let mut app = App::for_test();
+    open(&mut app);
+    let _ = app.update(Msg::Clear);
+    assert!(!app.share.is_open(), "escape");
+    open(&mut app);
+    let _ = app.update(Msg::Tab(Tab::Hymns));
+    assert!(!app.share.is_open(), "tab switch");
+    open(&mut app);
+    let _ = app.update(Msg::Tour(TourMsg::Open));
+    assert!(!app.share.is_open(), "tour");
+}
+
+#[test]
+fn open_twice_keeps_one_session() {
+    let mut app = App::for_test();
+    let seq = open(&mut app);
+    let _ = app.update(s(ShareMsg::Open));
+    assert_eq!(app.share.seq, seq);
+}

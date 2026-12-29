@@ -14,7 +14,7 @@ path = "src/main.rs"
 sda-core = { path = "../sda-core" }
 sda-render = { path = "../sda-render" }
 sda-media = { path = "../sda-media" }
-iced = { version = "0.14", features = ["wgpu", "image", "tokio", "advanced", "lazy", "canvas"] }
+iced = { version = "0.14", features = ["wgpu", "image", "tokio", "advanced", "lazy", "canvas", "qr_code"] }
 wgpu = { version = "27", default-features = false }
 tokio = { version = "1", features = ["rt", "time", "net", "fs", "io-util", "sync"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "multipart"] }

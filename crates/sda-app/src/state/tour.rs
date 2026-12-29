@@ -4,7 +4,7 @@ use crate::app::App;
 use crate::msg::settings::Section;
 use crate::msg::{BibleMsg, Msg, ProgramMsg, Tab, TourMsg};
 use crate::shortcuts::Action;
-use crate::state::{bible, program};
+use crate::state::{bible, program, share};
 use iced::Task;
 use iced::advanced::widget::{operate, operation::focusable};
 use sda_core::i18n::{TOUR_LEN, TourStrings, TourText};
@@ -192,7 +192,8 @@ pub fn update(app: &mut App, msg: TourMsg) -> Task<Msg> {
             at: 0,
             from: app.tab,
         });
-        // A dialog or a menu would draw over the rings.
+        // A dialog, a card or a menu would draw over the rings.
+        share::close(app);
         let bible = bible::update(app, BibleMsg::ManageClose);
         app.program.menu = None;
         let results = program::update(app, ProgramMsg::ResultsClose);
