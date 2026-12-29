@@ -408,7 +408,20 @@ pub fn ensure_ffmpeg() -> anyhow::Result<PathBuf> {
     }
     let (url, packaging) = ffmpeg_source(HOST_OS, HOST_ARCH)?;
     let dir = tools_dir().ok_or_else(|| anyhow::anyhow!("no data directory available"))?;
-    std::fs::create_dir_all(&dir)?;
+    fetch_ffmpeg(&dir, &url, packaging)
+}
+
+/// Download ffmpeg from `url` into `dir` and return its path.
+fn fetch_ffmpeg(dir: &Path, url: &str, packaging: FfmpegPackaging) -> anyhow::Result<PathBuf> {
+    // One download at a time. A second writer would break the part file.
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    // A caller that waited finds the file the first one installed.
+    if let Some(p) = resolve_in_dir(dir, "ffmpeg") {
+        return Ok(p);
+    }
+    log::info!("downloading ffmpeg from {url}");
+    std::fs::create_dir_all(dir)?;
     let dest = dir.join(binary_name("ffmpeg"));
     // ffmpeg archives are tens of MB; allow a generous timeout.
     let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -417,10 +430,10 @@ pub fn ensure_ffmpeg() -> anyhow::Result<PathBuf> {
         .into();
     let tmp = dir.join(format!("{}.part", binary_name("ffmpeg")));
     if packaging == FfmpegPackaging::Raw {
-        download_to(&agent, &url, &tmp)?;
+        download_to(&agent, url, &tmp)?;
     } else {
         let archive = dir.join("ffmpeg-archive.part");
-        download_to(&agent, &url, &archive)?;
+        download_to(&agent, url, &archive)?;
         let extracted = match packaging {
             FfmpegPackaging::TarXz => extract_ffmpeg_from_tar_xz(&archive, &tmp),
             _ => extract_ffmpeg_from_zip(&archive, &tmp),
@@ -778,6 +791,43 @@ mod tests {
     fn returns_none_when_absent_from_data_dir() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(resolve_in_dir(dir.path(), "yt-dlp"), None);
+    }
+
+    /// The boot fetch and a video import can ask for ffmpeg together.
+    #[cfg(unix)]
+    #[test]
+    fn two_callers_download_ffmpeg_once() {
+        use std::io::{Read, Write};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/ffmpeg", listener.local_addr().unwrap());
+        let hits = Arc::new(AtomicUsize::new(0));
+        let seen = hits.clone();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                seen.fetch_add(1, Ordering::SeqCst);
+                let _ = stream.read(&mut [0; 2048]);
+                // Slow enough that the second caller starts meanwhile.
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                let body = "#!/bin/sh\nexit 0\n";
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = stream.write_all(format!("{head}{body}").as_bytes());
+            }
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        let calls: Vec<_> = (0..2)
+            .map(|_| {
+                let (dir, url) = (dir.path().to_path_buf(), url.clone());
+                std::thread::spawn(move || fetch_ffmpeg(&dir, &url, FfmpegPackaging::Raw))
+            })
+            .collect();
+        for call in calls {
+            assert_eq!(call.join().unwrap().unwrap(), dir.path().join("ffmpeg"));
+        }
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
     }
 
     #[test]

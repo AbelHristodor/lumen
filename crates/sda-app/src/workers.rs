@@ -126,8 +126,9 @@ pub fn searcher(
 /// Index from disk, then bring the hymnals up to date, then check for a
 /// new app version. A first run has no `hymnals` folder yet. It installs
 /// the catalog default for the app language in place of the sync.
-/// Converter detection, the font list and the check for new hymnals run
-/// beside that chain. A first run skips the check for new hymnals.
+/// Converter detection, the font list, the ffmpeg fetch and the check for
+/// new hymnals run beside that chain. A first run skips the check for new
+/// hymnals.
 pub fn boot(core: &mut Core) -> Task<Msg> {
     let generation = core.next_index_gen();
     let cfg = core.cfg.clone();
@@ -171,7 +172,20 @@ pub fn boot(core: &mut Core) -> Task<Msg> {
         news,
         converter_detect(),
         fonts_list(),
+        ffmpeg_ahead(),
     ])
+}
+
+/// Fetch ffmpeg at start when the machine has none. A video then loads
+/// later with no network. A failure is only logged and the import of a
+/// video tries again.
+fn ffmpeg_ahead() -> Task<Msg> {
+    Task::future(blocking(|| {
+        if let Err(e) = downloader::ensure_ffmpeg() {
+            log::warn!("ffmpeg was not fetched at start: {e:#}");
+        }
+    }))
+    .discard()
 }
 
 /// Ask the catalog for hymnals the saved index does not list. Any failure
@@ -408,7 +422,7 @@ fn still(path: &Path) -> Result<BackgroundAsset, String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Find LibreOffice or PowerPoint for as is slides.
+/// Find LibreOffice, PowerPoint or DeckCraft for as-is slides.
 pub fn converter_detect() -> Task<Msg> {
     Task::perform(blocking(asis::detect), |r| {
         Msg::Settings(SettingsMsg::Detected(r.ok().flatten()))

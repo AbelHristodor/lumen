@@ -302,6 +302,11 @@ cost nothing.
   without saving and gets the focus. Otherwise `App::quit` releases the
   media and ends Lumen. On the editor window it asks first when the text
   changed.
+- The place of the operator window is saved in `window.json`. Windows
+  reports a minimized window with no size at `-32000`, so
+  `Msg::SaveWindow` writes nothing while the size is zero. `App::boot`
+  drops a saved place that `WindowGeom::on_a_display` finds on no
+  connected display and opens centered.
 - Each projector window draws the scene under its own key and at the size of
   its own display. `program::projector_size` is the largest output.
 - App palettes live in `ui_theme.rs` as `AppTheme` variants: Graphite,
@@ -781,7 +786,9 @@ dragging selects a range. A press that is canceled never presents. `shortcuts::f
 - `i18n.rs` has a `Strings` struct per language, En, It, and Ro. A new UI
   string fails to compile until all three languages have it.
 - `downloader.rs` finds `yt-dlp` and `ffmpeg` on `PATH` or in the data
-  `tools/` dir, else downloads them. Video backgrounds decode through the same
+  `tools/` dir, else downloads them. `workers::boot` fetches a missing
+  ffmpeg at start, so a video loads later with no network. One ffmpeg
+  download runs at a time. Video backgrounds decode through the same
   `ffmpeg`.
 
 ### Bible data and license

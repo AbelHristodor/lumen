@@ -19,6 +19,8 @@ pub enum Converter {
     LibreOffice(PathBuf),
     /// Path to the PowerPoint app bundle or exe.
     PowerPoint(PathBuf),
+    /// Path to the DeckCraft CLI binary.
+    DeckCraft(PathBuf),
 }
 
 /// Find a converter using the PATH variable and well known install paths.
@@ -26,22 +28,30 @@ pub fn detect() -> Option<Converter> {
     let path_var = std::env::var("PATH").unwrap_or_default();
     let candidates: Vec<PathBuf> = if cfg!(target_os = "macos") {
         vec![
+            "/Applications/DeckCraft.app/Contents/MacOS/deckcraft-cli".into(),
             "/Applications/LibreOffice.app/Contents/MacOS/soffice".into(),
             "/Applications/Microsoft PowerPoint.app".into(),
         ]
     } else if cfg!(windows) {
         vec![
+            r"C:\Program Files\DeckCraft\deckcraft-cli.exe".into(),
+            r"C:\Program Files (x86)\DeckCraft\deckcraft-cli.exe".into(),
             r"C:\Program Files\LibreOffice\program\soffice.exe".into(),
             r"C:\Program Files\Microsoft Office\root\Office16\POWERPNT.EXE".into(),
         ]
     } else {
-        vec!["/usr/bin/soffice".into()]
+        vec!["/usr/bin/deckcraft-cli".into(), "/usr/bin/soffice".into()]
     };
     detect_in(&path_var, &candidates)
 }
 
 /// Candidates that exist win, then each PATH entry joined with soffice.
 pub fn detect_in(path_var: &str, candidates: &[PathBuf]) -> Option<Converter> {
+    let deckcraft = if cfg!(windows) {
+        "deckcraft-cli.exe"
+    } else {
+        "deckcraft-cli"
+    };
     let soffice = if cfg!(windows) {
         "soffice.exe"
     } else {
@@ -49,7 +59,9 @@ pub fn detect_in(path_var: &str, candidates: &[PathBuf]) -> Option<Converter> {
     };
     let from_candidates = candidates.iter().find(|p| p.exists()).map(|p| {
         let s = p.to_string_lossy().to_uppercase();
-        if s.ends_with(".APP") || s.contains("POWERPNT") {
+        if s.contains("DECKCRAFT") {
+            Converter::DeckCraft(p.clone())
+        } else if s.ends_with(".APP") || s.contains("POWERPNT") {
             Converter::PowerPoint(p.clone())
         } else {
             Converter::LibreOffice(p.clone())
@@ -57,9 +69,15 @@ pub fn detect_in(path_var: &str, candidates: &[PathBuf]) -> Option<Converter> {
     });
     from_candidates.or_else(|| {
         std::env::split_paths(path_var)
-            .map(|dir| dir.join(soffice))
+            .map(|dir| dir.join(deckcraft))
             .find(|p| p.is_file())
-            .map(Converter::LibreOffice)
+            .map(Converter::DeckCraft)
+            .or_else(|| {
+                std::env::split_paths(path_var)
+                    .map(|dir| dir.join(soffice))
+                    .find(|p| p.is_file())
+                    .map(Converter::LibreOffice)
+            })
     })
 }
 
@@ -112,6 +130,14 @@ pub fn render(
     out_dir: &Path,
     size: (u32, u32),
 ) -> Result<Vec<PathBuf>> {
+    if pptx
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("deckcraft"))
+        && !matches!(conv, Converter::DeckCraft(_))
+    {
+        bail!("DeckCraft is required to render {}", pptx.display());
+    }
     std::fs::create_dir_all(out_dir)?;
     // Drop the marker first so a crash mid cleanup never leaves a valid cache.
     std::fs::remove_file(out_dir.join(".done")).ok();
@@ -121,6 +147,7 @@ pub fn render(
     match conv {
         Converter::LibreOffice(exe) => render_libreoffice(exe, pptx, out_dir, size)?,
         Converter::PowerPoint(_) => render_powerpoint(pptx, out_dir, size)?,
+        Converter::DeckCraft(exe) => render_deckcraft(exe, pptx, out_dir, size)?,
     }
     let pngs = sorted_pngs(out_dir);
     if pngs.is_empty() {
@@ -202,6 +229,49 @@ fn render_libreoffice(exe: &Path, pptx: &Path, out_dir: &Path, size: (u32, u32))
     let stem = pptx.file_stem().context("pptx has no file name")?;
     let pdf_path = pdf_name(out_dir, stem);
     pdf_to_pngs(&pdf_path, out_dir, size)
+}
+
+fn render_deckcraft(exe: &Path, pptx: &Path, out_dir: &Path, size: (u32, u32)) -> Result<()> {
+    run(Command::new(exe)
+        .arg("render")
+        .arg(pptx)
+        .args(["--all", "--scale", "2"])
+        .arg(out_dir))?;
+
+    for p in sorted_deckcraft_pngs(out_dir) {
+        let n = p
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .and_then(|s| s.strip_prefix("slide-"))
+            .and_then(|s| s.parse::<u32>().ok())
+            .context("DeckCraft wrote an unexpected PNG name")?;
+        let mut img = image::open(&p).with_context(|| format!("open {}", p.display()))?;
+        let height = ((img.height() as f64 * size.0 as f64 / img.width().max(1) as f64).round()
+            as u32)
+            .max(1);
+        img = img.resize_exact(size.0, height, image::imageops::FilterType::Lanczos3);
+        img.save(out_dir.join(format!("{n}.png")))
+            .with_context(|| format!("save {n}.png"))?;
+        std::fs::remove_file(p)?;
+    }
+    Ok(())
+}
+
+fn sorted_deckcraft_pngs(dir: &Path) -> Vec<PathBuf> {
+    let mut v = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")))
+        .filter(|p| {
+            p.file_stem()
+                .and_then(|s| s.to_str())
+                .is_some_and(|s| s.starts_with("slide-"))
+        })
+        .collect::<Vec<_>>();
+    v.sort();
+    v
 }
 
 /// The pdf LibreOffice writes for `stem`. with_extension would cut the

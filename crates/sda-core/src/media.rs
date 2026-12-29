@@ -16,7 +16,7 @@ pub enum Kind {
     Image,
     Video,
     Audio,
-    /// A pptx, ppsx, ppt, pps or odp file.
+    /// A pptx, ppsx, ppt, pps, odp or deckcraft file.
     Pptx,
 }
 
@@ -25,9 +25,9 @@ const VIDEO_EXTENSIONS: [&str; 13] = [
 ];
 const AUDIO_EXTENSIONS: [&str; 7] = ["mp3", "wav", "m4a", "flac", "ogg", "aac", "opus"];
 const IMAGE_EXTENSIONS: [&str; 8] = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff"];
-const SLIDES_EXTENSIONS: [&str; 5] = ["pptx", "ppsx", "ppt", "pps", "odp"];
+const SLIDES_EXTENSIONS: [&str; 6] = ["pptx", "ppsx", "ppt", "pps", "odp", "deckcraft"];
 /// Slide files the pptx reader cannot open. Only a converter shows them.
-const CONVERTER_ONLY: [&str; 3] = ["ppt", "pps", "odp"];
+const CONVERTER_ONLY: [&str; 4] = ["ppt", "pps", "odp", "deckcraft"];
 
 /// The kind of `path` by extension, any case. `None` for anything else.
 pub fn kind_of(path: &Path) -> Option<Kind> {

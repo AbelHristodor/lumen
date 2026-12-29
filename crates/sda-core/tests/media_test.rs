@@ -101,6 +101,7 @@ fn every_presentation_type_is_a_pptx_point() {
         "a.ppt",
         "a.pps",
         "a.odp",
+        "a.deckcraft",
         "SERMON.PPT",
         "Show.PpSx",
     ] {
@@ -113,7 +114,7 @@ fn every_presentation_type_is_a_pptx_point() {
 
 #[test]
 fn only_the_types_the_reader_cannot_open_need_a_converter() {
-    for name in ["a.ppt", "a.pps", "a.odp", "A.PPT"] {
+    for name in ["a.ppt", "a.pps", "a.odp", "a.deckcraft", "A.PPT"] {
         assert!(needs_converter(Path::new(name)), "{name}");
     }
     for name in ["a.pptx", "a.ppsx", "a.mp4", "a.jpg", "a"] {

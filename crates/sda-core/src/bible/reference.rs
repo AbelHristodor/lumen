@@ -66,7 +66,7 @@ fn split_book(text: &str) -> Option<(String, &str)> {
     let mut scan_from = 0;
     let mut chars = text.char_indices();
     if let Some((_, c)) = chars.next() {
-        if matches!(c, '1' | '2' | '3') {
+        if matches!(c, '1'..='3') {
             match chars.next() {
                 Some((i, ' ')) => scan_from = i + 1,
                 Some((i, next)) if next.is_alphabetic() => scan_from = i,
