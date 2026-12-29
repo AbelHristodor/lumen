@@ -27,6 +27,8 @@ pub struct Paths {
     pub hymnals_dir: PathBuf,
     pub edits_dir: PathBuf,
     pub programs: PathBuf,
+    /// The folder that receives files. The explorer opens it by default.
+    pub inbox: PathBuf,
 }
 
 impl Paths {
@@ -47,6 +49,7 @@ impl Paths {
             hymnals_dir: or(library::hymnals_dir(), "hymnals"),
             edits_dir: or(library::edits_dir(), "edits"),
             programs: or(library::programs_dir(), "programs"),
+            inbox: library::inbox_dir(),
         }
     }
 
@@ -64,6 +67,7 @@ impl Paths {
             hymnals_dir: root.join("hymnals"),
             edits_dir: root.join("edits"),
             programs: root.join("programs"),
+            inbox: root.join("Lumen"),
         }
     }
 }

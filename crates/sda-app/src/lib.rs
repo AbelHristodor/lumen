@@ -5,6 +5,7 @@ pub mod app;
 pub mod displays;
 pub mod msg;
 pub mod shortcuts;
+pub mod share;
 pub mod state;
 pub mod ui_theme;
 pub mod view;

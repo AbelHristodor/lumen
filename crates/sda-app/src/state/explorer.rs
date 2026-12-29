@@ -95,7 +95,7 @@ pub fn opened(app: &mut App) -> Task<Msg> {
     if v.dir.as_os_str().is_empty() {
         v.seq += 1;
         let saved = app.core.cfg.media_dir.clone().map(PathBuf::from);
-        return workers::explorer_start(v.seq, saved);
+        return workers::explorer_start(v.seq, saved, app.core.paths.inbox.clone());
     }
     refresh(app)
 }

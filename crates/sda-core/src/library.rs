@@ -277,6 +277,11 @@ pub fn home_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// The default folder for files sent from a phone.
+pub fn inbox_dir() -> PathBuf {
+    home_dir().join("Lumen")
+}
+
 /// The configured download directory, else the OS Downloads folder, else home.
 pub fn downloads_dir(cfg: &Config) -> PathBuf {
     if let Some(d) = &cfg.download_dir {

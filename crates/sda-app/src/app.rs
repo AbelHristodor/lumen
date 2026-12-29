@@ -6,7 +6,7 @@ use crate::state::core::{Core, Paths};
 use crate::state::live::LiveState;
 use crate::state::{
     self, bible, downloads, editor, explorer, hymnals, present, program, projector, settings,
-    themes, tour,
+    share, themes, tour,
 };
 use crate::{shortcuts, ui_theme, view, workers};
 use iced::widget::operation;
@@ -97,6 +97,7 @@ pub struct App {
     pub program: program::ProgramState,
     pub downloads: downloads::DownloadsState,
     pub explorer: explorer::ExplorerState,
+    pub share: share::ShareState,
     pub themes: themes::ThemesState,
     pub settings: settings::SettingsState,
     pub operator: window::Id,
@@ -149,6 +150,7 @@ impl App {
             program: program::ProgramState::default(),
             downloads: downloads::DownloadsState::default(),
             explorer: explorer::ExplorerState::default(),
+            share: share::ShareState::default(),
             themes: themes::ThemesState::default(),
             settings: settings::SettingsState::default(),
             operator,
@@ -436,6 +438,7 @@ impl App {
     pub(crate) fn open_tab(&mut self, t: Tab) -> Task<Msg> {
         self.end_drags();
         state::hymnals::close(self);
+        share::close(self);
         self.tab = t;
         match t {
             Tab::Bible => bible::opened(self),
@@ -539,6 +542,8 @@ impl App {
             Msg::Clear => {
                 if self.show_shortcuts {
                     self.show_shortcuts = false;
+                } else if self.share.is_open() {
+                    share::close(self);
                 } else if self.hymnals.open {
                     state::hymnals::close(self);
                 } else if self.tab == Tab::Themes && self.themes.picker.is_some() {
@@ -769,6 +774,7 @@ impl App {
             Msg::Explorer(m) => return explorer::update(self, m),
             Msg::Themes(m) => return state::themes::update(self, m),
             Msg::Settings(m) => return state::settings::update(self, m),
+            Msg::Share(m) => return share::update(self, m),
             Msg::Tour(m) => return tour::update(self, m),
             Msg::DisplaysListed(list) => {
                 let saved = self

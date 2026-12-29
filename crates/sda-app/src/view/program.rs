@@ -152,6 +152,9 @@ pub fn show(app: &App) -> Element<'_, Msg> {
     if v.confirm_clear {
         layers = layers.push(clear_dialog(app));
     }
+    if let Some(card) = crate::view::share::layer(app) {
+        layers = layers.push(card);
+    }
     layers.into()
 }
 

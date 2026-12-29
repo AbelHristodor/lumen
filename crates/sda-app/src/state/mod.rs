@@ -9,5 +9,6 @@ pub mod present;
 pub mod program;
 pub mod projector;
 pub mod settings;
+pub mod share;
 pub mod themes;
 pub mod tour;

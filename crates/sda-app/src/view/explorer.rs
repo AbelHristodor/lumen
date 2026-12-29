@@ -2,7 +2,7 @@
 //! file tile adds its file to the program.
 
 use crate::app::App;
-use crate::msg::{ExplorerMsg, Msg};
+use crate::msg::{ExplorerMsg, Msg, ShareMsg};
 use crate::state::explorer::{self, Body, Tile};
 use crate::state::tour::Target;
 use crate::ui_theme;
@@ -55,10 +55,16 @@ fn icon_btn<'a>(glyph: Icon, msg: Option<Msg>) -> button::Button<'a, Msg> {
 fn head(app: &App) -> Element<'_, Msg> {
     let s = &app.core.strings;
     let refresh = container(icon_btn(Icon::RotateCw, Some(x(ExplorerMsg::Refresh)))).id(REFRESH_ID);
+    let receive = button(text(&s.share_button).size(12))
+        .padding([4, 10])
+        .style(ui_theme::ghost_button)
+        .on_press(Msg::Share(ShareMsg::Open));
     row![
         container(ui_theme::section_label(&s.media_title)).width(Fill),
+        container(receive).id(crate::view::share::BUTTON_ID),
         tip(refresh, &s.media_refresh, None),
     ]
+    .spacing(4)
     .height(28)
     .align_y(Alignment::Center)
     .into()

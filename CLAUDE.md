@@ -128,7 +128,7 @@ The app stays thin.
   with `names` and `reference`, `deck`, `downloader`, `edits`, `fit`, `fold`,
   `history`, `hymnal`, `i18n`, `index`, `library`, `media`, `model`,
   `overrides`, `pptx`, `present`, `program`, `refresh`, `resolve`, `richtext`,
-  `search`, `songtxt`,
+  `search`, `share`, `songtxt`,
   `store`, `sync`, `theme`, `update`.
 - **`crates/sda-render`**: wgpu scene renderer, tested headless with golden
   PNGs. Modules: `background`, `composite`, `fonts`, `headless`, `layer`,
@@ -163,18 +163,21 @@ lib.rs           run: flexi_logger file logs, panic hook, iced::daemon, bundled 
 app.rs           App, boot, update, view(window_id), subscription, theme
 msg.rs           Msg, Tab, Handoff, BgTarget, BackgroundAsset
 msg/             bible.rs, downloads.rs, editor.rs, explorer.rs, hymnals.rs,
-                 present.rs, program.rs, settings.rs, themes.rs, tour.rs
+                 present.rs, program.rs, settings.rs, share.rs, themes.rs,
+                 tour.rs
 state/           core.rs, live.rs, present.rs, bible.rs, hymnals.rs,
                  program.rs, downloads.rs, editor.rs, explorer.rs, themes.rs,
-                 settings.rs, projector.rs, tour.rs
+                 settings.rs, projector.rs, share.rs, tour.rs
 view/            shell.rs, live_strip.rs, present.rs, bible.rs, hymnals.rs,
                  program.rs, downloads.rs, editor.rs, explorer.rs, themes.rs,
                  theme_form.rs, settings.rs,
-                 screen_picker.rs, projector.rs, placeholder.rs, tour.rs
+                 screen_picker.rs, projector.rs, placeholder.rs, share.rs,
+                 tour.rs
 widgets/         scene_view.rs, card.rs, segmented.rs, color_picker.rs
 ui_theme.rs      palette, container and button styles
 shortcuts.rs     event filter
 displays.rs      display-info wrapper and `resolve` for saved screens
+share.rs         the upload server of the receive card
 workers.rs       Task builders for boot, sync, reindex, editor_save,
                  editor_reset, update, gpu probe,
                  backgrounds, converter detect, fonts list, open_video,
@@ -187,8 +190,8 @@ workers.rs       Task builders for boot, sync, reindex, editor_save,
 `Core` in `state/core.rs` holds config, strings, searcher, themes, history,
 overrides, download records, and the detected converter. `Paths` lists the
 small JSON state files: `history.json`, `overrides.json`, `downloads.json`,
-`window.json`, the `bibles` dir, the `hymnals` dir, the `edits` dir, the `programs` dir, and the `asis` cache
-dir. Config is loaded once in `Core::load` and written only by
+`window.json`, the `bibles` dir, the `hymnals` dir, the `edits` dir, the `programs` dir, the `asis` cache
+dir, and `inbox`, the Lumen folder for received files. Config is loaded once in `Core::load` and written only by
 `Core::save_cfg`. The other files are written by `save_history`, `save_overrides`, and `save_downloads`.
 
 ### Data flow and threading
@@ -464,7 +467,8 @@ cost nothing.
   modification times. Hidden names are skipped as in the crawl. A folder
   it cannot read shows a text and never shows as empty. The first open
   runs `workers::explorer_start`. It takes `media::start_dir` of
-  `Config.media_dir`, else `library::home_dir`, lists that folder and
+  `Config.media_dir`, else the Lumen folder in `Paths.inbox`, which it
+  makes, else `library::home_dir`. It lists that folder and
   ends in `ExplorerMsg::Started` with the folder, the home folder and the
   listing. Until then the explorer shows the opening state with no path,
   so a saved folder on a share that went offline never blocks the UI
@@ -608,6 +612,79 @@ cost nothing.
   so a click on the page under it does nothing. `view::tour::ring` draws
   an accent ring around the widget of the open step.
 - The tour never sends a message that changes `LiveState`.
+
+### Receive files
+
+- The Receive button in the head of the media explorer opens the receive
+  card, a modal card over the Program tab with a QR code. A phone on the
+  same network scans it and sends files from its browser. They land in
+  the Lumen folder, `Paths.inbox`, which is `Lumen` in the home folder.
+- `state/share.rs` holds `ShareState` and `view/share.rs` draws the card.
+  `ShareMsg::Open` does nothing while the tour or the card is open. It
+  bumps `seq`, shows the Lumen folder in the explorer and runs
+  `share::stream` as a `Task::run`. `Ready` and `Failed` of another `seq`
+  are dropped. `Received` is taken with any `seq` and with a closed card,
+  since an upload may end after the card closed. It reads the folder
+  again when the explorer shows the Lumen folder. `Ready` does the same,
+  since the server makes the folder after the explorer first listed it.
+- The server runs only while the card is open. `ShareState` keeps a
+  oneshot sender and dropping it stops the server. Close, Escape, a tab
+  switch and the tour drop it. Escape closes the shortcut sheet first.
+  Every opening gets a new token from `share::token`.
+- `share.rs` in `sda-app` is the server. `stream` takes the address from
+  `lan_ip`, refuses one that `is_lan` does not accept, binds port 0 on
+  that one address and calls `serve`. A stop that is already gone binds
+  nothing. The URL is `http://<address>:<port>/<token>`. Plain HTTP, no
+  TLS.
+- `serve` uses the Axum router and drives each connection itself with
+  the Hyper http1 builder. `axum::serve` sets no timer and cannot turn
+  keep alive off. Keep alive is off, so a slot is free once the answer
+  is sent. A connection with no full request head within `idle` is
+  closed. The accept loop uses biased selects with the stop first, so a
+  connection still in the backlog is never served after the stop.
+- `GET /<token>` gives the upload page. `POST /<token>/upload` takes
+  multipart. A wrong token and an unknown path give 404. A wrong method
+  on one of the two routes gives 405 for any token. The page
+  is one HTML string with a file input that has no `accept` attribute.
+  iOS keeps the original picture format only with no narrow `accept`.
+  The page loads nothing from outside and its answer sets
+  `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
+- Each file streams to `.lumen-<token start>-<n>.part` in the Lumen
+  folder. The explorer skips hidden names, so it never lists a partial
+  file. `sda_core::share::clean_name` is the only source of the final
+  name. It keeps the last path part, drops control characters, cuts the
+  stem to 100 characters and 200 bytes, never
+  gives a hidden name, puts `_` before a Windows device name and returns
+  None for an extension `media::kind_of` does not know. `claim` makes an
+  empty file under the first free name with `create_new`, then the temp
+  file is renamed over it. Claim and rename run in one `spawn_blocking`
+  closure, so an abort cannot split them. Nothing is ever overwritten.
+- Limits are constants in `sda_core::share` and fields of `share::Setup`,
+  so tests use small values. `MAX_BYTES` is 4 GB for a file.
+  `SESSION_FILES` is 500 and `SESSION_BYTES` is 20 GB for one opening.
+  Bytes count against the session as they arrive, so the temp data never
+  passes it. `STALL` drops an upload with no byte for 30 seconds.
+  `CONNECTIONS` is 64. `IDLE` is 10 seconds. `GRACE` gives a running
+  upload 120 seconds after the stop, then it is cut. A temp file is
+  removed on every failure. A server that starts removes only temp files
+  not written for twice the stall time, since an older server may still
+  write its own during its grace.
+- The multipart parser keeps everything in memory until it finds a
+  boundary or the end of a part head. So `serve` counts the bytes the
+  body hands to the parser against the bytes it reads out of fields. A
+  gap over `SLACK`, 1 MB, ends the request with 413. A field Lumen skips
+  is drained by its own chunk loop, so a large file it cannot show never
+  fails the files after it.
+- Each saved file is logged at info level with the address of its
+  sender. The token is never logged.
+- Accepted risks. The transfer is not encrypted, so a person on the same
+  network who records traffic reads the files and the token. A received
+  file is as trusted as one from a USB stick: the explorer makes its
+  tile picture with no click. A person on the network can hold every
+  connection slot.
+- Known limits: no resume, no HTTPS, no choice between network adapters.
+  `lan_ip` needs a default route. The card is modal, so the operator
+  closes it before working on the program.
 
 ### Keyboard
 
@@ -996,7 +1073,12 @@ dragging selects a range. A press that is canceled never presents. `shortcuts::f
   `text_slide_title_bold_and_color` and `text_slide_long_line_wraps` cover
   the drawing. The simulator does
   not see the text of a pick list and the Hymnals button is an icon, so
-  those tests find them by container id.
+  those tests find them by container id. `share_test.rs` in the core
+  covers the names of received files, `claim` and `is_lan`.
+  `share_test.rs` in the app covers the upload server over real TCP on
+  127.0.0.1: the token, the limits, a dead and a stalled upload, the
+  stop and the grace. It also covers the state of the receive card and
+  its view. `share::stream` has no test since it needs a real network.
 
 ## Agent skills
 

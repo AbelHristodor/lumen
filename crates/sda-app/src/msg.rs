@@ -9,6 +9,7 @@ pub mod hymnals;
 pub mod present;
 pub mod program;
 pub mod settings;
+pub mod share;
 pub mod themes;
 pub mod tour;
 
@@ -20,6 +21,7 @@ pub use hymnals::HymnalsMsg;
 pub use present::PresentMsg;
 pub use program::ProgramMsg;
 pub use settings::SettingsMsg;
+pub use share::ShareMsg;
 pub use themes::ThemesMsg;
 pub use tour::TourMsg;
 
@@ -179,6 +181,7 @@ pub enum Msg {
     Explorer(ExplorerMsg),
     Themes(ThemesMsg),
     Settings(SettingsMsg),
+    Share(ShareMsg),
     Tour(TourMsg),
     DisplaysListed(Vec<Display>),
     FontsListed(Vec<String>),

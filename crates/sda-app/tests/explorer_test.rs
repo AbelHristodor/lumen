@@ -37,7 +37,10 @@ fn church() -> tempfile::TempDir {
 fn started(app: &mut App) {
     let seq = app.explorer.seq;
     let saved = app.core.cfg.media_dir.clone().map(PathBuf::from);
-    let _ = app.update(e(ExplorerMsg::Started(seq, workers::start_folder(saved))));
+    let _ = app.update(e(ExplorerMsg::Started(
+        seq,
+        workers::start_folder(saved, &app.core.paths.inbox),
+    )));
 }
 
 /// An app on the Program tab whose explorer shows `dir`, listed.
@@ -390,13 +393,22 @@ fn a_ppt_tile_warns_only_when_no_converter_was_found() {
 }
 
 #[test]
-fn the_first_opening_shows_the_home_folder_by_its_word() {
+fn the_first_opening_shows_the_lumen_folder_and_makes_it() {
     let mut app = App::for_test();
     let _ = app.update(Msg::Tab(Tab::Program));
     started(&mut app);
-    assert_eq!(app.explorer.dir, sda_core::library::home_dir());
-    let word = app.core.strings.media_home.clone();
-    assert!(ui(&app).find(word.as_str()).is_ok());
+    assert_eq!(app.explorer.dir, app.core.paths.inbox);
+    assert!(app.core.paths.inbox.is_dir());
+    assert!(app.explorer.gone.is_none());
+    assert_eq!(app.core.cfg.media_dir, None);
+}
+
+#[test]
+fn a_saved_folder_still_wins_over_the_lumen_folder() {
+    let d = church();
+    let s = workers::start_folder(Some(d.path().to_path_buf()), &d.path().join("Lumen"));
+    assert_eq!(s.dir, d.path());
+    assert!(!d.path().join("Lumen").exists());
 }
 
 #[test]
