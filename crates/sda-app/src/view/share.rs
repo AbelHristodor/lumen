@@ -56,7 +56,12 @@ pub fn layer(app: &App) -> Option<Element<'_, Msg>> {
                 ..container::Style::default()
             };
             col.push(container(code).padding(12).style(white))
-                .push(text(url.as_str()).size(13).font(ui_theme::BOLD))
+                .push(
+                    text(url.as_str())
+                        .size(13)
+                        .font(ui_theme::BOLD)
+                        .wrapping(text::Wrapping::WordOrGlyph),
+                )
                 .push(text(&s.share_hint).size(13))
                 .push(text(&s.share_trouble).size(12).color(pal.muted))
         }
@@ -64,7 +69,13 @@ pub fn layer(app: &App) -> Option<Element<'_, Msg>> {
     if !v.received.is_empty() {
         let mut names = column![text(&s.share_received).size(12).font(ui_theme::BOLD)].spacing(4);
         for name in v.received.iter().rev().take(SHOWN) {
-            names = names.push(text(name.as_str()).size(12).color(pal.muted));
+            // A name may be one long word, so it breaks by glyph too.
+            names = names.push(
+                text(name.as_str())
+                    .size(12)
+                    .color(pal.muted)
+                    .wrapping(text::Wrapping::WordOrGlyph),
+            );
         }
         col = col.push(container(names).width(Fill));
     }

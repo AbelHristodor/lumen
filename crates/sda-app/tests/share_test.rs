@@ -801,3 +801,21 @@ fn the_receive_button_fits_the_narrow_column_in_every_language() {
         );
     }
 }
+
+#[test]
+fn a_long_name_with_no_space_wraps_inside_the_card() {
+    // Text bounds are clamped to the card, so a name that does not wrap
+    // shows as one cut line. A wrapped one is taller than a short one.
+    let long = format!("{}.png", "x".repeat(101));
+    let mut app = App::for_test();
+    let seq = open(&mut app);
+    ready(&mut app, seq);
+    received(&mut app, seq);
+    let _ = app.update(s(ShareMsg::Event(seq, Event::Received(long.clone()))));
+    let mut ui = ui(&app, 1280.0, 800.0);
+    let card = ui.find(selector::id(CARD_ID)).unwrap().bounds();
+    let short = ui.find("a.png").unwrap().bounds();
+    let wrapped = ui.find(long.as_str()).unwrap().bounds();
+    assert!(wrapped.height > short.height * 1.5, "{wrapped:?}");
+    assert!(wrapped.x + wrapped.width <= card.x + card.width);
+}
