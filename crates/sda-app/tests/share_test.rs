@@ -719,3 +719,85 @@ fn open_does_nothing_while_the_tour_is_open() {
     assert!(!app.share.is_open());
     assert_eq!(app.share.seq, seq);
 }
+
+// The button and the card, drawn.
+
+use iced_test::{Simulator, selector};
+use sda_app::view::explorer::REFRESH_ID;
+use sda_app::view::share::{BUTTON_ID, CARD_ID};
+
+fn ui(app: &App, w: f32, h: f32) -> Simulator<'_, Msg> {
+    Simulator::with_size(
+        iced::Settings::default(),
+        iced::Size::new(w, h),
+        app.view_operator(),
+    )
+}
+
+#[test]
+fn the_receive_button_opens_the_card() {
+    let mut app = App::for_test();
+    let _ = app.update(Msg::Tab(Tab::Program));
+    let mut ui = ui(&app, 1280.0, 800.0);
+    ui.click(selector::id(BUTTON_ID)).expect("the button");
+    assert!(
+        ui.into_messages()
+            .any(|m| matches!(m, Msg::Share(ShareMsg::Open)))
+    );
+}
+
+#[test]
+fn the_card_shows_the_url_and_the_hint() {
+    let mut app = App::for_test();
+    let seq = open(&mut app);
+    ready(&mut app, seq);
+    let hint = app.core.strings.share_hint.clone();
+    let mut ui = ui(&app, 1280.0, 800.0);
+    assert!(ui.find(selector::id(CARD_ID)).is_ok());
+    assert!(ui.find("http://10.0.0.5:4000/tok").is_ok());
+    assert!(ui.find(hint.as_str()).is_ok());
+}
+
+#[test]
+fn the_card_says_when_there_is_no_network() {
+    let mut app = App::for_test();
+    let seq = open(&mut app);
+    let _ = app.update(s(ShareMsg::Event(seq, Event::Failed("no address".into()))));
+    let line = app.core.strings.share_no_network.clone();
+    let mut ui = ui(&app, 1280.0, 800.0);
+    assert!(ui.find(line.as_str()).is_ok());
+    assert!(ui.find("http://10.0.0.5:4000/tok").is_err());
+}
+
+#[test]
+fn the_card_lists_received_files() {
+    let mut app = App::for_test();
+    let seq = open(&mut app);
+    ready(&mut app, seq);
+    received(&mut app, seq);
+    let mut ui = ui(&app, 1280.0, 800.0);
+    assert!(ui.find("a.png").is_ok());
+}
+
+#[test]
+fn the_receive_button_fits_the_narrow_column_in_every_language() {
+    use sda_core::i18n::{Language, Strings};
+    for lang in [Language::En, Language::It, Language::Ro] {
+        let mut app = App::for_test();
+        let _ = app.update(Msg::Tab(Tab::Program));
+        app.core.strings = Strings::for_language(lang);
+        let label = app.core.strings.share_button.clone();
+        let mut ui = ui(&app, 1000.0, 700.0);
+        assert!(ui.find(label.as_str()).is_ok(), "{lang:?} label");
+        assert!(
+            ui.find(selector::id(REFRESH_ID)).is_ok(),
+            "{lang:?} refresh"
+        );
+        ui.click(selector::id(REFRESH_ID)).expect("refresh");
+        assert!(
+            ui.into_messages()
+                .any(|m| matches!(m, Msg::Explorer(ExplorerMsg::Refresh))),
+            "{lang:?} refresh is pushed out"
+        );
+    }
+}
