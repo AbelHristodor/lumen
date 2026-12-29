@@ -625,7 +625,8 @@ cost nothing.
   `share::stream` as a `Task::run`. `Ready` and `Failed` of another `seq`
   are dropped. `Received` is taken with any `seq` and with a closed card,
   since an upload may end after the card closed. It reads the folder
-  again when the explorer shows the Lumen folder.
+  again when the explorer shows the Lumen folder. `Ready` does the same,
+  since the server makes the folder after the explorer first listed it.
 - The server runs only while the card is open. `ShareState` keeps a
   oneshot sender and dropping it stops the server. Close, Escape, a tab
   switch and the tour drop it. Escape closes the shortcut sheet first.
@@ -642,7 +643,8 @@ cost nothing.
   closed. The accept loop uses biased selects with the stop first, so a
   connection still in the backlog is never served after the stop.
 - `GET /<token>` gives the upload page. `POST /<token>/upload` takes
-  multipart. Every other path and every wrong token gives 404. The page
+  multipart. A wrong token and an unknown path give 404. A wrong method
+  on one of the two routes gives 405 for any token. The page
   is one HTML string with a file input that has no `accept` attribute.
   iOS keeps the original picture format only with no narrow `accept`.
   The page loads nothing from outside and its answer sets
@@ -650,7 +652,8 @@ cost nothing.
 - Each file streams to `.lumen-<token start>-<n>.part` in the Lumen
   folder. The explorer skips hidden names, so it never lists a partial
   file. `sda_core::share::clean_name` is the only source of the final
-  name. It keeps the last path part, drops control characters, never
+  name. It keeps the last path part, drops control characters, cuts the
+  stem to 100 characters and 200 bytes, never
   gives a hidden name, puts `_` before a Windows device name and returns
   None for an extension `media::kind_of` does not know. `claim` makes an
   empty file under the first free name with `create_new`, then the temp
@@ -663,7 +666,15 @@ cost nothing.
   passes it. `STALL` drops an upload with no byte for 30 seconds.
   `CONNECTIONS` is 64. `IDLE` is 10 seconds. `GRACE` gives a running
   upload 120 seconds after the stop, then it is cut. A temp file is
-  removed on every failure, and old ones are removed when a server starts.
+  removed on every failure. A server that starts removes only temp files
+  not written for twice the stall time, since an older server may still
+  write its own during its grace.
+- The multipart parser keeps everything in memory until it finds a
+  boundary or the end of a part head. So `serve` counts the bytes the
+  body hands to the parser against the bytes it reads out of fields. A
+  gap over `SLACK`, 1 MB, ends the request with 413. A field Lumen skips
+  is drained by its own chunk loop, so a large file it cannot show never
+  fails the files after it.
 - Each saved file is logged at info level with the address of its
   sender. The token is never logged.
 - Accepted risks. The transfer is not encrypted, so a person on the same
