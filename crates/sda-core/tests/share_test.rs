@@ -41,6 +41,9 @@ fn clean_name_defuses_windows_device_names() {
     assert_eq!(clean_name("CON.mp4").as_deref(), Some("_CON.mp4"));
     assert_eq!(clean_name("lpt1.png").as_deref(), Some("_lpt1.png"));
     assert_eq!(clean_name("CONCERT.mp4").as_deref(), Some("CONCERT.mp4"));
+    assert_eq!(clean_name("con.x.mp4").as_deref(), Some("_con.x.mp4"));
+    assert_eq!(clean_name("NUL.tar.png").as_deref(), Some("_NUL.tar.png"));
+    assert_eq!(clean_name("concert.x.mp4").as_deref(), Some("concert.x.mp4"));
 }
 
 #[test]

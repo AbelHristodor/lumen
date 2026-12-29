@@ -35,8 +35,8 @@ pub fn clean_name(raw: &str) -> Option<String> {
     if stem.is_empty() || media::kind_of(Path::new(name)).is_none() {
         return None;
     }
-    // Windows opens a device, not a file, for these names.
-    let upper = stem.to_ascii_uppercase();
+    // Windows opens a device, not a file, when the part before the first dot is one of these.
+    let upper = stem.split('.').next().unwrap_or("").to_ascii_uppercase();
     let device = matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
         || (upper.len() == 4
             && (upper.starts_with("COM") || upper.starts_with("LPT"))
