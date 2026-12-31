@@ -5,6 +5,7 @@
 use crate::app::App;
 use crate::msg::{Msg, PresentMsg, ProgramMsg, ThemesMsg};
 use crate::shortcuts::Action;
+use crate::state::hymnals::{self as hymnals_state, Accompaniment, accompaniment};
 use crate::state::present::{self as st, MAX_THUMBS};
 use crate::state::program;
 use crate::state::tour::Target;
@@ -33,6 +34,11 @@ pub const THUMBS_ID: &str = "hymn-thumbs";
 /// Container id of the add button of result row `pos`.
 pub fn add_id(pos: usize) -> String {
     format!("hymn-add-{pos}")
+}
+
+/// Container id of the note icon of result row `pos`.
+pub fn note_id(pos: usize) -> String {
+    format!("hymn-note-{pos}")
 }
 
 const LEFT_WIDTH: f32 = 320.0;
@@ -129,6 +135,7 @@ fn search_panel(app: &App) -> Element<'_, Msg> {
                 pos,
                 &app.core.strings.program_add_to,
                 edited(app, hymn).then_some(app.core.strings.edited_tip.as_str()),
+                accompanied(app, hymn),
             ));
         }
     }
@@ -145,6 +152,11 @@ fn search_panel(app: &App) -> Element<'_, Msg> {
     card(column![bar, search, results].spacing(SPACING).height(Fill))
         .height(Fill)
         .into()
+}
+
+/// True when the index of the hymnal lists an accompaniment of the hymn.
+fn accompanied(app: &App, hymn: &Hymn) -> bool {
+    accompaniment(app, &hymn.library, &hymn.path) != Accompaniment::Absent
 }
 
 /// True when the hymn has a saved fix.
@@ -168,6 +180,7 @@ fn hymn_row<'a>(
     add_label: &'a str,
     // The tooltip of the pencil, given when the hymn has a fix.
     edited_tip: Option<&'a str>,
+    accompanied: bool,
 ) -> Element<'a, Msg> {
     let number = text(hymn.number.clone().unwrap_or_default())
         .size(15)
@@ -195,6 +208,10 @@ fn hymn_row<'a>(
                 .style(ui_theme::card),
             tooltip::Position::Top,
         ));
+    }
+    if accompanied {
+        let note = icon::icon(Icon::Music, 12.0).color(ui_theme::palette().muted);
+        line = line.push(container(note).id(note_id(pos)));
     }
     if let Some(tag) = tag {
         line = line.push(
@@ -434,6 +451,54 @@ fn thumbs(app: &App) -> Element<'_, Msg> {
     .into()
 }
 
+/// The Play accompaniment button of the hymn at `path` in `library`. It
+/// sends `msg` to play, to download, to cancel a download and to try
+/// again. While the file downloads it shows the percent. A failure shows
+/// in the warning color with the reason in its tooltip. A hymn with no
+/// accompaniment gets an off button that tells why in its tooltip.
+pub(crate) fn accompaniment_button<'a>(
+    app: &'a App,
+    library: &str,
+    path: &std::path::Path,
+    msg: Msg,
+) -> Element<'a, Msg> {
+    let s = &app.core.strings;
+    let tip = |b: button::Button<'a, Msg>, why: &'a str| -> Element<'a, Msg> {
+        tooltip(
+            b,
+            container(text(why).size(12))
+                .padding(6)
+                .max_width(280)
+                .style(ui_theme::card),
+            tooltip::Position::Top,
+        )
+        .into()
+    };
+    let make = |label: &str| {
+        button(button_body(Some(Icon::Music), label, None))
+            .height(36)
+            .padding([0, 14])
+            .style(ui_theme::outline_button)
+    };
+    if let Some(f) = hymnals_state::fetching(app, library, path) {
+        let percent = (f.done * 100 / f.total.max(1)).min(100);
+        let label = s
+            .accompaniment_progress_fmt
+            .replace("{}", &percent.to_string());
+        return make(&label).on_press(msg).into();
+    }
+    if let Some(why) = hymnals_state::failure(app, library, path) {
+        let b = make(&s.accompaniment_failed)
+            .style(ui_theme::locate_button)
+            .on_press(msg);
+        return tip(b, why);
+    }
+    match accompaniment(app, library, path) {
+        Accompaniment::Absent => tip(make(&s.play_accompaniment), &s.accompaniment_none),
+        _ => make(&s.play_accompaniment).on_press(msg).into(),
+    }
+}
+
 /// Below this panel width the Original toggle wraps with the buttons. It is
 /// the panel at a page of 1128, where the widest button still fits beside it.
 const ACTIONS_TOGGLE_W: f32 = 480.0;
@@ -467,6 +532,14 @@ fn actions(app: &App, w: f32) -> Element<'_, Msg> {
         .style(ui_theme::outline_button)
         .on_press_maybe(selected.map(|_| Msg::EditHymn(p.preview_slide)));
     let mut buttons = row![go_live, add, edit]
+        .extend(selected.map(|h| {
+            accompaniment_button(
+                app,
+                &h.library,
+                &h.path,
+                Msg::Present(PresentMsg::PlayAccompaniment),
+            )
+        }))
         .spacing(8)
         .align_y(Alignment::Center);
     if p.as_is_busy {

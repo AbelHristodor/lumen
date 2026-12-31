@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+Play the recording of a hymn under its slides.
+
+### Accompaniments
+
+- A hymn of a downloaded hymnal can have an accompaniment. It is a recording the congregation sings over. The Romanian hymnal `ro_ic920` has one for each hymn.
+- Play accompaniment in the Hymns tab and under the Preview of a hymn point plays it in the music player of the Live strip. The strip shows the number and the title of the hymn.
+- The hymn does not need to be live. Moving the slides, Stop and another live hymn never stop the sound. Go Live never starts it.
+- A second press on a playing accompaniment starts it again from the beginning.
+- The first play of a hymn downloads its file and then starts it. The button shows the progress. A second press cancels the download. A press on another hymn wins.
+- A failed download says so on the button. The next press tries again. A downloaded file plays at once the next time, also with no internet.
+- A hymn with an accompaniment shows a note in the search list. The button is off for a hymn with none.
+- The Hymnals dialog downloads every accompaniment of a hymnal for a service with no internet. It shows the size first, then how many files are done. Cancel stops it and a second run skips the files already there.
+- Remove accompaniments in the Hymnals dialog frees the disk and keeps the hymnal. It asks first.
+- Hymnal updates keep the downloaded accompaniments. Removing a hymnal deletes them.
+
 ## v2.6.0
 
 Fix a hymn text yourself. Write your own slides. Browse your media next to the program. Read on through the Bible one verse at a time.

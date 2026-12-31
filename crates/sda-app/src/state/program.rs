@@ -42,6 +42,8 @@ pub struct Music {
     pub player: Option<Arc<sda_media::Player>>,
     /// Seconds under the music seek bar while it is dragged.
     pub scrub: Option<f32>,
+    /// The name the strip shows. `None` shows the file name.
+    pub name: Option<String>,
 }
 
 /// The program menu card.
@@ -194,6 +196,8 @@ pub struct ProgramState {
     /// The sound that went live last. Only another sound point or
     /// `MusicClose` replaces it.
     pub music: Option<Music>,
+    /// The file and the reason of the last failed open of a sound with no row.
+    pub music_error: Option<(PathBuf, String)>,
     /// The resolved page of the previewed pptx by item id, page and theme
     /// key, so the renderer sees one `Arc` and keeps its texture.
     preview_text: Mutex<Option<(PreviewKey, Arc<ResolvedSlide>)>>,
@@ -246,6 +250,7 @@ impl Default for ProgramState {
             volume: 1.0,
             scrub: None,
             music: None,
+            music_error: None,
             preview_text: Mutex::new(None),
             place: None,
             done: HashSet::new(),
@@ -1789,6 +1794,7 @@ fn sound_live(app: &mut App, i: usize) -> Task<Msg> {
         _ => Screen::Black,
     };
     let v = &mut app.program;
+    v.music_error = None;
     let open = match v.music.as_mut() {
         Some(m) if m.id == Some(id) && m.player.is_some() => {
             m.scrub = None;
@@ -1804,6 +1810,7 @@ fn sound_live(app: &mut App, i: usize) -> Task<Msg> {
                 path: path.clone(),
                 player: None,
                 scrub: None,
+                name: None,
             });
             crate::workers::open_music(id, path)
         }
@@ -1820,6 +1827,37 @@ fn sound_live(app: &mut App, i: usize) -> Task<Msg> {
     }
     play_music(app);
     Task::batch([open, selected])
+}
+
+/// Play a sound that no row owns in the music slot from the start. What is
+/// live stays as it is.
+pub fn play_sound(app: &mut App, name: String, path: PathBuf) -> Task<Msg> {
+    let v = &mut app.program;
+    v.music_error = None;
+    let open = match v.music.as_mut() {
+        // A sound point whose row is gone has no name. It is another sound.
+        Some(m) if m.name.is_some() && m.path == path && m.player.is_some() => {
+            m.scrub = None;
+            if let Some(p) = &m.player {
+                p.seek(Duration::ZERO);
+            }
+            Task::none()
+        }
+        _ => {
+            let opened = v.deck.take_id();
+            v.music = Some(Music {
+                id: None,
+                opened,
+                path: path.clone(),
+                player: None,
+                scrub: None,
+                name: Some(name),
+            });
+            crate::workers::open_music(opened, path)
+        }
+    };
+    play_music(app);
+    open
 }
 
 /// Put item `item` live as its own presentation and make it the live point.
@@ -2393,9 +2431,13 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
             }
         }
         ProgramMsg::MusicOpened(id, Err(e)) => {
-            if v.music.as_ref().is_some_and(|m| m.opened == id) {
-                v.music = None;
-                fail(app, id, e);
+            if let Some(m) = v.music.take_if(|m| m.opened == id) {
+                if m.id.is_none() {
+                    log::warn!("sound failed to open: {e}");
+                    v.music_error = Some((m.path, e));
+                } else {
+                    fail(app, id, e);
+                }
             }
         }
         ProgramMsg::Toggle => {
@@ -2462,7 +2504,33 @@ pub fn update(app: &mut App, msg: ProgramMsg) -> Task<Msg> {
                 p.tick();
             }
         }
-        ProgramMsg::MusicClose => v.music = None,
+        ProgramMsg::MusicClose => {
+            v.music = None;
+            v.music_error = None;
+        }
+        ProgramMsg::PlayAccompaniment => {
+            let hymn = v
+                .selected
+                .and_then(|i| v.deck.items().get(i))
+                .and_then(|it| match &it.point {
+                    Point::Hymn {
+                        path,
+                        number,
+                        title,
+                        library,
+                    } => Some((path.clone(), number.clone(), title.clone(), library.clone())),
+                    _ => None,
+                });
+            if let Some((path, number, title, library)) = hymn {
+                return super::hymnals::play_accompaniment(
+                    app,
+                    &library,
+                    &path,
+                    number.as_deref(),
+                    &title,
+                );
+            }
+        }
         ProgramMsg::GoLive => {
             let i = v.selected.unwrap_or(0);
             return go_live(app, i);

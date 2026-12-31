@@ -1,6 +1,7 @@
 //! Hymnal messages: the current library, the scope switch and the Hymnals
 //! dialog.
 
+use sda_core::accompaniment;
 use sda_core::hymnal::HymnalInfo;
 use sda_core::library::Library;
 
@@ -26,4 +27,24 @@ pub enum HymnalsMsg {
     Seeded(Result<Option<Library>, String>),
     /// True when the catalog lists a hymnal the saved index does not.
     News(bool),
+    /// The accompaniments of every hymnal that has them. Replaces the old ones.
+    Accompaniments(Vec<accompaniment::Set>),
+    /// Bytes written so far by the accompaniment fetch with this number.
+    AccompanimentProgress(u64, u64),
+    /// The fetch with this number of the file `name` of hymnal `code` ended.
+    AccompanimentFetched(u64, String, String, Result<(), String>),
+    /// Download every missing accompaniment of the hymnal with this code.
+    AccompanimentsDownload(String),
+    /// Stop the running Download all.
+    AccompanimentsCancel,
+    /// The run with this number landed file `name` of hymnal `code`.
+    AccompanimentsLanded(u64, String, String),
+    /// The run with this number ended with this many failed files.
+    AccompanimentsDone(u64, String, usize),
+    /// Ask before the accompaniments of this code are deleted.
+    AccompanimentsRemoveAsk(String),
+    /// Keep the accompaniments after all.
+    AccompanimentsRemoveKeep,
+    /// Delete the accompaniment files of this code. The hymnal stays.
+    AccompanimentsRemove(String),
 }

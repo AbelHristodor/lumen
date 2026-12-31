@@ -86,6 +86,8 @@ pub enum ProgramMsg {
     MusicTick,
     /// Unload the music. The sound stops and its row stays in the deck.
     MusicClose,
+    /// Play the accompaniment of the selected hymn point in the music slot.
+    PlayAccompaniment,
     /// Put the selected item live.
     GoLive,
     /// What the projector shows while the selected sound point plays. Saved.

@@ -287,7 +287,10 @@ fn music(app: &App) -> Option<Element<'_, Msg>> {
     let mark = row![bar(8.0), bar(12.0), bar(6.0)]
         .spacing(2)
         .align_y(Alignment::End);
-    let name = m.path.file_name().unwrap_or_default().to_string_lossy();
+    let name = match &m.name {
+        Some(n) => n.as_str().into(),
+        None => m.path.file_name().unwrap_or_default().to_string_lossy(),
+    };
     let time = |d: Duration| {
         text(format_time(d))
             .size(11)

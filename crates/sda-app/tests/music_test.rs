@@ -4,6 +4,7 @@
 use iced::widget::Id;
 use iced_test::{Simulator, selector};
 use sda_app::msg::ProgramMsg;
+use sda_app::state::program::play_sound;
 use sda_app::view::live_strip::{MUSIC_CLOSE_ID, MUSIC_ID, MUSIC_MUTED_ID, MUSIC_TOGGLE_ID};
 use sda_app::{App, Msg, Tab};
 use sda_core::present::{Presentation, Source};
@@ -776,4 +777,195 @@ fn a_playing_sound_row_shows_the_live_mark_with_keep_screen() {
         Simulator::new(app.view_operator()).find(live()).is_err(),
         "a paused sound under the kept screen is not live"
     );
+}
+
+/// Rows a.jpg, song.mp3, clip.mp4 and a playing sound that no row owns.
+/// The caller holds `ENV`.
+fn loose_app() -> (App, Arc<Player>) {
+    let mut app = app();
+    add(&mut app, &["a.jpg", "song.mp3", "clip.mp4"]);
+    let _ = play_sound(&mut app, "Hymn 12".into(), "track.mp3".into());
+    let (p, id) = (player("track.mp3"), opened(&app));
+    let _ = app.update(v(ProgramMsg::MusicOpened(id, Ok(p.clone()))));
+    (app, p)
+}
+
+fn opened(app: &App) -> u64 {
+    app.program.music.as_ref().unwrap().opened
+}
+
+#[test]
+fn a_sound_with_no_row_loads_and_plays_once_it_opens() {
+    let _env = lock();
+    let mut app = app();
+    add(&mut app, &["song.mp3"]);
+    let _ = play_sound(&mut app, "Hymn 12".into(), "track.mp3".into());
+    let m = app.program.music.as_ref().expect("the slot is loaded");
+    assert_eq!((m.id, m.path.as_path()), (None, Path::new("track.mp3")));
+    assert!(m.player.is_none(), "it still opens");
+    assert!(
+        app.program.deck.index_of(m.opened).is_none(),
+        "its id is no row's id"
+    );
+    let (p, id) = (player("track.mp3"), opened(&app));
+    let _ = app.update(v(ProgramMsg::MusicOpened(id, Ok(p.clone()))));
+    assert_eq!(p.state(), State::Playing);
+}
+
+#[test]
+fn the_strip_shows_the_name_of_a_sound_with_no_row() {
+    let _env = lock();
+    let (mut app, _p) = loose_app();
+    {
+        let mut ui = Simulator::new(app.view_operator());
+        assert!(ui.find("Hymn 12").is_ok());
+        assert!(ui.find("track.mp3").is_err());
+    }
+    let _ = app.update(v(ProgramMsg::GoLiveAt(1)));
+    let id = app.program.deck.items()[1].id;
+    let _ = app.update(v(ProgramMsg::MusicOpened(id, Ok(player("song.mp3")))));
+    let _ = app.update(Msg::Tab(Tab::Hymns));
+    let mut ui = Simulator::new(app.view_operator());
+    assert!(ui.find(selector::id(Id::new(MUSIC_ID))).is_ok());
+    assert!(ui.find("song.mp3").is_ok(), "a sound point shows its file");
+    assert!(ui.find("Hymn 12").is_err());
+}
+
+#[test]
+fn the_same_sound_again_restarts_it_with_no_second_open() {
+    let _env = lock();
+    let (mut app, p) = loose_app();
+    let first = opened(&app);
+    let _ = app.update(v(ProgramMsg::MusicToggle));
+    let _ = app.update(v(ProgramMsg::MusicSeek(1.5)));
+    assert_eq!(p.position(), Duration::from_millis(1500));
+    let _ = play_sound(&mut app, "Hymn 12".into(), "track.mp3".into());
+    let m = app.program.music.as_ref().unwrap();
+    assert_eq!(m.opened, first, "no new open");
+    assert!(m.player.as_ref().is_some_and(|q| Arc::ptr_eq(q, &p)));
+    assert_eq!(p.state(), State::Playing);
+    assert!(p.position() < Duration::from_millis(500));
+}
+
+#[test]
+fn another_sound_with_no_row_swaps_the_slot_and_drops_the_late_open() {
+    let _env = lock();
+    let mut app = app();
+    let _ = play_sound(&mut app, "One".into(), "one.mp3".into());
+    let first = opened(&app);
+    let _ = play_sound(&mut app, "Two".into(), "two.mp3".into());
+    let m = app.program.music.as_ref().unwrap();
+    assert_eq!(m.path, PathBuf::from("two.mp3"));
+    assert_ne!(m.opened, first);
+    let _ = app.update(v(ProgramMsg::MusicOpened(first, Ok(player("one.mp3")))));
+    assert!(app.program.music.as_ref().unwrap().player.is_none());
+}
+
+#[test]
+fn a_sound_with_no_row_and_a_sound_point_replace_each_other() {
+    let _env = lock();
+    let (mut app, _p) = music_app();
+    let _ = play_sound(&mut app, "Hymn 12".into(), "track.mp3".into());
+    let m = app.program.music.as_ref().unwrap();
+    assert_eq!((m.id, m.path.as_path()), (None, Path::new("track.mp3")));
+    let _ = app.update(v(ProgramMsg::GoLiveAt(1)));
+    let m = app.program.music.as_ref().unwrap();
+    assert_eq!(m.id, Some(app.program.deck.items()[1].id));
+    assert_eq!(m.path, PathBuf::from("song.mp3"));
+}
+
+#[test]
+fn row_edits_keep_a_sound_with_no_row() {
+    let _env = lock();
+    for m in [
+        vec![ProgramMsg::Remove(1)],
+        vec![ProgramMsg::Clear, ProgramMsg::Clear],
+        vec![ProgramMsg::New],
+    ] {
+        let (mut app, p) = loose_app();
+        let id = opened(&app);
+        for msg in m {
+            let _ = app.update(v(msg));
+        }
+        assert_eq!(opened(&app), id);
+        assert_eq!(p.state(), State::Playing);
+    }
+}
+
+#[test]
+fn a_playing_preview_video_pauses_a_sound_with_no_row() {
+    let _env = lock();
+    let (mut app, p) = loose_app();
+    let _ = app.update(v(ProgramMsg::Select(2)));
+    let clip = player("clip.mp4");
+    let _ = app.update(v(ProgramMsg::Opened(Ok(clip.clone()))));
+    let _ = app.update(v(ProgramMsg::Toggle));
+    assert_eq!((clip.state(), p.state()), (State::Playing, State::Paused));
+}
+
+#[test]
+fn a_playing_live_video_pauses_a_sound_with_no_row() {
+    let _env = lock();
+    let (mut app, p) = loose_app();
+    let _ = app.update(v(ProgramMsg::GoLiveAt(2)));
+    assert_eq!(p.state(), State::Playing);
+    let _ = app.update(Msg::LiveVideoOpened(
+        "clip.mp4".into(),
+        Ok(player("clip.mp4")),
+    ));
+    assert_eq!(p.state(), State::Paused);
+}
+
+#[test]
+fn a_sound_with_no_row_never_changes_what_is_live() {
+    let _env = lock();
+    let mut app = app();
+    add(&mut app, &["a.jpg"]);
+    app.live.go(hymn(&app));
+    let _ = app.update(Msg::LiveNext);
+    let (live, place, selected) = (
+        app.live.present.clone(),
+        app.program.place,
+        app.program.selected,
+    );
+    assert_eq!(live.index, 1);
+    let _ = play_sound(&mut app, "Hymn 12".into(), "track.mp3".into());
+    let id = opened(&app);
+    let _ = app.update(v(ProgramMsg::MusicOpened(id, Ok(player("track.mp3")))));
+    assert_eq!(app.live.present, live);
+    assert_eq!((app.program.place, app.program.selected), (place, selected));
+    assert!(app.program.done.is_empty());
+}
+
+#[test]
+fn a_failed_open_of_a_sound_with_no_row_keeps_its_error_off_the_rows() {
+    let _env = lock();
+    let mut app = app();
+    add(&mut app, &["song.mp3"]);
+    let _ = play_sound(&mut app, "Hymn 12".into(), "bad.mp3".into());
+    let id = opened(&app);
+    let _ = app.update(v(ProgramMsg::MusicOpened(id, Err("Invalid data".into()))));
+    assert!(app.program.music.is_none());
+    assert_eq!(
+        app.program.music_error,
+        Some((PathBuf::from("bad.mp3"), "Invalid data".to_string()))
+    );
+    assert!(app.program.deck.items().iter().all(|i| i.error.is_none()));
+    let _ = play_sound(&mut app, "Hymn 12".into(), "track.mp3".into());
+    assert_eq!(app.program.music_error, None);
+}
+
+#[test]
+fn a_sound_point_whose_row_is_gone_is_not_the_same_sound() {
+    let _env = lock();
+    let (mut app, _p) = music_app();
+    let _ = app.update(v(ProgramMsg::Remove(1)));
+    let (first, path) = (
+        opened(&app),
+        app.program.music.as_ref().unwrap().path.clone(),
+    );
+    let _ = play_sound(&mut app, "Hymn 12".into(), path);
+    let m = app.program.music.as_ref().unwrap();
+    assert_ne!(m.opened, first, "it opens again under its own name");
+    assert_eq!(m.name.as_deref(), Some("Hymn 12"));
 }

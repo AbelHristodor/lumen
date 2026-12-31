@@ -1,3 +1,4 @@
+pub mod accompaniment;
 pub mod asis;
 pub mod bible;
 pub mod deck;

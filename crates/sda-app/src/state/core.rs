@@ -2,6 +2,7 @@
 //! download records. Loaded once at boot. No workers here, see `workers.rs`.
 
 use crate::ui_theme::{self, AppTheme};
+use sda_core::accompaniment;
 use sda_core::asis::Converter;
 use sda_core::downloader::DownloadRecord;
 use sda_core::history::{HistoryEntry, VerseHistoryEntry};
@@ -11,6 +12,7 @@ use sda_core::overrides::Overrides;
 use sda_core::search::Searcher;
 use sda_core::store::{json_load, json_save};
 use sda_core::theme::{self, Theme, store};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// Where the app keeps its files.
@@ -26,6 +28,7 @@ pub struct Paths {
     pub asis_cache: PathBuf,
     pub hymnals_dir: PathBuf,
     pub edits_dir: PathBuf,
+    pub accompaniments_dir: PathBuf,
     pub programs: PathBuf,
 }
 
@@ -46,6 +49,7 @@ impl Paths {
             asis_cache: or(library::asis_cache_dir(), "asis"),
             hymnals_dir: or(library::hymnals_dir(), "hymnals"),
             edits_dir: or(library::edits_dir(), "edits"),
+            accompaniments_dir: or(library::accompaniments_dir(), "accompaniments"),
             programs: or(library::programs_dir(), "programs"),
         }
     }
@@ -63,6 +67,7 @@ impl Paths {
             asis_cache: root.join("asis"),
             hymnals_dir: root.join("hymnals"),
             edits_dir: root.join("edits"),
+            accompaniments_dir: root.join("accompaniments"),
             programs: root.join("programs"),
         }
     }
@@ -96,6 +101,8 @@ pub struct Core {
     /// Bumped every time an index worker starts. A result that carries an
     /// older value lost to a newer start and is dropped.
     pub index_gen: u64,
+    /// The accompaniments of each hymnal, keyed by its code.
+    pub accompaniments: HashMap<String, accompaniment::Set>,
 }
 
 impl Core {
@@ -139,6 +146,7 @@ impl Core {
             converter: None,
             converter_checked: false,
             index_gen: 0,
+            accompaniments: HashMap::new(),
         };
         theme::bundled::seed(&core.paths.themes_dir);
         core.reload_themes();

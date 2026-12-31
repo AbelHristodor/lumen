@@ -21,4 +21,6 @@ pub enum PresentMsg {
     /// Empty the history and its file.
     HistoryClearConfirm,
     HistoryClearCancel,
+    /// Play the accompaniment of the selected hymn in the music slot.
+    PlayAccompaniment,
 }
